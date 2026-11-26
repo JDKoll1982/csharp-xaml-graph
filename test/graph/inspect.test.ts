@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -12,7 +12,13 @@ import {
 } from '../../src/graph/inspect';
 
 const grammarWasmPath = join(process.cwd(), 'media', 'tree-sitter-c_sharp.wasm');
-const repositoryRoot = resolve(process.cwd(), '..', '..');
+/**
+ * The checkout whose structure these assertions record. It is not this repository: the extension
+ * lives in its own, which holds no C# or XAML. They only run when the baseline is checked out beside
+ * this one.
+ */
+const repositoryRoot = resolve(process.cwd(), '..', 'MTM_Waitlist');
+const hasBaseline = existsSync(repositoryRoot);
 
 const scratch: string[] = [];
 
@@ -60,7 +66,7 @@ const fixture = (): string => {
 };
 
 describe('the inspection reports a folder without deciding anything', () => {
-  it('reports this repository\'s structure and file counts as the compatibility walk does', async () => {
+  it.skipIf(!hasBaseline)('reports the baseline checkout\'s structure and file counts as the compatibility walk does', async () => {
     const inspection = await inspectFolder(repositoryRoot, { grammarWasmPath });
 
     expect(inspection.readable).toBe(true);

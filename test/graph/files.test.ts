@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   BUILT_IN_SELECTION,
@@ -11,7 +11,14 @@ import {
   selectsFile,
 } from '../../src/graph/files';
 
-const repositoryRoot = resolve(process.cwd(), '..', '..');
+/**
+ * The checkout whose file counts these assertions record.
+ *
+ * It is not this repository: the extension lives in its own, which holds no C# or XAML. Those
+ * assertions only run when the baseline checkout is checked out beside this one.
+ */
+const repositoryRoot = resolve(process.cwd(), '..', 'MTM_Waitlist');
+const hasBaseline = existsSync(repositoryRoot);
 
 /** Walks a tree the way the validator does, pruning a directory the selection can never read. */
 function walk(root: string): { csharp: string[]; xaml: string[] } {
@@ -42,7 +49,7 @@ function walk(root: string): { csharp: string[]; xaml: string[] } {
 }
 
 describe('the built-in selection', () => {
-  it('reads exactly the files the baseline records for this repository', () => {
+  it.skipIf(!hasBaseline)('reads exactly the files the baseline records for this repository', () => {
     const { csharp, xaml } = walk(repositoryRoot);
 
     // baseline.md: 815 C# and 93 XAML files, the counts every gate is measured against.
@@ -53,14 +60,14 @@ describe('the built-in selection', () => {
   it('prunes every generated, vendored, workflow and test directory', () => {
     for (const directory of [
       'bin', 'obj', 'node_modules', 'out', 'TestResults', '.vs', '.github', '.specify',
-      'extensions/csharp-xaml-graph/bin', 'Module_Waitlist/obj', 'MTM_Waitlist.Tests',
+      'src/graph/bin', 'Module_Waitlist/obj', 'MTM_Waitlist.Tests',
     ]) {
       expect(prunesDirectory(BUILT_IN_SELECTION, directory), directory).toBe(true);
     }
   });
 
   it('keeps every source directory, and a file inside one is still offered to the walk', () => {
-    for (const directory of ['Module_Waitlist', 'extensions/csharp-xaml-graph/src', 'MTM_Database_Deployment.Core']) {
+    for (const directory of ['Module_Waitlist', 'src', 'webview/client', 'MTM_Database_Deployment.Core']) {
       expect(prunesDirectory(BUILT_IN_SELECTION, directory), directory).toBe(false);
     }
     expect(selectsFile(BUILT_IN_SELECTION, 'Module_Waitlist/Views/HomePage.xaml')).toBe(true);

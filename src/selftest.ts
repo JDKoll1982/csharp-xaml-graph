@@ -29,8 +29,15 @@ import { classifyType } from './graph/layers';
 import { compileConventions } from './graph/conventions';
 
 const extensionRoot = resolve(__dirname, '..');
-/** The repository this extension lives in, used when no root argument is given. */
-const defaultWorkspaceRoot = resolve(extensionRoot, '..', '..');
+/**
+ * The checkout the known-facts assertions describe, used when no root argument is given.
+ *
+ * It is not this repository: the extension lives in its own, which contains no C# or XAML. The
+ * baseline is the sibling MTM_Waitlist checkout when it is present; otherwise there is none, and the
+ * run falls back to this repository so only the generic invariants run.
+ */
+const baselineCheckout = resolve(extensionRoot, '..', 'MTM_Waitlist');
+const defaultWorkspaceRoot = existsSync(baselineCheckout) ? baselineCheckout : extensionRoot;
 /**
  * Any repository with C# and XAML can be validated: `node out/selftest.js <path>`.
  *

@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "csharp-xaml-graph.validation-result.schema.json",
+  "title": "Recorded result of validating one checkout",
+  "description": "The record of one validated checkout's run, stored at specs/001-extension-repo-profile/results/<slug>.json: the profile used, the measurements taken, every mismatch found and whether the 100% bar was met. It carries no timestamp and no absolute path, so two runs over the same code with equivalent profiles produce identical files and the result can be committed. The profile's hash is recorded but is not part of the determinism comparison: a fresh assistant's profile and the recorded one may be written differently and still express the same conventions.",
+  "type": "object",
+  "required": ["schemaVersion", "repository", "profile", "measurements", "conditions", "verdict"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "repository": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The slug, matching the expected-answer record's repository."
+    },
+    "profile": {
+      "type": "object",
+      "description": "Which profile was used, and what it could not read. Importing a profile with an empty problems list is the condition FR-022 calls a clean import.",
+      "required": ["sha256", "problems"],
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Hash of the profile file's bytes as read. Identifies the profile without embedding a path."
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "message", "severity"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "description": "Where in the profile, in dotted form with array indices, e.g. layers.rules[2].kinds." },
+              "message": { "type": "string", "description": "One plain sentence: what was expected and what was found." },
+              "severity": { "enum": ["warning", "error"] }
+            }
+          }
+        }
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "description": "What the run counted. Sorted throughout, and free of walk order, so two equivalent runs agree byte for byte.",
+      "required": ["nodes", "edges", "findings", "byLayer", "byEdgeKind", "byFindingKind", "types", "links"],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": { "type": "integer", "minimum": 0 },
+        "edges": { "type": "integer", "minimum": 0 },
+        "findings": { "type": "integer", "minimum": 0 },
+        "byLayer": { "$ref": "#/$defs/counts" },
+        "byEdgeKind": { "$ref": "#/$defs/counts" },
+        "byFindingKind": { "$ref": "#/$defs/counts" },
+        "types": {
+          "type": "array",
+          "description": "One [name, layer] pair per node, sorted.",
+          "items": { "$ref": "#/$defs/pair" }
+        },
+        "links": {
+          "type": "array",
+          "description": "One [view, viewModel] pair per view-to-view-model edge, sorted and de-duplicated.",
+          "items": { "$ref": "#/$defs/pair" }
+        }
+      }
+    },
+    "conditions": {
+      "type": "object",
+      "description": "The five conditions User Story 5 names. All must pass for a pass verdict.",
+      "required": ["layers", "links", "findings", "import", "invariants"],
+      "additionalProperties": false,
+      "properties": {
+        "layers": { "$ref": "#/$defs/condition", "description": "Every expected type sits in the layer its conventions give it, with no unexpected type." },
+        "links": { "$ref": "#/$defs/condition", "description": "Every view-to-view-model pair is found, with none missing and none invented." },
+        "findings": { "$ref": "#/$defs/condition", "description": "No finding comes from a convention mismatch, and none known true is missed." },
+        "import": { "$ref": "#/$defs/condition", "description": "The profile parses with zero problems." },
+        "invariants": { "$ref": "#/$defs/condition", "description": "The extension's own generic invariants pass against this checkout." }
+      }
+    },
+    "verdict": {
+      "enum": ["pass", "fail"],
+      "description": "pass only when all five conditions pass. A checkout failing any one of them is recorded as failing, never as a partial success."
+    }
+  },
+  "$defs": {
+    "counts": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "pair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "condition": {
+      "type": "object",
+      "required": ["pass"],
+      "additionalProperties": false,
+      "properties": {
+        "pass": { "type": "boolean" },
+        "detail": {
+          "type": "string",
+          "description": "One plain line, used by conditions that report a single fact: the self-test's summary line, or the number of problems the profile produced. Never a substitute for a mismatch list."
+        },
+        "mismatches": {
+          "type": "array",
+          "description": "Every failing item, one row each. Never reduced to a count.",
+          "items": { "$ref": "#/$defs/mismatch" }
+        }
+      }
+    },
+    "mismatch": {
+      "type": "object",
+      "required": ["item", "name", "expected", "actual"],
+      "additionalProperties": false,
+      "properties": {
+        "item": { "enum": ["type", "link", "finding"] },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The type the row is about: the type id for a type, the view for a link, the first named type for a finding."
+        },
+        "expected": {
+          "type": "string",
+          "description": "What the record says: a layer, a view model, no finding, no link, or not in the record."
+        },
+        "actual": {
+          "type": ["string", "null"],
+          "description": "What the run produced, or null when it produced nothing."
+        }
+      }
+    }
+  }
+}

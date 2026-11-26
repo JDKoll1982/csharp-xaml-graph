@@ -5,7 +5,7 @@ interactive dependency graph: which view binds to which view model, which view m
 resolves for a page, and what each type injects, inherits from or constructs.
 
 Nothing outside this folder is needed, referenced or modified. There is no `.csproj`, no `dotnet`
-runtime requirement and no reference to the host application's build.
+runtime requirement and no reference to any host application's build.
 
 ## Run it
 
@@ -35,7 +35,10 @@ shortcut to every command and a settings form, so the extension can be driven wi
 Palette.
 
 To debug it in place, open this folder as its own VS Code window and press F5. The launch
-configuration lives in this folder's `.vscode`, and it analyses the repository two levels up.
+configuration lives in this folder's `.vscode`. **Run Extension** analyses this repository, which
+supplies the expected baseline; **Run Extension on another repository** analyses
+`../MTM_Waitlist` — change that path, or add a configuration, to point at whichever repository you
+want the graph to read.
 
 ## What it extracts
 
@@ -381,7 +384,7 @@ an answer instead of a guess:
 | Answer | What happens |
 | --- | --- |
 | No | Nothing is written. The reason stays visible in the **Problems** tab for the rest of the session rather than disappearing with the dialog that asked. |
-| Yes | `extensions/csharp-xaml-graph/update_prompts/<repository>/request.md` is written. One folder per repository and one `request.md` inside it, so answering yes twice leaves one current request rather than a stack. |
+| Yes | `update_prompts/<repository>/request.md` is written. One folder per repository and one `request.md` inside it, so answering yes twice leaves one current request rather than a stack. |
 
 The request file is for a person, not for this extension: every reason the verdict found becomes a
 section, every change the extension would need becomes a subsection, and each one carries the

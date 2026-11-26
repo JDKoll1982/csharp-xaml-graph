@@ -56,10 +56,11 @@ const grammarWasmPath = join(extensionRoot, 'media', 'tree-sitter-c_sharp.wasm')
 /**
  * Where this command keeps the records it writes.
  *
- * It is the spec that defines the validation, two folders up from the extension, and never a path
- * inside a checkout: a checkout may gain one profile file and nothing else.
+ * It is the specification that defines the validation, which lives in this repository beside the
+ * code — never a path inside a checkout, because a checkout may gain one profile file and nothing
+ * else.
  */
-const SPEC_FOLDER = join(extensionRoot, '..', '..', 'specs', '023-extension-repo-profile');
+const SPEC_FOLDER = join(extensionRoot, 'specs', '001-extension-repo-profile');
 
 /** A high node cap: the measurement is of the whole checkout, so nothing may be trimmed away. */
 const NODE_CAP = 40000;

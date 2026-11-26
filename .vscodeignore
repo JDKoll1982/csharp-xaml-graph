@@ -1,5 +1,6 @@
 src/**
 scripts/**
+specs/**
 tsconfig.json
 tsconfig.test.json
 .gitignore

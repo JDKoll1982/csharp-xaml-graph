@@ -6,6 +6,10 @@
   "publisher": "mtm-local",
   "license": "UNLICENSED",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JDKoll1982/csharp-xaml-graph.git"
+  },
   "engines": {
     "vscode": "^1.146.0"
   },
@@ -191,7 +195,7 @@
     "validate": "npm run build && node out/validate.js",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
-    "package:vsix": "npm run build && vsce package --allow-missing-repository --out csharp-xaml-graph.vsix",
+    "package:vsix": "npm run build && vsce package --out csharp-xaml-graph.vsix",
     "typecheck:tests": "tsc -p tsconfig.test.json"
   },
   "dependencies": {
