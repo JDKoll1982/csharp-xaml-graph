@@ -5,54 +5,119 @@ import {
   cablePath,
   cardGrid,
   collidingCards,
-  connectorRect,
   laneOffset,
   mergeFlows,
   portPoints,
   routeFlow,
+  terminalColumns,
+  terminalsDepth,
+  terminalsFor,
 } from '../../src/webview/client/cards';
 
 const card = (key: string, x: number, y: number, w = 200, h = 140) => ({ key, x, y, w, h });
 
-describe('connectorRect', () => {
-  it('hangs below the card, centred on its bottom edge', () => {
-    const card = { x: 100, y: 50, w: 200, h: 140 };
-    const rect = connectorRect(card, 3);
-    expect(rect.x + rect.w / 2).toBeCloseTo(200, 5);
+describe('terminalsFor', () => {
+  const rect = { x: 100, y: 50, w: 200, h: 140 };
+
+  it('hangs two strips below the card, inputs left and outputs right', () => {
+    const { inputs, outputs } = terminalsFor(rect, 2, 3);
     // Outside the card: below its bottom edge, never over its contents.
-    expect(rect.y).toBeGreaterThan(card.y + card.h);
+    expect(inputs.y).toBeGreaterThan(rect.y + rect.h);
+    expect(outputs.y).toBe(inputs.y);
+    // Left strip against the left edge, right strip against the right edge.
+    expect(inputs.x).toBeGreaterThanOrEqual(rect.x);
+    expect(inputs.x).toBeLessThan(rect.x + 40);
+    expect(outputs.x + outputs.w).toBeLessThanOrEqual(rect.x + rect.w);
+    expect(outputs.x + outputs.w).toBeGreaterThan(rect.x + rect.w - 40);
+    // And they do not overlap each other.
+    expect(inputs.x + inputs.w).toBeLessThanOrEqual(outputs.x);
   });
 
-  it('wraps to a second row instead of growing wider than the card', () => {
-    const narrow = connectorRect({ x: 0, y: 0, w: 200, h: 140 }, 9);
-    expect(narrow.w).toBeLessThanOrEqual(200);
-    expect(narrow.h).toBeGreaterThan(19 + 8);
+  it('gives a one-way card the whole width, so it wraps less than a shared card would', () => {
+    const only = terminalsFor(rect, 0, 6);
+    const shared = terminalsFor(rect, 6, 6);
+    expect(only.outputs.w).toBeGreaterThan(shared.outputs.w);
+    expect(only.outputs.h).toBeLessThanOrEqual(shared.outputs.h);
+    expect(only.inputs.h).toBeLessThanOrEqual(shared.inputs.h);
   });
 
-  it('keeps a single port centred', () => {
-    const rect = connectorRect({ x: 0, y: 0, w: 200, h: 140 }, 1);
-    expect(rect.x + rect.w / 2).toBeCloseTo(100, 5);
+  it('wraps to another row instead of growing wider than its half', () => {
+    const { inputs, outputs } = terminalsFor(rect, 9, 9);
+    expect(inputs.w + outputs.w).toBeLessThanOrEqual(rect.w);
+    expect(inputs.h).toBeGreaterThan(19 + 8);
+  });
+
+  it('measures the depth the band has to clear', () => {
+    expect(terminalsDepth(1, 1, 200)).toBeLessThan(terminalsDepth(9, 9, 200));
+  });
+
+  it('keeps every chip inside its strip, however many kinds it holds', () => {
+    // The strip is box-sizing: border-box with a border, padding and gaps between chips. Every one of
+    // those was missing from the arithmetic at some point, and a chip that falls outside its strip is
+    // clipped by `overflow: hidden` — invisible, and therefore with no branch to its shape.
+    const failures: string[] = [];
+    for (const width of [240, 320, 400, 520]) {
+      for (let count = 1; count <= 12; count += 1) {
+        for (const both of [true, false]) {
+          const strips = terminalsFor({ x: 0, y: 0, w: width, h: 200 }, count, both ? count : 0);
+          const sides = [
+            { side: 'in', rect: strips.inputs, chips: count },
+            { side: 'out', rect: strips.outputs, chips: both ? count : 0 },
+          ] as const;
+          for (const { side, rect, chips } of sides) {
+            // An empty side keeps a cell-sized box but holds nothing; there is nothing to place.
+            if (chips === 0) {
+              continue;
+            }
+            for (const point of portPoints(rect, chips)) {
+              const inside = point.x - 10 >= rect.x && point.x + 10 <= rect.x + rect.w
+                && point.y - 9 >= rect.y && point.y + 9 <= rect.y + rect.h;
+              if (!inside) {
+                failures.push(`${side} ${chips}@${width}: ${Math.round(point.x)},${Math.round(point.y)} outside ${JSON.stringify(rect)}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(failures.slice(0, 4)).toEqual([]);
+  });
+
+  it('reports the column count the points are actually laid out in', () => {
+    for (const count of [1, 2, 3, 4, 5, 8, 12]) {
+      const rect = terminalsFor({ x: 0, y: 0, w: 400, h: 200 }, count, count).inputs;
+      const columns = terminalColumns(count, rect);
+      const points = portPoints(rect, count);
+      // Every point in the first row shares the top row's y, and there are exactly `columns` of them.
+      const firstRow = points.filter((point) => point.y === points[0]!.y);
+      expect(firstRow).toHaveLength(Math.min(count, columns));
+      // Every terminal the paint lays out uses the same count, so the CSS grid and the routing agree.
+      expect(columns * Math.ceil(count / columns)).toBeGreaterThanOrEqual(count);
+    }
   });
 });
 
 describe('portPoints', () => {
-  it('gives every port a point inside the connector, in order', () => {
-    const rect = connectorRect({ x: 0, y: 0, w: 200, h: 140 }, 4);
-    const points = portPoints(rect, 4);
+  const rect = { x: 0, y: 0, w: 200, h: 140 };
+
+  it('gives every port a point inside its terminal, in order', () => {
+    const strip = terminalsFor(rect, 4, 0).inputs;
+    const points = portPoints(strip, 4);
     expect(points).toHaveLength(4);
     for (const point of points) {
-      expect(point.x).toBeGreaterThan(rect.x);
-      expect(point.x).toBeLessThan(rect.x + rect.w);
-      expect(point.y).toBeGreaterThan(rect.y);
-      expect(point.y).toBeLessThan(rect.y + rect.h);
+      expect(point.x).toBeGreaterThan(strip.x);
+      expect(point.x).toBeLessThan(strip.x + strip.w);
+      expect(point.y).toBeGreaterThan(strip.y);
+      expect(point.y).toBeLessThan(strip.y + strip.h);
     }
     expect(points[1]!.x).toBeGreaterThan(points[0]!.x);
   });
 
   it('starts the second row back at the left', () => {
-    const rect = connectorRect({ x: 0, y: 0, w: 200, h: 140 }, 9);
-    const points = portPoints(rect, 9);
-    const perRow = Math.round((rect.w - 8) / 30);
+    const strip = terminalsFor(rect, 0, 9).outputs;
+    const points = portPoints(strip, 9);
+    const perRow = terminalColumns(9, strip);
+    expect(perRow).toBeGreaterThan(1);
     expect(points[perRow]!.x).toBeCloseTo(points[0]!.x, 5);
     expect(points[perRow]!.y).toBeGreaterThan(points[0]!.y);
   });

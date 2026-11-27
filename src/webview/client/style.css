@@ -1369,14 +1369,20 @@ body {
   border-radius: 9px;
 }
 
-/* Ports: the connector's cells, one per line type. */
+/* Terminals: two strips under every card, the cells one per line type. */
 .card-connector {
   position: absolute;
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  /* A grid, not flex-wrap: the columns come from the same arithmetic that reserved this strip's
+     height, so a row break can never land outside it. */
+  display: grid;
+  grid-template-columns: repeat(var(--terminal-columns, 1), 38px);
+  grid-auto-rows: 19px;
   gap: 4px;
-  padding: 4px;
+  /* Centred rather than started: a wrapped strip then keeps an equal margin above the first row and
+     below the last, instead of the leftover height all landing at the bottom. */
+  align-content: center;
+  justify-content: start;
+  padding: 5px;
   box-sizing: border-box;
   border-radius: 7px;
   border: 1px solid #3f3f46;
@@ -1386,14 +1392,50 @@ body {
   overflow: hidden;
 }
 
+/* The two terminals are the card's two directions, so each says which way it faces in its border and
+   in the corner its own edge of the frame sits on. */
+.card-inputs {
+  border-left-width: 2px;
+  border-left-color: #38bdf8;
+  border-top-left-radius: 3px;
+}
+
+.card-outputs {
+  border-right-width: 2px;
+  border-right-color: #f0a030;
+  border-top-right-radius: 3px;
+  justify-content: end;
+}
+
+/* An arrow on the chip restates the terminal's direction after a zoom has swallowed the strip. */
+.card-port-in::before,
+.card-port-out::after {
+  color: var(--port-colour, #888);
+  font-size: 8px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.card-port-in::before {
+  content: '▸';
+}
+
+.card-port-out::after {
+  content: '▸';
+}
+
 .card-port-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-width: 30px;
+  gap: 2px;
+  /* Fixed to the cell the geometry in cards.ts reserves. Letting it size to its content is what put
+     a chip past its cell, wrapped it into a row the strip had no height for, and hid it entirely. */
+  box-sizing: border-box;
+  flex: none;
+  width: 38px;
   height: 19px;
-  padding: 0 4px;
+  padding: 0 3px;
   border: 1px solid color-mix(in srgb, var(--port-colour, #888) 40%, transparent);
   border-radius: 4px;
   /* A tint rather than a fill: the glyph carries the colour, so a row of chips reads as a legend
@@ -1405,6 +1447,7 @@ body {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
 }
 

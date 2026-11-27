@@ -15,16 +15,19 @@ import { EDGE_COLOUR } from './tooltip';
  * costs a transform rather than a rebuild.
  */
 
-/** One port: a line type, how many links it carries each way, and where it lands inside the card. */
+/** One port: a line type, how many links it carries across one terminal, and where it lands inside the card. */
 export interface CardPortSpec {
   kind: EdgeKind;
-  out: number;
-  in: number;
+  /** Links crossing the card on this line type, through this terminal. */
+  count: number;
   /** Positions, in model coordinates, of the types this port reaches inside the card. */
   members: { x: number; y: number }[];
   /** The line type is filtered out: the port is shown dimmed so it can be switched back on. */
   hidden?: boolean;
 }
+
+/** Which terminal of a card a port belongs to: the links arriving, or the links leaving. */
+export type PortSide = 'in' | 'out';
 
 export interface CardSpec {
   key: string;
@@ -38,7 +41,10 @@ export interface CardSpec {
   problems: number;
   layers: { layer: string; count: number }[];
   collapsed: boolean;
-  ports: CardPortSpec[];
+  /** One port per line type arriving at this card. */
+  inputs: CardPortSpec[];
+  /** One port per line type leaving this card. */
+  outputs: CardPortSpec[];
   /** Faded because a selection elsewhere dimmed every type this card holds. */
   dimmed?: boolean;
 }
@@ -100,9 +106,19 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
 
 const HEADER = 20;
-const CELL = 30;
+/**
+ * The chip box, in model units, and the gap between two of them.
+ *
+ * These must match `.card-port-cell` in `style.css` exactly. They did not: the chip grew past the
+ * cell when the direction arrow was added, so fewer chips fitted a row than the geometry assumed.
+ * The extra rows fell outside the strip's reserved height and `overflow: hidden` swallowed them
+ * whole — a chip nobody can see sends no branch to its shape.
+ */
+const CELL = 38;
 const CELL_H = 19;
-const PAD = 4;
+const CELL_GAP = 4;
+/** Padding inside a strip, all four sides. Matched by `.card-connector` in `style.css`. */
+const PAD = 5;
 /** Distance between two runs sharing a band or a gutter. */
 const LANE_PITCH = 5.5;
 /** Room kept either side of the lanes inside a band. */
@@ -113,31 +129,99 @@ const MAX_BRANCHES = 3;
 const CARD_CLEARANCE = 8;
 
 /**
- * The connector: bottom centre, OUTSIDE the card.
+ * The strip's own border, both sides, in model units.
  *
- * Outside rather than inside because the card is full of types: a strip docked within the card had
- * to be given a reserved band, and a card that used that band for its last row still put a type
- * underneath the strip. Docked below the card it covers nothing, and the bottom edge it hangs from
- * is exactly where the cable already leaves.
+ * Reserved in the arithmetic because the strip is `box-sizing: border-box`: a row that fitted the
+ * padding exactly still wrapped by the width of its own border, and the extra row fell outside the
+ * reserved height where `overflow: hidden` swallowed it.
  */
-export function connectorRect(card: Rect, count: number): Rect {
-  const fits = Math.max(1, Math.floor((card.w - 24) / CELL));
-  const columns = Math.min(Math.max(1, count), fits);
-  const rows = Math.ceil(Math.max(1, count) / columns);
-  const w = columns * CELL + PAD * 2;
-  const h = rows * CELL_H + PAD * 2;
-  return { x: card.x + card.w / 2 - w / 2, y: card.y + card.h + CONNECTOR_GAP, w, h };
+const BORDER = 4;
+
+/** How many chips of the given box fit across `capacity` units, allowing for the gaps between them. */
+function chipsPerRow(capacity: number): number {
+  return Math.max(1, Math.floor((capacity - BORDER + CELL_GAP) / (CELL + CELL_GAP)));
 }
 
-/** Space between a card's bottom edge and its connector. */
+/** The width `columns` chips occupy, padding and border included. */
+function rowWidth(columns: number): number {
+  return columns * CELL + (columns - 1) * CELL_GAP + PAD * 2 + BORDER;
+}
+
+/** The height `rows` chips occupy, padding and border included. */
+function columnHeight(rows: number): number {
+  return rows * CELL_H + (rows - 1) * CELL_GAP + PAD * 2 + BORDER;
+}
+
+/** How many chips the terminal puts on a row, which the paint needs to lay them out. */
+export function terminalColumns(count: number, rect: Rect): number {
+  return Math.min(Math.max(1, count), chipsPerRow(rect.w - PAD * 2));
+}
+
+/**
+ * The two terminals under a card: Inputs at the left edge, Outputs at the right edge.
+ *
+ * Outside the card for the same reason the single connector was: the card is full of types, and a
+ * strip docked inside it had to be given a reserved band that a card could still fill with its last
+ * row. Docked below the frame it covers nothing, and the bottom edge it hangs from is exactly where
+ * the cable already leaves.
+ *
+ * Split rather than shared because direction is the one thing a link cannot say for itself: a run
+ * that touches the left strip is arriving, one that touches the right strip is leaving, and a pair of
+ * modules that depend on each other draws one of each instead of a single `out/in` chip that has to
+ * be read carefully.
+ */
+export function terminalsFor(
+  card: Rect,
+  inCount: number,
+  outCount: number,
+): { inputs: Rect; outputs: Rect } {
+  const full = Math.max(CELL + PAD * 2, card.w - TERMINAL_INSET * 2);
+  const half = Math.max(CELL + PAD * 2, (card.w - TERMINAL_GAP - TERMINAL_INSET * 2) / 2);
+  // A side with nothing to report leaves its half to the other side, so a card whose links all run
+  // one way gets one wide strip rather than a narrow one and an empty gap.
+  const shared = inCount > 0 && outCount > 0;
+  return {
+    inputs: terminalRect(card, inCount, shared ? half : full, 'in'),
+    outputs: terminalRect(card, outCount, shared ? half : full, 'out'),
+  };
+}
+
+function terminalRect(card: Rect, count: number, maxWidth: number, side: PortSide): Rect {
+  const columns = Math.min(Math.max(1, count), chipsPerRow(maxWidth - PAD * 2));
+  const rows = Math.ceil(Math.max(1, count) / columns);
+  const w = rowWidth(columns);
+  const h = columnHeight(rows);
+  const x = side === 'in' ? card.x + TERMINAL_INSET : card.x + card.w - TERMINAL_INSET - w;
+  return { x, y: card.y + card.h + CONNECTOR_GAP, w, h };
+}
+
+/**
+ * How deep the terminals under a card of the smallest size would hang, in model units.
+ *
+ * Two terminals share the card's width, so a module that both receives and sends on several line
+ * types needs more rows than the single strip did. The band under a row is exactly the space the next
+ * row keeps clear, so it has to be at least this deep or the next row's cards land on this row's chips.
+ */
+export function terminalsDepth(inKinds: number, outKinds: number, cardWidth: number): number {
+  const { inputs, outputs } = terminalsFor({ x: 0, y: 0, w: cardWidth, h: 0 }, inKinds, outKinds);
+  return Math.max(inputs.h, outputs.h) + CONNECTOR_GAP;
+}
+
+/** Space between a card's bottom edge and its terminals. */
 export const CONNECTOR_GAP = 6;
+
+/** Room kept between the two terminals under one card. */
+const TERMINAL_GAP = 10;
+
+/** Room kept between a terminal and the card's own edge. */
+const TERMINAL_INSET = 8;
 
 /** The centre of each port cell, in the order the ports were given. */
 export function portPoints(rect: Rect, count: number): Point[] {
-  const columns = Math.max(1, Math.round((rect.w - PAD * 2) / CELL));
+  const columns = terminalColumns(count, rect);
   return Array.from({ length: count }, (_, index) => ({
-    x: rect.x + PAD + CELL / 2 + (index % columns) * CELL,
-    y: rect.y + PAD + CELL_H / 2 + Math.floor(index / columns) * CELL_H,
+    x: rect.x + PAD + CELL / 2 + (index % columns) * (CELL + CELL_GAP),
+    y: rect.y + PAD + CELL_H / 2 + Math.floor(index / columns) * (CELL_H + CELL_GAP),
   }));
 }
 
@@ -507,8 +591,11 @@ interface PaintedCard {
   count: HTMLSpanElement;
   problems: HTMLSpanElement;
   mix: HTMLSpanElement;
-  connector: HTMLDivElement;
-  ports: HTMLButtonElement[];
+  /** The two terminals, both docked below the frame: links arriving on the left, leaving on the right. */
+  inputs: HTMLDivElement;
+  outputs: HTMLDivElement;
+  inCells: HTMLButtonElement[];
+  outCells: HTMLButtonElement[];
   text: { title: string; count: string; problems: string; mix: string };
   collapsed: boolean;
   tiny: boolean;
@@ -519,6 +606,11 @@ interface PaintedCard {
 interface PaintedCable {
   path: SVGPathElement;
   kind: EdgeKind;
+}
+
+/** A port list as one comparable string, so a paint can tell whether the chips changed. */
+function portStamp(ports: readonly CardPortSpec[]): string {
+  return ports.map((port) => `${port.kind}${port.count}${port.members.length}${port.hidden ? 'h' : ''}`).join(',');
 }
 
 /**
@@ -611,10 +703,17 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
     header.append(chevron, title, count, problems, more, mix);
     root.appendChild(header);
 
-    const connector = document.createElement('div');
-    connector.className = 'card-connector';
-    connector.style.pointerEvents = 'none';
-    root.appendChild(connector);
+    // Two terminals, not one: links arriving land on the left strip, links leaving start from the
+    // right one. Both hang below the frame, so neither covers a type.
+    const inputs = document.createElement('div');
+    inputs.className = 'card-connector card-inputs';
+    inputs.style.pointerEvents = 'none';
+    root.appendChild(inputs);
+
+    const outputs = document.createElement('div');
+    outputs.className = 'card-connector card-outputs';
+    outputs.style.pointerEvents = 'none';
+    root.appendChild(outputs);
 
     layer.appendChild(root);
 
@@ -727,8 +826,10 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       count,
       problems,
       mix,
-      connector,
-      ports: [],
+      inputs,
+      outputs,
+      inCells: [],
+      outCells: [],
       text: { title: '', count: '', problems: '', mix: '' },
       collapsed: false,
       tiny: false,
@@ -739,29 +840,30 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
     return entry;
   };
 
-  /** Rebuilds the connector's port cells: colour, glyph, count, hover and the click that filters. */
-  const paintPorts = (spec: CardSpec, card: PaintedCard): void => {
-    const stamp = spec.ports.map((port) => `${port.kind}:${port.out}/${port.in}${port.hidden ? 'h' : ''}`).join('|');
-    if (card.connector.dataset.ports === stamp) {
+  /** Rebuilds one terminal's port cells: colour, glyph, count, hover and the click that filters. */
+  const paintTerminal = (spec: CardSpec, card: PaintedCard, side: PortSide): void => {
+    const ports = side === 'in' ? spec.inputs : spec.outputs;
+    const host = side === 'in' ? card.inputs : card.outputs;
+    const stamp = ports.map((port) => `${port.kind}:${port.count}${port.hidden ? 'h' : ''}`).join('|');
+    if (host.dataset.ports === stamp) {
       return;
     }
-    card.connector.dataset.ports = stamp;
-    card.connector.innerHTML = '';
-    card.ports = [];
+    host.dataset.ports = stamp;
+    host.innerHTML = '';
+    const cells: HTMLButtonElement[] = [];
 
-    for (const port of spec.ports) {
+    for (const port of ports) {
       const colour = EDGE_COLOUR[port.kind] ?? '#8a8a8a';
       const cell = document.createElement('button');
       cell.type = 'button';
-      cell.className = `card-port-cell${port.hidden ? ' card-port-hidden' : ''}`;
+      cell.className = `card-port-cell card-port-${side}${port.hidden ? ' card-port-hidden' : ''}`;
       cell.style.pointerEvents = 'auto';
       cell.style.setProperty('--port-colour', colour);
-      const label = port.out > 0 && port.in > 0 ? `${port.out}/${port.in}` : String(port.out > 0 ? port.out : port.in);
       cell.innerHTML = `<span class="card-port-glyph">${glyphMarkup(port.kind, colour)}</span>`
-        + `<span class="card-port-count">${label}</span>`;
+        + `<span class="card-port-count">${port.count}</span>`;
       cell.title = port.hidden
-        ? `${port.kind} — filtered out: ${port.out} leaving, ${port.in} arriving. Click to show it again.`
-        : `${port.kind} — ${port.out} leaving, ${port.in} arriving. Click to hide this line type.`;
+        ? `${port.kind} — filtered out: ${port.count} ${side === 'in' ? 'arriving' : 'leaving'}. Click to show it again.`
+        : `${port.kind} — ${port.count} ${side === 'in' ? 'arriving here' : 'leaving here'}. Click to hide this line type.`;
       cell.addEventListener('click', (event) => {
         event.stopPropagation();
         hooks.onPortClick(port.kind);
@@ -778,9 +880,35 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
           cable.path.classList.remove('card-cable-active');
         }
       });
-      card.connector.appendChild(cell);
-      card.ports.push(cell);
+      host.appendChild(cell);
+      cells.push(cell);
     }
+
+    if (side === 'in') {
+      card.inCells = cells;
+    } else {
+      card.outCells = cells;
+    }
+  };
+
+  /** Places one terminal under the card and scales it with the canvas transform. */
+  const placeTerminal = (
+    terminal: HTMLDivElement,
+    source: Rect,
+    spec: CardSpec,
+    scale: number,
+    count: number,
+  ): void => {
+    // The chips are laid out as a grid of exactly this many columns, so the row breaks come from the
+    // same arithmetic that reserved the strip's height rather than from how wide a chip happened to
+    // render. Flex-wrap disagreed with the geometry and hid the last rows.
+    terminal.style.setProperty('--terminal-columns', String(terminalColumns(count, source)));
+    terminal.style.left = `${Math.round((source.x - spec.x) * scale)}px`;
+    terminal.style.top = `${Math.round((source.y - spec.y) * scale)}px`;
+    terminal.style.width = `${source.w}px`;
+    terminal.style.height = `${source.h}px`;
+    terminal.style.transform = `scale(${scale})`;
+    terminal.style.transformOrigin = 'top left';
   };
 
   const applyCard = (spec: CardSpec, card: PaintedCard, box: Rect): void => {
@@ -840,29 +968,22 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       card.text.mix = mixText;
     }
 
-    paintPorts(spec, card);
+    paintTerminal(spec, card, 'in');
+    paintTerminal(spec, card, 'out');
 
-    // No crossing means no connector: a card whose every link stays inside itself has nothing to
+    // No crossing means no terminal: a card whose every link stays inside itself has nothing to
     // report, and an empty strip hanging under it would suggest otherwise.
-    if (spec.ports.length === 0) {
-      card.connector.hidden = true;
-      return;
-    }
-    // A folded card keeps its connector: the header alone would say what the module is but not how
-    // much crosses it, and the connector is one line tall.
-    card.connector.hidden = false;
+    card.inputs.hidden = spec.inputs.length === 0;
+    card.outputs.hidden = spec.outputs.length === 0;
 
-    // The connector is laid out in model units and then scaled as a whole, so its chips keep their
+    // Each terminal is laid out in model units and then scaled as a whole, so its chips keep their
     // proportions at every zoom. Sizing the chips in screen pixels instead made them outgrow the
     // scaled box, wrap into a column and cover the card's own types.
     const scale = box.w / spec.width;
-    const source = connectorRect({ x: spec.x, y: spec.y, w: spec.width, h: spec.height }, spec.ports.length);
-    card.connector.style.left = `${Math.round((source.x - spec.x) * scale)}px`;
-    card.connector.style.top = `${Math.round((source.y - spec.y) * scale)}px`;
-    card.connector.style.width = `${source.w}px`;
-    card.connector.style.height = `${source.h}px`;
-    card.connector.style.transform = `scale(${scale})`;
-    card.connector.style.transformOrigin = 'top left';
+    const cardRect = { x: spec.x, y: spec.y, w: spec.width, h: spec.height };
+    const terminals = terminalsFor(cardRect, spec.inputs.length, spec.outputs.length);
+    placeTerminal(card.inputs, terminals.inputs, spec, scale, spec.inputs.length);
+    placeTerminal(card.outputs, terminals.outputs, spec, scale, spec.outputs.length);
   };
 
   /** Rebuilds every cable and branch from the current cards and flows. */
@@ -909,10 +1030,14 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       if (!fromSpec || !toSpec || !fromRect || !toRect) {
         continue;
       }
-      const fromIndex = fromSpec.ports.findIndex((port) => port.kind === flow.kind);
-      const toIndex = toSpec.ports.findIndex((port) => port.kind === flow.kind);
-      const fromPoint = portPoints(connectorRect(fromRect, fromSpec.ports.length), fromSpec.ports.length)[fromIndex];
-      const toPoint = portPoints(connectorRect(toRect, toSpec.ports.length), toSpec.ports.length)[toIndex];
+      // A run leaves the Outputs terminal of its source and arrives at the Inputs terminal of its
+      // target, so its direction is readable from the end it touches rather than from an arrowhead.
+      const outStrip = terminalsFor(fromRect, fromSpec.inputs.length, fromSpec.outputs.length).outputs;
+      const inStrip = terminalsFor(toRect, toSpec.inputs.length, toSpec.outputs.length).inputs;
+      const fromIndex = fromSpec.outputs.findIndex((port) => port.kind === flow.kind);
+      const toIndex = toSpec.inputs.findIndex((port) => port.kind === flow.kind);
+      const fromPoint = portPoints(outStrip, fromSpec.outputs.length)[fromIndex];
+      const toPoint = portPoints(inStrip, toSpec.inputs.length)[toIndex];
       if (!fromPoint || !toPoint) {
         continue;
       }
@@ -970,46 +1095,51 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
     // Branches: a port reaches back to the types it touches, capped so a big card stays readable.
     for (const spec of specs) {
       const rect = rectOf.get(spec.key);
-      if (!rect || spec.collapsed || spec.ports.length === 0) {
+      if (!rect || spec.collapsed || (spec.inputs.length === 0 && spec.outputs.length === 0)) {
         continue;
       }
-      const connector = connectorRect(rect, spec.ports.length);
-      const points = portPoints(connector, spec.ports.length);
-      spec.ports.forEach((port, index) => {
-        const point = points[index];
-        if (!point || port.members.length === 0) {
-          return;
-        }
-        const colour = EDGE_COLOUR[port.kind] ?? '#8a8a8a';
-        // A member on top of the connector has nothing to join: the branch would be a stub inside the
-        // terminal strip, so it is skipped rather than drawn as a meaningless dot.
-        const reachable = port.members
-          .filter((member) => member.y < connector.y - 6)
-          .slice(0, MAX_BRANCHES);
-        for (const member of reachable) {
-          const path = document.createElementNS(SVG_NS, 'path');
-          path.setAttribute('class', spec.dimmed ? 'card-branch card-branch-dimmed' : 'card-branch');
-          path.setAttribute('stroke', colour);
-          path.setAttribute('fill', 'none');
-          // The connector hangs below the card, so the branch enters through the bottom edge and
-          // stops at the type. It is drawn behind the card, which is what keeps it faint.
-          path.setAttribute(
-            'd',
-            `M ${round(point.x)} ${round(point.y - CELL_H / 2)} L ${round(point.x)} ${round(rect.y + rect.h - 4)}`
-            + ` Q ${round(point.x)} ${round(member.y + 8)} ${round(member.x)} ${round(member.y + 5)}`,
-          );
-          branchRoot.appendChild(path);
+      const terminals = terminalsFor(rect, spec.inputs.length, spec.outputs.length);
+      for (const side of ['in', 'out'] as const) {
+        const strip = side === 'in' ? terminals.inputs : terminals.outputs;
+        const ports = side === 'in' ? spec.inputs : spec.outputs;
+        const points = portPoints(strip, ports.length);
+        ports.forEach((port, index) => {
+          const point = points[index];
+          if (!point || port.members.length === 0) {
+            return;
+          }
+          const colour = EDGE_COLOUR[port.kind] ?? '#8a8a8a';
+          // A member on top of a terminal has nothing to join: the branch would be a stub inside the
+          // strip, so it is skipped rather than drawn as a meaningless dot.
+          const reachable = port.members
+            .filter((member) => member.y < strip.y - 6)
+            .slice(0, MAX_BRANCHES);
+          for (const member of reachable) {
+            const path = document.createElementNS(SVG_NS, 'path');
+            path.setAttribute('class', spec.dimmed ? 'card-branch card-branch-dimmed' : 'card-branch');
+            path.setAttribute('stroke', colour);
+            path.setAttribute('fill', 'none');
+            // The terminal hangs below the card, so the branch enters through the bottom edge and
+            // stops at the type. It is drawn behind the card, which is what keeps it faint. It is not
+            // inside the card element, so it has to be dimmed on its own when the card fades.
+            path.setAttribute(
+              'd',
+              `M ${round(point.x)} ${round(point.y - CELL_H / 2)} L ${round(point.x)} ${round(rect.y + rect.h - 4)}`
+              + ` Q ${round(point.x)} ${round(member.y + 8)} ${round(member.x)} ${round(member.y + 5)}`,
+            );
+            branchRoot.appendChild(path);
 
-          const ring = document.createElementNS(SVG_NS, 'circle');
-          ring.setAttribute('class', spec.dimmed ? 'card-branch-end card-branch-dimmed' : 'card-branch-end');
-          ring.setAttribute('cx', String(round(member.x)));
-          ring.setAttribute('cy', String(round(member.y)));
-          ring.setAttribute('r', '3.6');
-          ring.setAttribute('stroke', colour);
-          ring.setAttribute('fill', 'none');
-          branchRoot.appendChild(ring);
-        }
-      });
+            const ring = document.createElementNS(SVG_NS, 'circle');
+            ring.setAttribute('class', spec.dimmed ? 'card-branch-end card-branch-dimmed' : 'card-branch-end');
+            ring.setAttribute('cx', String(round(member.x)));
+            ring.setAttribute('cy', String(round(member.y)));
+            ring.setAttribute('r', '3.6');
+            ring.setAttribute('stroke', colour);
+            ring.setAttribute('fill', 'none');
+            branchRoot.appendChild(ring);
+          }
+        });
+      }
     }
 
     return { overflow: lanes > capacity, lanes, capacity };
@@ -1043,7 +1173,7 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
 
     const next = `${band}|${Math.round(transform.zoom * 100) / 100 >= MERGE_BELOW_ZOOM ? 'k' : 'm'}|`
       + specs.map((spec) => `${spec.key}:${round(spec.x)},${round(spec.y)},${spec.collapsed},${spec.dimmed ? '!' : ''}`
-        + `${spec.ports.map((port) => `${port.kind}${port.out}/${port.in}${port.members.length}${port.hidden ? 'h' : ''}`).join(',')}`).join(';')
+        + `${portStamp(spec.inputs)}/${portStamp(spec.outputs)}`).join(';')
       + `|${flows.map((flow) => `${flow.from}>${flow.to}:${flow.kind}:${flow.count}${flow.dimmed ? '!' : ''}`).join(';')}`;
 
     let result: CardPaintResult = { overflow: false, lanes: 0, capacity: bandCapacity(band) };

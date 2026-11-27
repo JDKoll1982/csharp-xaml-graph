@@ -4,9 +4,10 @@ import type { EdgeKind, Finding, GraphModel, NodeLayer } from '../../graph/model
 import { EDGE_KIND_LABEL, EDGE_KINDS, FINDING_LABEL, NODE_LAYERS } from '../../graph/model';
 import { computeVisible, moduleSummary, type ViewOptions } from './view';
 import { componentGroups, groupRootFor, packedGroups, packedLayout, type GroupBox } from './packing';
-import { COLLAPSED_HEIGHT, gridLayout, type GridCell } from './grid';
+import { COLLAPSED_HEIGHT, gridLayout, MIN_CELL_WIDTH, type GridCell } from './grid';
 import {
   createCards,
+  terminalsDepth,
   type CardFlowSpec,
   type CardLayer,
   type CardPaintResult,
@@ -805,47 +806,60 @@ function cardFlows(core: Core): CardFlowSpec[] {
 }
 
 /**
- * A card's ports: one per line type that crosses its border, with the types on that line type.
+ * A card's two terminals: one port per line type arriving, and one per line type leaving.
  *
  * The members are what the branches inside the card reach for. They are capped because a port that
  * stands for forty links cannot draw forty branches inside one block, and the count in the port keeps
  * the total honest.
+ *
+ * Split by direction because a link's direction is the fact the picture has to carry: `12/3` on one
+ * chip says a lot less than a 12 on the outputs terminal and a 3 on the inputs one.
  */
-function cardPorts(core: Core, cell: GridCell): CardPortSpec[] {
+function cardTerminals(core: Core, cell: GridCell): { inputs: CardPortSpec[]; outputs: CardPortSpec[] } {
   const inside = new Set(cell.nodeIds);
-  const tally = new Map<EdgeKind, { out: number; in: number; members: Set<string> }>();
+  const incoming = new Map<EdgeKind, { count: number; members: Set<string> }>();
+  const outgoing = new Map<EdgeKind, { count: number; members: Set<string> }>();
+
+  const bump = (
+    tally: Map<EdgeKind, { count: number; members: Set<string> }>,
+    kind: EdgeKind,
+    member: string,
+  ): void => {
+    const entry = tally.get(kind) ?? { count: 0, members: new Set<string>() };
+    entry.count += 1;
+    entry.members.add(member);
+    tally.set(kind, entry);
+  };
 
   core.edges().forEach((edge) => {
     const sourceIn = inside.has(edge.source().id());
     const targetIn = inside.has(edge.target().id());
-    // An edge with both ends inside the card is the card's own business, not a port's.
+    // An edge with both ends inside the card is the card's own business, not a terminal's.
     if (sourceIn === targetIn) {
       return;
     }
     const kind = String(edge.data('kind') ?? 'reference') as EdgeKind;
-    const entry = tally.get(kind) ?? { out: 0, in: 0, members: new Set<string>() };
     if (sourceIn) {
-      entry.out += 1;
-      entry.members.add(edge.source().id());
+      bump(outgoing, kind, edge.source().id());
     } else {
-      entry.in += 1;
-      entry.members.add(edge.target().id());
+      bump(incoming, kind, edge.target().id());
     }
-    tally.set(kind, entry);
   });
 
-  return [...tally.entries()]
-    .sort(([left], [right]) => EDGE_KINDS.indexOf(left) - EDGE_KINDS.indexOf(right))
-    .map(([kind, entry]) => ({
-      kind,
-      out: entry.out,
-      in: entry.in,
-      members: [...entry.members].slice(0, 8).map((id) => {
-        const node = core.getElementById(id);
-        const at = node.nonempty() ? node.position() : { x: 0, y: 0 };
-        return { x: at.x, y: at.y };
-      }),
-    }));
+  const toSpecs = (tally: Map<EdgeKind, { count: number; members: Set<string> }>): CardPortSpec[] =>
+    [...tally.entries()]
+      .sort(([left], [right]) => EDGE_KINDS.indexOf(left) - EDGE_KINDS.indexOf(right))
+      .map(([kind, entry]) => ({
+        kind,
+        count: entry.count,
+        members: [...entry.members].slice(0, 8).map((id) => {
+          const node = core.getElementById(id);
+          const at = node.nonempty() ? node.position() : { x: 0, y: 0 };
+          return { x: at.x, y: at.y };
+        }),
+      }));
+
+  return { inputs: toSpecs(incoming), outputs: toSpecs(outgoing) };
 }
 
 /** The rectangle a card occupies now: its laid-out block plus whatever the reader dragged it by. */
@@ -887,29 +901,86 @@ function drawnRect(cell: GridCell): { x: number; y: number; width: number; heigh
  */
 function bandFor(): number {
   const base = Math.max(72, Math.round(GEOMETRY[ui.density].rankSep * 0.62));
-  return ui.bandExpanded ? Math.round(base * 1.8) : base;
+  // The band is the space the next row keeps clear, and the terminals hang into it, so it has to be
+  // as deep as the deepest pair of strips rather than a fixed constant.
+  const cleared = Math.max(base, terminalBand + 8);
+  return ui.bandExpanded ? Math.round(cleared * 1.8) : cleared;
 }
 
+/** The depth the terminals under the deepest card need; measured once per layout. */
+let terminalBand = 0;
+
 /**
- * Line types this card has, but which the filter is hiding.
+ * Measures the deepest pair of terminals this graph will need.
  *
- * A filtered kind leaves no edge on the canvas to count, yet the connector should still say the link
- * exists and how big it is — otherwise the picture silently loses a fact the reader can see in the
- * code, and the only way back is the flyout.
+ * Counted per module from the edges on the canvas, which is the same data the terminals are built
+ * from, so the band and the strips cannot disagree. The width used is the narrowest card the grid
+ * produces, which is the worst case for a strip's row count.
  */
-function hiddenPortKinds(core: Core): Map<string, Map<EdgeKind, { out: number; in: number }>> {
+function measureTerminalBand(core: Core): number {
   const moduleOf = new Map<string, string>();
   core.nodes().forEach((node) => {
     moduleOf.set(node.id(), String(node.data('module') ?? '') || '(no module)');
   });
 
-  const hidden = new Map<string, Map<EdgeKind, { out: number; in: number }>>();
-  const bump = (key: string, kind: EdgeKind, direction: 'out' | 'in'): void => {
-    const byKind = hidden.get(key) ?? new Map<EdgeKind, { out: number; in: number }>();
-    const entry = byKind.get(kind) ?? { out: 0, in: 0 };
-    entry[direction] += 1;
-    byKind.set(kind, entry);
-    hidden.set(key, byKind);
+  const kinds = new Map<string, { inputs: Set<EdgeKind>; outputs: Set<EdgeKind> }>();
+  const entry = (key: string): { inputs: Set<EdgeKind>; outputs: Set<EdgeKind> } => {
+    const found = kinds.get(key);
+    if (found) {
+      return found;
+    }
+    const created = { inputs: new Set<EdgeKind>(), outputs: new Set<EdgeKind>() };
+    kinds.set(key, created);
+    return created;
+  };
+
+  core.edges().forEach((edge) => {
+    const from = moduleOf.get(edge.source().id());
+    const to = moduleOf.get(edge.target().id());
+    // A link inside one card is the card's own business and never reaches a terminal.
+    if (!from || !to || from === to) {
+      return;
+    }
+    const kind = String(edge.data('kind') ?? 'reference') as EdgeKind;
+    entry(from).outputs.add(kind);
+    entry(to).inputs.add(kind);
+  });
+
+  let deepest = 0;
+  for (const sides of kinds.values()) {
+    deepest = Math.max(
+      deepest,
+      terminalsDepth(sides.inputs.size, sides.outputs.size, MIN_CELL_WIDTH),
+    );
+  }
+  return deepest;
+}
+
+/**
+ * Line types this card has, but which the filter is hiding.
+ *
+ * A filtered kind leaves no edge on the canvas to count, yet the terminal should still say the link
+ * exists and how big it is — otherwise the picture silently loses a fact the reader can see in the
+ * code, and the only way back is the flyout.
+ *
+ * Split by direction like the visible ports, so a hidden kind sits on the terminal it would have
+ * arrived at or left from.
+ */
+function hiddenPortKinds(core: Core): {
+  inputs: Map<string, Map<EdgeKind, number>>;
+  outputs: Map<string, Map<EdgeKind, number>>;
+} {
+  const moduleOf = new Map<string, string>();
+  core.nodes().forEach((node) => {
+    moduleOf.set(node.id(), String(node.data('module') ?? '') || '(no module)');
+  });
+
+  const inputs = new Map<string, Map<EdgeKind, number>>();
+  const outputs = new Map<string, Map<EdgeKind, number>>();
+  const bump = (side: Map<string, Map<EdgeKind, number>>, key: string, kind: EdgeKind): void => {
+    const byKind = side.get(key) ?? new Map<EdgeKind, number>();
+    byKind.set(kind, (byKind.get(kind) ?? 0) + 1);
+    side.set(key, byKind);
   };
 
   for (const edge of model?.edges ?? []) {
@@ -922,39 +993,50 @@ function hiddenPortKinds(core: Core): Map<string, Map<EdgeKind, { out: number; i
     if (!from || !to || from === to) {
       continue;
     }
-    bump(from, edge.kind, 'out');
-    bump(to, edge.kind, 'in');
+    bump(outputs, from, edge.kind);
+    bump(inputs, to, edge.kind);
   }
-  return hidden;
+  return { inputs, outputs };
 }
 
 /** Builds the card descriptions and the cable between them from the last grid layout. */
 function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
-  const flows = ui.cardPorts ? cardFlows(core) : [];
-  const hidden = ui.cardPorts ? hiddenPortKinds(core) : new Map<string, Map<EdgeKind, { out: number; in: number }>>();
   // A card is at full strength when the selection kept one of its types; a cable is at full strength
   // when either end is, which is what makes a trunk that leaves the selected module still legible.
   const keep = dimKeep;
   const bright = new Set<string>();
-
+  const hidden = ui.cardPorts
+    ? hiddenPortKinds(core)
+    : { inputs: new Map<string, Map<EdgeKind, number>>(), outputs: new Map<string, Map<EdgeKind, number>>() };
   const cards: CardSpec[] = gridCells.map((cell) => {
     const dimmed = keep !== null && !cell.nodeIds.some((id) => keep.has(id));
     if (!dimmed) {
       bright.add(cell.key);
     }
     const rect = drawnRect(cell);
-    const ports: CardPortSpec[] = ui.cardPorts
-      ? [
-        ...cardPorts(core, cell),
-        ...[...(hidden.get(cell.key) ?? [])].map(([kind, counts]) => ({
-          kind,
-          out: counts.out,
-          in: counts.in,
-          members: [],
-          hidden: true,
-        })),
-      ].sort((left, right) => EDGE_KINDS.indexOf(left.kind) - EDGE_KINDS.indexOf(right.kind))
-      : [];
+    const byKind = (left: CardPortSpec, right: CardPortSpec): number =>
+      EDGE_KINDS.indexOf(left.kind) - EDGE_KINDS.indexOf(right.kind);
+    const terminals = ui.cardPorts ? cardTerminals(core, cell) : { inputs: [], outputs: [] };
+    // A kind the filter hides still gets a chip on the terminal it would have used, so the picture
+    // never quietly drops a fact the code spells out.
+    const inputs = [
+      ...terminals.inputs,
+      ...[...(hidden.inputs.get(cell.key) ?? [])].map(([kind, count]) => ({
+        kind,
+        count,
+        members: [],
+        hidden: true,
+      })),
+    ].sort(byKind);
+    const outputs = [
+      ...terminals.outputs,
+      ...[...(hidden.outputs.get(cell.key) ?? [])].map(([kind, count]) => ({
+        kind,
+        count,
+        members: [],
+        hidden: true,
+      })),
+    ].sort(byKind);
     return {
       key: cell.key,
       label: cell.key,
@@ -963,11 +1045,13 @@ function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
       problems: cell.problems,
       layers: cell.layers,
       collapsed: ui.collapsedCards.has(cell.key),
-      ports,
+      inputs,
+      outputs,
       dimmed,
     };
   });
 
+  const flows = ui.cardPorts ? cardFlows(core) : [];
   if (keep !== null) {
     for (const flow of flows) {
       if (!bright.has(flow.from) && !bright.has(flow.to)) {
@@ -1443,6 +1527,8 @@ function runLayout(): void {
   if (elements.nodes().length === 0) {
     return;
   }
+  // The band is a layout input and a paint input, so it is measured once here rather than in each.
+  terminalBand = measureTerminalBand(core);
   const layout = ui.layout;
   const geometry = GEOMETRY[ui.density];
 

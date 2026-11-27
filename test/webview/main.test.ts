@@ -24,6 +24,7 @@ vi.mock('cytoscape', async (importOriginal) => {
 });
 import { renderHtml } from '../../src/webview/html';
 import type { GraphModel } from '../../src/graph/model';
+import { portPoints } from '../../src/webview/client/cards';
 import { graphEdge, graphModel, graphNode, finding } from '../support/model';
 import { Uri } from '../support/vscode';
 
@@ -1709,7 +1710,7 @@ describe('module cards', () => {
     expect(parseFloat(cardFor('Alpha').style.height)).toBeCloseTo(fullHeight, 0);
   });
 
-  it("keeps a folded card's connector, so it still says how much crosses it", async () => {
+  it("keeps a folded card's terminals, so it still says how much crosses it", async () => {
     await showGrid();
     const alpha = cardFor('Alpha');
     const ports = alpha.querySelectorAll('.card-port-cell').length;
@@ -1718,11 +1719,15 @@ describe('module cards', () => {
     (alpha.querySelector('.card-chevron') as HTMLButtonElement).click();
     await tick(10);
 
-    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
-    expect(connector.hidden).toBe(false);
-    expect(cardFor('Alpha').querySelectorAll('.card-port-cell').length).toBe(ports);
-    // Folded, the connector hangs below the header rather than below a block of types.
-    expect(parseFloat(connector.style.top)).toBeGreaterThan(parseFloat(cardFor('Alpha').style.height) - 2);
+    const folded = cardFor('Alpha');
+    const strips = [...folded.querySelectorAll<HTMLDivElement>('.card-connector')];
+    expect(strips.length).toBe(2);
+    for (const strip of strips.filter((entry) => entry.querySelector('.card-port-cell'))) {
+      expect(strip.hidden).toBe(false);
+      // Folded, the strips hang below the header rather than below a block of types.
+      expect(parseFloat(strip.style.top)).toBeGreaterThan(parseFloat(folded.style.height) - 2);
+    }
+    expect(folded.querySelectorAll('.card-port-cell').length).toBe(ports);
   });
 
   it('offers the card actions from its menu button', async () => {
@@ -1764,7 +1769,168 @@ describe('module cards', () => {
     expect(node('N.Alpha.VM').nonempty()).toBe(true);
   });
 
-  it('converges crossings onto the connector and draws them as one cable per line type', async () => {
+  /** Two modules that depend on each other, which is the case split terminals exist for. */
+  const twoWay = (): GraphModel => graphModel({
+    nodes: [
+      graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+      graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha' }),
+      graphNode({ id: 'N.Beta.View', label: 'BetaView', layer: 'view', module: 'Beta' }),
+      graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+    ],
+    edges: [
+      graphEdge({ id: 'a1', source: 'N.Alpha.View', target: 'N.Alpha.VM', kind: 'injects' }),
+      graphEdge({ id: 'b1', source: 'N.Beta.View', target: 'N.Beta.VM', kind: 'injects' }),
+      graphEdge({ id: 'x1', source: 'N.Alpha.VM', target: 'N.Beta.VM', kind: 'injects' }),
+      graphEdge({ id: 'x2', source: 'N.Beta.VM', target: 'N.Alpha.View', kind: 'reference' }),
+    ],
+  });
+
+  const routeOf = (path: SVGPathElement): { x: number; y: number }[] =>
+    (path.getAttribute('data-route') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((pair) => {
+        const [x, y] = pair.split(',').map(Number);
+        return { x: x ?? 0, y: y ?? 0 };
+      });
+
+  const chipCounts = (title: string, side: 'inputs' | 'outputs'): string[] =>
+    [...cardFor(title).querySelectorAll<HTMLDivElement>(`.card-${side} .card-port-cell`)]
+      .map((cell) => cell.querySelector('.card-port-count')?.textContent ?? '');
+
+  it('puts an In strip on the card’s left and an Out strip on its right', async () => {
+    await showGrid(twoWay());
+    const alpha = cardFor('Alpha');
+    const inputs = alpha.querySelector('.card-inputs') as HTMLDivElement;
+    const outputs = alpha.querySelector('.card-outputs') as HTMLDivElement;
+    expect(inputs.hidden).toBe(false);
+    expect(outputs.hidden).toBe(false);
+    // Model units: the strips sit in opposite halves, both below the frame.
+    expect(parseFloat(inputs.style.left)).toBeLessThan(parseFloat(outputs.style.left));
+    expect(parseFloat(inputs.style.top)).toBeGreaterThan(parseFloat(alpha.style.height) - 2);
+    expect(parseFloat(outputs.style.top)).toBeCloseTo(parseFloat(inputs.style.top), 5);
+  });
+
+  it('counts each direction on its own chip instead of one out/in label', async () => {
+    await showGrid(twoWay());
+    // Alpha sends one injection to Beta and receives one type reference from it.
+    expect(chipCounts('Alpha', 'outputs')).toEqual(['1']);
+    expect(chipCounts('Alpha', 'inputs')).toEqual(['1']);
+    // Neither chip carries a slash: the count means one direction.
+    expect([...chipCounts('Alpha', 'outputs'), ...chipCounts('Alpha', 'inputs')]
+      .some((count) => count.includes('/'))).toBe(false);
+  });
+
+  it('draws both directions: out of the right strip and into the left one', async () => {
+    await showGrid(twoWay());
+    const cables = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    expect(cables).toHaveLength(2);
+
+    // Anchors in model units: the Out strip hangs under the card's right half, the In strip under
+    // its left. Attributing by nearest anchor keeps this honest even when a card has been dragged.
+    const anchor = (title: string, side: 'in' | 'out'): { x: number; y: number } => {
+      const box = cardBox(title);
+      return { x: box.x + box.w * (side === 'out' ? 0.8 : 0.2), y: box.y + box.h + 10 };
+    };
+    const distance = (left: { x: number; y: number }, right: { x: number; y: number }): number =>
+      Math.hypot(left.x - right.x, left.y - right.y);
+    const nearest = (point: { x: number; y: number }, side: 'in' | 'out'): string =>
+      ['Alpha', 'Beta']
+        .map((title) => ({ title, at: anchor(title, side) }))
+        .sort((left, right) => distance(point, left.at) - distance(point, right.at))[0]!.title;
+
+    const pairs = cables.map((cable) => {
+      const route = routeOf(cable);
+      const start = nearest(route[0]!, 'out');
+      const end = nearest(route[route.length - 1]!, 'in');
+      return `${start}->${end}`;
+    }).sort();
+
+    // Two modules that use each other get one run each way, each leaving an Out strip and arriving
+    // at an In strip. A single merged run could not say which way the links point.
+    expect(pairs).toEqual(['Alpha->Beta', 'Beta->Alpha']);
+  });
+
+  it('never clips a chip: the strip is tall enough for every row it lays out', async () => {
+    await showGrid(twoWay());
+    const strips = [...document.querySelectorAll<HTMLDivElement>('.card-connector')]
+      .filter((strip) => strip.querySelector('.card-port-cell'));
+    expect(strips.length).toBeGreaterThan(0);
+
+    for (const strip of strips) {
+      const chips = strip.querySelectorAll('.card-port-cell').length;
+      // The paint states the column count it laid out with; the geometry reserved a height for that
+      // many rows. A chip outside the strip is swallowed by `overflow: hidden` and can never draw a
+      // branch, which is what made some cards look disconnected from their own shapes.
+      const columns = Number(strip.style.getPropertyValue('--terminal-columns'));
+      expect(columns).toBeGreaterThan(0);
+      expect(chips).toBeLessThanOrEqual(columns * Math.ceil(chips / columns));
+      const rows = Math.ceil(chips / columns);
+      const rect = {
+        x: 0,
+        y: 0,
+        w: parseFloat(strip.style.width),
+        h: parseFloat(strip.style.height),
+      };
+      const points = portPoints(rect, chips);
+      expect(points).toHaveLength(chips);
+      for (const point of points) {
+        expect(point.y).toBeLessThan(rect.h);
+        expect(point.x).toBeLessThan(rect.w);
+      }
+      // And the reserved height is the one the row count needs, not one row for any number of chips.
+      expect(rect.h).toBeGreaterThan(rows * 19);
+    }
+  });
+
+  it('leaves an even margin round the chips when a strip wraps onto a second row', async () => {
+    // Six inbound kinds on a narrow card is the case that wraps. The bottom row used to sit flush
+    // against the strip's border, because the height reserved one row's worth of gap and not two.
+    const wideFeed = graphModel({
+      nodes: [
+        graphNode({ id: 'N.Target.VM', label: 'TargetViewModel', layer: 'viewmodel', module: 'Target' }),
+        graphNode({ id: 'N.Target.Svc', label: 'TargetService', layer: 'service', module: 'Target' }),
+        graphNode({ id: 'N.Src.View', label: 'SrcView', layer: 'view', module: 'Src' }),
+        graphNode({ id: 'N.Src.VM', label: 'SrcViewModel', layer: 'viewmodel', module: 'Src' }),
+      ],
+      edges: [
+        graphEdge({ id: 's1', source: 'N.Src.View', target: 'N.Src.VM', kind: 'binds' }),
+        graphEdge({ id: 'x1', source: 'N.Src.View', target: 'N.Target.VM', kind: 'binds' }),
+        graphEdge({ id: 'x2', source: 'N.Src.VM', target: 'N.Target.VM', kind: 'injects' }),
+        graphEdge({ id: 'x3', source: 'N.Src.View', target: 'N.Target.Svc', kind: 'resolves' }),
+        graphEdge({ id: 'x4', source: 'N.Src.VM', target: 'N.Target.Svc', kind: 'constructs' }),
+        graphEdge({ id: 'x5', source: 'N.Src.View', target: 'N.Target.VM', kind: 'reference' }),
+        graphEdge({ id: 'x6', source: 'N.Src.VM', target: 'N.Target.Svc', kind: 'field' }),
+      ],
+    });
+    await showGrid(wideFeed);
+
+    const wrapped = [...document.querySelectorAll<HTMLDivElement>('.card-inputs')]
+      .map((strip) => ({ strip, chips: [...strip.querySelectorAll('.card-port-cell')] }))
+      .filter(({ strip, chips }) => chips.length > 1 && !strip.hidden)
+      .sort((left, right) => right.chips.length - left.chips.length)[0];
+    expect(wrapped).toBeDefined();
+
+    const { strip, chips } = wrapped!;
+    const columns = Number(strip.style.getPropertyValue('--terminal-columns'));
+    const rows = Math.ceil(chips.length / columns);
+    // The reserved height covers every row *and* the gaps between them, plus the strip's own padding
+    // and border on both sides — so the last row cannot sit against the border.
+    const rect = { x: 0, y: 0, w: parseFloat(strip.style.width), h: parseFloat(strip.style.height) };
+    const points = portPoints(rect, chips.length);
+    const lowest = Math.max(...points.map((point) => point.y));
+    const topmost = Math.min(...points.map((point) => point.y));
+    const topMargin = topmost - 9.5;
+    const bottomMargin = rect.h - (lowest + 9.5);
+    expect(rows).toBeGreaterThan(1);
+    // Breathing room on both sides, and not wildly unequal. A wrapped strip that ran its last row
+    // into the border is what the reader reported, so the bottom margin is the half that matters.
+    expect(topMargin).toBeGreaterThanOrEqual(5);
+    expect(bottomMargin).toBeGreaterThanOrEqual(5);
+    expect(bottomMargin).toBeLessThanOrEqual(topMargin + 4);
+  });
+
+  it('converges crossings onto the terminals and draws them as one cable per line type', async () => {
     await showGrid();
     const cells = [...document.querySelectorAll('.card-port-cell')];
     expect(cells.length).toBeGreaterThan(0);
@@ -1781,20 +1947,24 @@ describe('module cards', () => {
     expect(document.querySelectorAll('.card-branch').length).toBeGreaterThan(0);
     // The branch ends on a type, so it draws a ring there.
     expect(document.querySelectorAll('.card-branch-end').length).toBeGreaterThan(0);
-    // A ring that lands on the connector has nothing to join, so none is drawn below the strip.
-    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
-    expect(connector).not.toBeNull();
+    // A ring that lands on a terminal has nothing to join, so none is drawn below the strips.
+    const strips = [...cardFor('Alpha').querySelectorAll<HTMLDivElement>('.card-connector')];
+    expect(strips.some((strip) => strip.querySelector('.card-port-cell'))).toBe(true);
   });
 
-  it('scales the connector with the card instead of outgrowing it', async () => {
+  it('scales the terminals with the card instead of outgrowing it', async () => {
     await showGrid();
-    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
-    // The chips are laid out in model units and the whole strip is scaled, so a chip cannot wrap into
-    // a column and cover the card's own types at any zoom.
-    expect(connector.style.transform).toContain('scale(');
-    expect(connector.style.transformOrigin).toMatch(/top left|left top/);
-    // Sized in model units, not screen pixels: the scale is what turns it into rendered size.
-    expect(parseFloat(connector.style.width)).toBeLessThan(300);
+    const strips = [...cardFor('Alpha').querySelectorAll<HTMLDivElement>('.card-connector')]
+      .filter((strip) => strip.querySelector('.card-port-cell'));
+    expect(strips.length).toBeGreaterThan(0);
+    for (const strip of strips) {
+      // The chips are laid out in model units and the whole strip is scaled, so a chip cannot wrap
+      // into a column and cover the card's own types at any zoom.
+      expect(strip.style.transform).toContain('scale(');
+      expect(strip.style.transformOrigin).toMatch(/top left|left top/);
+      // Sized in model units, not screen pixels: the scale is what turns it into rendered size.
+      expect(parseFloat(strip.style.width)).toBeLessThan(300);
+    }
   });
 
   it('toggles a line type off from its port, the same as the Layers and edges filter', async () => {
@@ -1930,7 +2100,7 @@ describe('module cards', () => {
     expect(node('N.Alpha.VM').position()).toEqual(parked);
   });
 
-  it('hides the connector on a card with nothing crossing its border', async () => {
+  it('hides both terminals on a card with nothing crossing its border', async () => {
     const selfContained = graphModel({
       nodes: [
         graphNode({ id: 'N.Solo.View', label: 'SoloView', layer: 'view', module: 'Solo' }),
@@ -1944,8 +2114,9 @@ describe('module cards', () => {
     change('layout', 'grid');
     await tick(10);
 
-    const connector = cardFor('Solo').querySelector('.card-connector') as HTMLDivElement;
-    expect(connector.hidden).toBe(true);
+    const strips = [...cardFor('Solo').querySelectorAll<HTMLDivElement>('.card-connector')];
+    expect(strips).toHaveLength(2);
+    expect(strips.every((strip) => strip.hidden)).toBe(true);
     expect(document.querySelectorAll('.card-cable').length).toBe(0);
   });
 

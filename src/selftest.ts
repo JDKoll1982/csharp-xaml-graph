@@ -6,6 +6,7 @@ import type { Finding } from './graph/model';
 import { EDGE_KINDS, NODE_LAYERS } from './graph/model';
 import { computeVisible, moduleSummary } from './webview/client/view';
 import { buildReport, REPORT_FORMATS, REPORT_KINDS, type VisibleReport } from './webview/client/reports';
+import { portPoints, terminalsFor } from './webview/client/cards';
 import { componentGroups, groupRootFor, packedGroups, packedLayout } from './webview/client/packing';
 import { gridLayout } from './webview/client/grid';
 import { renderHtml } from './webview/html';
@@ -1531,6 +1532,74 @@ async function main(): Promise<void> {
       && unpackedSource.includes('position: lastPositions.get(node.id)')
       && unpackedSource.includes('capturePositions()'),
   });
+
+  /* ---- every card carries an In terminal and an Out terminal ---- */
+
+  {
+    const cardsSource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'cards.ts'), 'utf8');
+    const drawn = computeVisible(model, { ...defaults, layers: [...defaults.layers], edgeKinds: [...defaults.edgeKinds] });
+    const groupOf = new Map(model.nodes.map((node) => [node.id, node.module]));
+    // Count the line types each module sends and receives, which is what the two strips hold.
+    const sent = new Map<string, Set<string>>();
+    const received = new Map<string, Set<string>>();
+    let bothWays = 0;
+    for (const edge of drawn.edges) {
+      const from = groupOf.get(edge.source);
+      const to = groupOf.get(edge.target);
+      if (!from || !to || from === to) {
+        continue;
+      }
+      if (!sent.has(from)) {
+        sent.set(from, new Set());
+      }
+      if (!received.has(to)) {
+        received.set(to, new Set());
+      }
+      sent.get(from)!.add(edge.kind);
+      received.get(to)!.add(edge.kind);
+    }
+    for (const [module, kinds] of sent) {
+      if ((received.get(module)?.size ?? 0) > 0 && kinds.size > 0) {
+        bothWays += 1;
+      }
+    }
+
+    const strips = [...sent.keys()].map((module) =>
+      terminalsFor({ x: 0, y: 0, w: 240, h: 168 }, received.get(module)?.size ?? 0, sent.get(module)!.size));
+    // Every chip has to sit inside the strip that holds it: a chip outside it is clipped, and a chip
+    // nobody can see sends no branch to its shape.
+    const clipped: string[] = [];
+    for (const [module, kinds] of sent) {
+      const inCount = received.get(module)?.size ?? 0;
+      const strips = terminalsFor({ x: 0, y: 0, w: 240, h: 168 }, inCount, kinds.size);
+      for (const [side, rect, count] of [['in', strips.inputs, inCount], ['out', strips.outputs, kinds.size]] as const) {
+        if (count === 0) {
+          continue;
+        }
+        for (const point of portPoints(rect, count)) {
+          if (point.x + 10 > rect.x + rect.w || point.x - 10 < rect.x
+            || point.y + 9 > rect.y + rect.h || point.y - 9 < rect.y) {
+            clipped.push(`${module} ${side}`);
+          }
+        }
+      }
+    }
+    checks.push({
+      name: 'every card splits its crossings into an In strip on the left and an Out strip on the right',
+      passed: strips.length > 0
+        && strips.every((entry) => entry.inputs.x < entry.outputs.x
+          && entry.outputs.x + entry.outputs.w <= 240
+          && entry.inputs.x >= 0
+          && entry.inputs.y > 168)
+        && clipped.length === 0
+        && cardsSource.includes("inputs.className = 'card-connector card-inputs'")
+        && cardsSource.includes("outputs.className = 'card-connector card-outputs'")
+        && cardsSource.includes('fromSpec.outputs.findIndex')
+        && cardsSource.includes('toSpec.inputs.findIndex'),
+      detail: `${strips.length} cards, ${bothWays} of them both send and receive`
+        + (clipped.length ? `, clipped chips on ${clipped.slice(0, 3).join(', ')}` : ''),
+    });
+  }
 
   /* ---- dimming reaches the DOM furniture, not just the canvas ---- */
 

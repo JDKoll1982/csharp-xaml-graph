@@ -152,6 +152,16 @@ function legendMarkup(): string {
   const line = (colour: string, dash = '', width = 2): string =>
     edge(`<line x1="1" y1="6" x2="27" y2="6" stroke="${colour}" stroke-width="${width}"`
       + `${dash ? ` stroke-dasharray="${dash}"` : ''}/><path d="M27 2.5 L33 6 L27 9.5 Z" fill="${colour}"/>`);
+  /** One terminal strip, with the accent edge and chip the cards use for that direction. */
+  const terminal = (side: 'in' | 'out'): string =>
+    `<svg width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">`
+    + `<rect x="3" y="2.5" width="30" height="11" rx="3" fill="none" stroke="#3f3f46"/>`
+    + (side === 'in'
+      ? `<rect x="3" y="2.5" width="3" height="11" rx="1.5" fill="#38bdf8"/>`
+        + `<rect x="9" y="5" width="9" height="6" rx="1.5" fill="none" stroke="#f0a030"/>`
+      : `<rect x="30" y="2.5" width="3" height="11" rx="1.5" fill="#f0a030"/>`
+        + `<rect x="18" y="5" width="9" height="6" rx="1.5" fill="none" stroke="#f0a030"/>`)
+    + `</svg>`;
 
   return `
 <div id="legend" hidden>
@@ -209,6 +219,22 @@ function legendMarkup(): string {
       </section>
 
       <section>
+        <h3>In on the left, out on the right</h3>
+        <dl>
+          <dt>${terminal('in')}</dt>
+            <dd><b>In</b> — the strip at the card's left edge. Every run drawn <i>into</i> that card
+            lands here, and the number counts the links arriving on that line type.</dd>
+          <dt>${terminal('out')}</dt>
+            <dd><b>Out</b> — the strip at the card's right edge. Every run drawn <i>out of</i> that card
+            starts here, and the number counts the links leaving on that line type.</dd>
+        </dl>
+        <p class="hint">A cable carries no arrowhead of its own: its direction is the strip it touches,
+        so a run always leaves an <b>Out</b> strip and arrives at an <b>In</b> strip. Two modules that
+        depend on each other in both directions therefore draw two runs, one into each one's
+        <b>In</b> strip, and each count means exactly one thing.</p>
+      </section>
+
+      <section>
         <h3>Regions drawn over the canvas</h3>
         <dl>
           <dt>${rect('none', 'stroke="#4a9eff" stroke-width="1.5" stroke-dasharray="4 3"')}</dt>
@@ -240,18 +266,21 @@ function legendMarkup(): string {
         the card, and it stays where you put it. The <b>chevron</b> folds the card to its frame without
         disturbing the map. The <b>⋯</b> button, or a right-click on the header, opens the card menu:
         show only this card, fold it, filter the Module list to it, centre on it, or copy its name.</p>
-        <p><b>Card ports.</b> A card with links that leave it carries a connector, fixed just below its
-        <b>bottom centre</b> and outside the card, so it never covers a type. A card whose links all stay
-        inside it has no connector at all — there is nothing to report. The connector holds one port per
-        line type crossing the card, each with a glyph for the type and the number of links through it
-        (<code>out/in</code> when the card both sends and receives). Clicking a port switches that line
-        type off or on, exactly like the same name in <b>Layers &amp; edges</b>; a filtered type stays on
-        the connector — dimmed, dashed, still counted — so one click brings it back.</p>
-        <p><b>How the lines run.</b> A cable never crosses a card. It leaves the underside of its port,
-        runs the empty band under its row, and climbs into the far card's port from below; a link between
-        two rows changes row in the gap between the columns. If a card is taller than its neighbours, or
-        has been dragged into the band, the run is moved to the nearest channel that clears it. Each run
-        keeps a lane of its own, so parallel links stay separate instead of merging into one line.</p>
+        <p><b>Card terminals.</b> Every card carries two strips below its frame, so neither ever covers
+        a type: <b>In</b> on the left, which is where links <b>arrive</b>, and <b>Out</b> on the right,
+        which is where links <b>leave</b>. A card whose links all stay inside it has neither, because
+        there is nothing to report. Each strip holds one chip per line type, with a glyph for the type,
+        an arrow for the direction and the number of links in that direction. Two modules that depend on
+        each other therefore draw two runs — one into each one's <b>In</b> strip — instead of one chip
+        that has to be read carefully. Clicking a chip switches that line type off or on, exactly like
+        the same name in <b>Layers &amp; edges</b>; a filtered type stays on the strip — dimmed, dashed,
+        still counted — so one click brings it back.</p>
+        <p><b>How the lines run.</b> A cable never crosses a card. It leaves the underside of an
+        <b>Out</b> chip, runs the empty band under its row, and climbs into the far card's <b>In</b> chip
+        from below; a link between two rows changes row in the gap between the columns. If a card is
+        taller than its neighbours, or has been dragged into the band, the run is moved to the nearest
+        channel that clears it. Each run keeps a lane of its own, so parallel links stay separate instead
+        of merging into one line.</p>
         <p><b>Dim others.</b> Clicking a type fades everything that is not its immediate neighbour, so one
         tree can be read inside a picture of hundreds of nodes. Click empty canvas to bring the rest back.</p>
         <p><b>Names.</b> A long name is shortened in its middle, keeping the end that tells two similar
