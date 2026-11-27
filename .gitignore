@@ -4,3 +4,7 @@ media/
 *.vsix
 coverage/
 *.tsbuildinfo
+
+# Spec Kit extension scripts are Python; their bytecode caches are per-machine.
+__pycache__/
+*.pyc
