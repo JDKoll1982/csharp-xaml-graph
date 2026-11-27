@@ -135,6 +135,60 @@ export function collectSources(
 }
 
 /**
+ * The project and database files a convention needs and the parse pass never reads.
+ *
+ * These carry no types, so they never reach the graph, but four of the documented conventions are
+ * about them: central package versions, nullable, table naming and rollback pairing. The walk is its
+ * own, because the file selection is built for `*.cs` and `*.xaml` and would prune the folders these
+ * live in — a `Database/` tree holds no C# at all.
+ *
+ * It is bounded and best-effort: an unreadable folder or file is skipped rather than failing a run.
+ */
+export function collectProjectFiles(root: string, cap = ANALYSIS_FILE_CAP): SourceText[] {
+  const files: SourceText[] = [];
+  const pending: { absolute: string; relative: string }[] = [{ absolute: root, relative: '' }];
+  const skip = new Set(['bin', 'obj', 'node_modules', '.git', '.vs', 'out', 'testresults']);
+
+  while (pending.length > 0 && files.length < cap) {
+    const current = pending.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(current.absolute, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (files.length >= cap) {
+        break;
+      }
+      const relative = current.relative ? `${current.relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!skip.has(entry.name.toLowerCase())) {
+          pending.push({ absolute: join(current.absolute, entry.name), relative });
+        }
+        continue;
+      }
+      const lower = entry.name.toLowerCase();
+      const wanted = lower.endsWith('.csproj')
+        || lower.endsWith('.props')
+        || lower.endsWith('.targets')
+        || lower.endsWith('.sql');
+      if (!wanted) {
+        continue;
+      }
+      try {
+        files.push({ path: relative, text: readFileSync(join(current.absolute, entry.name), 'utf8') });
+      } catch {
+        // A file this process may not read is left out rather than failing the whole run.
+      }
+    }
+  }
+
+  return files;
+}
+
+/**
  * Stamps the origin file onto every record a declaration produced.
  *
  * A partial type merges records from several files, and each record's line number is only meaningful

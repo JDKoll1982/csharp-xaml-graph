@@ -195,6 +195,18 @@ export interface ProfileEvidence {
   xamlFiles: number;
 }
 
+/* ------------------------------------------------------------------ conventions */
+
+/**
+ * One place where the code departs from a convention the four MTM repositories document.
+ *
+ * Kept apart from `Finding` on purpose: a finding is a judgement about the dependency graph, a
+ * convention violation is a judgement about the text. The two have different rules, different
+ * severities and different fixes, and folding them together would make each one's counts a lie.
+ */
+export type { ConventionViolation } from '../conventions/scan';
+import type { ConventionViolation } from '../conventions/scan';
+
 export interface GraphModel {
   workspace: string;
   generatedAt: string;
@@ -202,6 +214,11 @@ export interface GraphModel {
   edges: GraphEdge[];
   findings: Finding[];
   cleanup: CleanupSummary;
+  /**
+   * Every place the code departs from a documented convention. Optional because a model built by an
+   * older caller, or by a hand-written fixture, has none.
+   */
+  conventionViolations?: ConventionViolation[];
   stats: GraphStats;
   warnings: string[];
   /**

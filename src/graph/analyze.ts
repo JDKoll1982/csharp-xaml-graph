@@ -8,6 +8,7 @@ import { computeFindings } from './findings';
 import type { XamlFile } from './xaml/parser';
 import { parseXamlFile } from './xaml/parser';
 import { deriveProfileEvidence, mergeDeclarations } from './inspect';
+import { scanConventions, type ConventionTextFile } from '../conventions/scan';
 
 export interface AnalyzeInput {
   /** Workspace-relative path with forward slashes. */
@@ -33,6 +34,11 @@ export interface AnalyzeOptions {
    * conventions, which is what a repository with no profile gets.
    */
   conventions?: CompiledConventions;
+  /**
+   * Project and database files the parse pass never reads: `*.csproj`, `*.props`, `*.sql`. They carry
+   * no types, so they cannot reach the graph, but four documented conventions are about them.
+   */
+  projectFiles?: ConventionTextFile[];
 }
 
 const VIEW_ROOT_KIND: Record<string, string> = {
@@ -673,6 +679,17 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
     }
   }
 
+  // The conventions are read from the text, not the graph, so this pass is independent of everything
+  // above it: a violation survives a node being cut, it just stops pointing at one.
+  report('Scanning the documented conventions');
+  const conventionScan = scanConventions({
+    csharp: csharpFiles,
+    csharpText: options.csharp,
+    xaml: xamlFiles,
+    xamlText: options.xaml,
+    project: options.projectFiles ?? [],
+  });
+
   const degree = new Map<string, number>();
   for (const edge of edges) {
     degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
@@ -786,6 +803,11 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
     nodes: finalNodes,
     edges: finalEdges,
     findings: finalFindings,
+    conventionViolations: conventionScan.violations.map((violation) => (
+      violation.nodeId && !keptIds.has(violation.nodeId)
+        ? { ...violation, nodeId: undefined }
+        : violation
+    )),
     cleanup: {
       cycles: count('cycle'),
       deadBindings: count('dead-binding'),

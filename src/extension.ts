@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { AnalyzeInput } from './graph/analyze';
 import { analyzeWorkspace } from './graph/analyze';
 import { compileConventions, type CompiledConventions } from './graph/conventions';
+import { collectProjectFiles } from './graph/inspect';
 import type { GraphModel, ProfileEvidence } from './graph/model';
 import {
   PROFILE_FILE_NAME,
@@ -238,6 +239,7 @@ async function buildModel(
     maxNodes: configuration.get<number>('maxNodes', 4000),
     progress: onProgress,
     conventions,
+    projectFiles: collectProjectFiles(folder.uri.fsPath),
   });
 
   // A profile problem costs a warning, never the graph: what could be read has already been applied,

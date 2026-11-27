@@ -47,6 +47,10 @@ export interface FieldDecl {
   isReadonly: boolean;
   visibility: Visibility;
   attributes: string[];
+  /** `static` on the declaration. Optional so a hand-built fixture need not state it. */
+  isStatic?: boolean;
+  /** `const` on the declaration, which makes the field a named constant rather than state. */
+  isConst?: boolean;
   /** The file this record was parsed from. */
   file?: string;
 }
@@ -112,6 +116,11 @@ export interface TypeDecl {
   line: number;
   isPartial: boolean;
   isAbstract: boolean;
+  /**
+   * `public` on the declaration. Optional so a hand-built fixture need not state it; the convention
+   * scan reads it to count the public types a file declares.
+   */
+  isPublic?: boolean;
   bases: string[];
   constructors: ConstructorDecl[];
   properties: PropertyDecl[];
@@ -675,6 +684,8 @@ function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void
             rawType: text(typeNode).trim(),
             line: lineOf(member),
             isReadonly: hasModifier(member, 'readonly'),
+            isStatic: hasModifier(member, 'static'),
+            isConst: hasModifier(member, 'const'),
             visibility: visibilityOf(member, 'class'),
             attributes: attributeNames(member),
           });
@@ -788,6 +799,7 @@ function visitChildren(children: any[], file: CSharpFile, prefix: string, locato
         line: lineOf(child),
         isPartial: hasModifier(child, 'partial'),
         isAbstract: hasModifier(child, 'abstract'),
+        isPublic: hasModifier(child, 'public'),
         bases,
         constructors: [],
         properties: [],

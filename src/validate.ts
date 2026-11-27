@@ -28,7 +28,7 @@ import {
 import { buildSetupPrompt } from './graph/profilePrompt';
 import { BUILT_IN_SELECTION, type FileSelection } from './graph/files';
 import { ANALYSIS_FILE_CAP, assessCompatibility, buildUpdateRequest, slugFor, type CompatibilityVerdict } from './graph/compatibility';
-import { collectSources, inspectFolder, type Inspection } from './graph/inspect';
+import { collectProjectFiles, collectSources, inspectFolder, type Inspection } from './graph/inspect';
 import { gatherStructure, writeUpdateRequest } from './structure';
 import type { ImportAttempts } from './graph/validation';
 import {
@@ -223,6 +223,7 @@ async function analyse(root: string, profile?: RepositoryProfile): Promise<Graph
     includeExternalTypes: false,
     maxNodes: NODE_CAP,
     conventions: compileConventions(profile),
+    projectFiles: collectProjectFiles(root),
   });
 }
 
@@ -913,3 +914,4 @@ async function main(argv: string[]): Promise<number> {
 void main(process.argv.slice(2)).then((code) => {
   process.exitCode = code;
 });
+
