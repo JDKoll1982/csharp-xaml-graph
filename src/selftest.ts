@@ -1532,6 +1532,30 @@ async function main(): Promise<void> {
       && unpackedSource.includes('capturePositions()'),
   });
 
+  /* ---- dimming reaches the DOM furniture, not just the canvas ---- */
+
+  {
+    const cardsSource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'cards.ts'), 'utf8');
+    const overlaySource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'overlay.ts'), 'utf8');
+    const styleSource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'style.css'), 'utf8');
+    // The cards and their cables are painted from the model, so the cytoscape `dimmed` class cannot
+    // reach them. Without the same keep set they stayed the brightest marks in the picture while the
+    // types underneath faded.
+    checks.push({
+      name: 'dimming fades the module cards, their cables and the region frames with the types',
+      passed: unpackedSource.includes('function paintDimmedLayers()')
+        && unpackedSource.includes('const dimmed = keep !== null && !cell.nodeIds.some((id) => keep.has(id))')
+        && unpackedSource.includes('flow.dimmed = true')
+        && unpackedSource.includes('dimmedFrameIds = dimmedOverlayFrames()')
+        && cardsSource.includes("card-cable card-cable-dimmed")
+        && cardsSource.includes("card-branch card-branch-dimmed")
+        && cardsSource.includes("classList.toggle('card-dimmed', dimmed)")
+        && overlaySource.includes('${FRAME_CLASS}-dimmed')
+        && styleSource.includes('.card-cable-dimmed')
+        && styleSource.includes('.card-dimmed'),
+    });
+  }
+
   /* ---- export writes the visible graph, not the whole workspace ---- */
 
   checks.push({

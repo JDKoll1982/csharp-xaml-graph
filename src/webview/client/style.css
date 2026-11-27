@@ -1218,6 +1218,12 @@ body {
   background: var(--vscode-editor-background, #1e1e1e);
 }
 
+/* A region the selection has emptied fades as a whole: its border, fill and caption together, so it
+   does not frame a dim interior as though it were still the thing to read. */
+.overlay-frame-dimmed {
+  opacity: 0.18;
+}
+
 /* ---------------------------------------------------------------- module cards */
 
 /*
@@ -1244,7 +1250,13 @@ body {
   background:
     linear-gradient(180deg, rgba(155, 140, 255, 0.09), rgba(155, 140, 255, 0.03) 56px, rgba(155, 140, 255, 0.02));
   pointer-events: none;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color 120ms ease, background 120ms ease, opacity 120ms ease;
+}
+
+/* A card whose every type the selection faded steps back with them. Its header and connector are
+   part of the card, so the whole frame goes rather than leaving bright chrome round a dim interior. */
+.card-dimmed {
+  opacity: 0.22;
 }
 
 .card:hover {
@@ -1437,6 +1449,12 @@ body {
   stroke-opacity: 0.78;
 }
 
+/* Neither end of this run holds a type the selection kept. Without this the trunks stayed the
+   brightest marks in the picture while the types they count faded underneath them. */
+.card-cable-dimmed {
+  stroke-opacity: 0.08;
+}
+
 .card-cable-active {
   stroke-width: 2.6;
   stroke-opacity: 1;
@@ -1452,9 +1470,20 @@ body {
   stroke-opacity: 0.5;
 }
 
+/* Branches live outside the card element, so a faded card does not take them with it. */
+.card-branch-dimmed {
+  stroke-opacity: 0.05;
+}
+
 /* Hovering a port says which runs belong to it without touching anything else. */
 .card-kind-focused .card-cable {
   stroke-opacity: 0.12;
+}
+
+/* A dimmed run stays behind the focused ones, so pointing at a port never brightens a cable the
+   selection has already dismissed. */
+.card-kind-focused .card-cable-dimmed {
+  stroke-opacity: 0.04;
 }
 
 /* ---------------------------------------------------------------- overview */

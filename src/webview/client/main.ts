@@ -198,6 +198,20 @@ let islandIds: string[] = [];
 let overlayFrames: OverlayFrame[] = [];
 
 /**
+ * The node ids the current selection keeps at full strength, or null when nothing is dimmed.
+ *
+ * The cards and their cables are painted from the model rather than by cytoscape, so this is the one
+ * statement of what "linked to the selection" means that both the canvas and the DOM layers read.
+ */
+let dimKeep: Set<string> | null = null;
+
+/** Node ids behind each region frame, so a frame whose types are all faded can fade with them. */
+let overlayMembers = new Map<string, readonly string[]>();
+
+/** Region frames that hold no type the selection kept; recomputed when the dim state changes. */
+let dimmedFrameIds = new Set<string>();
+
+/**
  * Last known position of every node.
  *
  * `cy.elements().remove()` then `cy.add()` destroys positions, and re-assigning them afterwards is
@@ -502,59 +516,70 @@ function watchTheme(): void {
  * In a picture of nine hundred nodes every line competes equally, so the one tree the reader picked
  * cannot be seen. Dimming rather than hiding keeps the rest as context: the shape of the whole graph
  * survives, and the local tree is the only thing at full strength.
+ *
+ * The cards and cables are DOM, not cytoscape, so they do not follow from the element classes: the
+ * keep set is remembered here and both layers repaint from it. Otherwise the types faded but the
+ * counted trunks between their modules stayed at full strength, and those are the loudest marks on
+ * a card map.
  */
 function applyDimming(): void {
   if (!cy) {
     return;
   }
   cy.elements().removeClass('dimmed');
+  let keep: Set<string> | null = null;
+
   if (!ui.dimSelection) {
-    return;
+    dimKeep = null;
   }
 
   // A hovered card is a stronger intent than a selected type: the reader is asking "what is in this
   // module", so its own types are what stays at full strength.
-  if (ui.hoveredCard) {
+  if (ui.dimSelection && ui.hoveredCard) {
     const cell = cardFor(ui.hoveredCard);
     if (cell) {
-      const inside = new Set(cell.nodeIds);
-      cy.nodes().forEach((candidate) => {
-        if (!inside.has(candidate.id())) {
-          candidate.addClass('dimmed');
-        }
-      });
-      cy.edges().forEach((edge) => {
-        if (!inside.has(edge.source().id()) || !inside.has(edge.target().id())) {
-          edge.addClass('dimmed');
-        }
-      });
-      return;
+      keep = new Set(cell.nodeIds);
     }
   }
 
-  const anchor = selectedId ?? ui.focus;
-  if (!anchor) {
-    return;
+  if (ui.dimSelection && !keep) {
+    const anchor = selectedId ?? ui.focus;
+    const node = anchor ? cy.getElementById(anchor) : undefined;
+    if (node && node.nonempty()) {
+      keep = new Set<string>([node.id()]);
+      (node as NodeSingular).connectedEdges().connectedNodes().forEach((neighbour) => {
+        keep!.add(neighbour.id());
+      });
+    }
   }
-  const node = cy.getElementById(anchor);
-  if (node.empty()) {
-    return;
-  }
-  const keep = new Set<string>([anchor]);
-  (node as NodeSingular).connectedEdges().connectedNodes().forEach((neighbour) => {
-    keep.add(neighbour.id());
-  });
 
+  if (!keep) {
+    dimKeep = null;
+    paintDimmedLayers();
+    return;
+  }
+
+  const keepIds = keep;
   cy.nodes().forEach((candidate) => {
-    if (!keep.has(candidate.id())) {
+    if (!keepIds.has(candidate.id())) {
       candidate.addClass('dimmed');
     }
   });
   cy.edges().forEach((edge) => {
-    if (!keep.has(edge.source().id()) || !keep.has(edge.target().id())) {
+    if (!keepIds.has(edge.source().id()) || !keepIds.has(edge.target().id())) {
       edge.addClass('dimmed');
     }
   });
+
+  dimKeep = keepIds;
+  paintDimmedLayers();
+}
+
+/** Repaints the DOM furniture over the canvas: the cards, their cables, and the region frames. */
+function paintDimmedLayers(): void {
+  dimmedFrameIds = dimmedOverlayFrames();
+  paintCards();
+  paintOverlay();
 }
 
 /* ---------------------------------------------------------------- overlay */
@@ -644,11 +669,31 @@ function paintOverlay(): void {
     overlay?.clear();
     return;
   }
+  // The dim state is resolved here rather than stored on the frames, which are recomputed far less
+  // often than the selection changes.
+  const frames = dimmedFrameIds.size === 0
+    ? overlayFrames
+    : overlayFrames.map((frame) => (dimmedFrameIds.has(frame.id) ? { ...frame, dimmed: true } : frame));
   const pan = core.pan();
-  overlay.paint(overlayFrames, { zoom: core.zoom(), panX: pan.x, panY: pan.y }, {
+  overlay.paint(frames, { zoom: core.zoom(), panX: pan.x, panY: pan.y }, {
     width: core.width(),
     height: core.height(),
   });
+}
+
+/** The frames holding nothing the selection kept, so the whole region fades with its types. */
+function dimmedOverlayFrames(): Set<string> {
+  const dimmed = new Set<string>();
+  if (!dimKeep) {
+    return dimmed;
+  }
+  const keep = dimKeep;
+  for (const [id, members] of overlayMembers) {
+    if (!members.some((member) => keep.has(member))) {
+      dimmed.add(id);
+    }
+  }
+  return dimmed;
 }
 
 /**
@@ -662,14 +707,30 @@ function refreshOverlayFrames(): void {
   const core = liveCanvas();
   if (!core || !model) {
     overlayFrames = [];
+    overlayMembers = new Map();
+    dimmedFrameIds = new Set();
     overlay?.clear();
     return;
   }
 
   const frames: OverlayFrame[] = [];
+  const members = new Map<string, readonly string[]>();
 
   if (ui.moduleFrames && ui.module === 'all' && ui.layout !== 'grid') {
     frames.push(...moduleFrames(core));
+    const byModule = new Map<string, string[]>();
+    core.nodes().forEach((node) => {
+      const name = String(node.data('module') ?? '');
+      const list = byModule.get(name);
+      if (list) {
+        list.push(node.id());
+      } else {
+        byModule.set(name, [node.id()]);
+      }
+    });
+    for (const [name, ids] of byModule) {
+      members.set(`module:${name}`, ids);
+    }
   }
   // A grid block is a group of its own, captioned by its module frame; a second caption around the
   // same types would sit on the same rectangle and say nothing new. Skipping it also skips the
@@ -686,6 +747,7 @@ function refreshOverlayFrames(): void {
         ...group.box,
         tone: 'group',
       });
+      members.set(`group:${group.root}`, group.nodeIds);
     }
   }
   if (ui.islandTray && islandBox && islandIds.length > 0) {
@@ -695,9 +757,12 @@ function refreshOverlayFrames(): void {
       ...islandBox,
       tone: 'island',
     });
+    members.set('island', islandIds);
   }
 
   overlayFrames = frames;
+  overlayMembers = members;
+  dimmedFrameIds = dimmedOverlayFrames();
   paintOverlay();
 }
 
@@ -867,8 +932,16 @@ function hiddenPortKinds(core: Core): Map<string, Map<EdgeKind, { out: number; i
 function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
   const flows = ui.cardPorts ? cardFlows(core) : [];
   const hidden = ui.cardPorts ? hiddenPortKinds(core) : new Map<string, Map<EdgeKind, { out: number; in: number }>>();
+  // A card is at full strength when the selection kept one of its types; a cable is at full strength
+  // when either end is, which is what makes a trunk that leaves the selected module still legible.
+  const keep = dimKeep;
+  const bright = new Set<string>();
 
   const cards: CardSpec[] = gridCells.map((cell) => {
+    const dimmed = keep !== null && !cell.nodeIds.some((id) => keep.has(id));
+    if (!dimmed) {
+      bright.add(cell.key);
+    }
     const rect = drawnRect(cell);
     const ports: CardPortSpec[] = ui.cardPorts
       ? [
@@ -891,8 +964,17 @@ function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
       layers: cell.layers,
       collapsed: ui.collapsedCards.has(cell.key),
       ports,
+      dimmed,
     };
   });
+
+  if (keep !== null) {
+    for (const flow of flows) {
+      if (!bright.has(flow.from) && !bright.has(flow.to)) {
+        flow.dimmed = true;
+      }
+    }
+  }
 
   return { cards, flows };
 }

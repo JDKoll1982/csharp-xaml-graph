@@ -2126,6 +2126,159 @@ describe('module cards', () => {
     expect(alpha.classList.contains('card-collapsed')).toBe(true);
     expect(parseFloat(alpha.style.height)).toBeLessThanOrEqual(40);
   });
+
+  /**
+   * Four modules: the selection's own, one it reaches, and two joined only to each other — which is
+   * the run that has to fade when the selection has nothing to do with it.
+   */
+  const fourModules = (): GraphModel => graphModel({
+    nodes: [
+      graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+      graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha' }),
+      graphNode({ id: 'N.Beta.View', label: 'BetaView', layer: 'view', module: 'Beta' }),
+      graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+      graphNode({ id: 'N.Gamma.View', label: 'GammaView', layer: 'view', module: 'Gamma' }),
+      graphNode({ id: 'N.Gamma.VM', label: 'GammaViewModel', layer: 'viewmodel', module: 'Gamma' }),
+      graphNode({ id: 'N.Delta.View', label: 'DeltaView', layer: 'view', module: 'Delta' }),
+      graphNode({ id: 'N.Delta.VM', label: 'DeltaViewModel', layer: 'viewmodel', module: 'Delta' }),
+    ],
+    edges: [
+      graphEdge({ id: 'a1', source: 'N.Alpha.View', target: 'N.Alpha.VM', kind: 'injects' }),
+      graphEdge({ id: 'b1', source: 'N.Beta.View', target: 'N.Beta.VM', kind: 'injects' }),
+      graphEdge({ id: 'g1', source: 'N.Gamma.View', target: 'N.Gamma.VM', kind: 'injects' }),
+      graphEdge({ id: 'd1', source: 'N.Delta.View', target: 'N.Delta.VM', kind: 'injects' }),
+      // Alpha reaches out to Beta; Gamma and Delta are joined to each other, not to the selection.
+      graphEdge({ id: 'x1', source: 'N.Alpha.VM', target: 'N.Beta.VM', kind: 'injects' }),
+      graphEdge({ id: 'x2', source: 'N.Gamma.VM', target: 'N.Delta.VM', kind: 'injects' }),
+    ],
+  });
+
+  const flowKeys = (): string[] => [...document.querySelectorAll<SVGPathElement>('.card-cable')]
+    .map((path) => path.getAttribute('data-route') ?? '');
+
+  /** A drawn run's route, in model coordinates. */
+  const routePoints = (path: SVGPathElement): { x: number; y: number }[] =>
+    (path.getAttribute('data-route') ?? '')
+      .split(' ')
+      .filter(Boolean)
+      .map((pair) => {
+        const [x, y] = pair.split(',').map(Number);
+        return { x: x ?? 0, y: y ?? 0 };
+      });
+
+  /** A card's rectangle in model coordinates, which is the space the routes are drawn in. */
+  const cardBox = (title: string): { x: number; y: number; w: number; h: number } => {
+    const card = cardFor(title);
+    const pan = core.pan();
+    const zoom = core.zoom();
+    return {
+      x: (parseFloat(card.style.left) - pan.x) / zoom,
+      y: (parseFloat(card.style.top) - pan.y) / zoom,
+      w: parseFloat(card.style.width) / zoom,
+      h: parseFloat(card.style.height) / zoom,
+    };
+  };
+
+  /** A run leaves from the connector under its own card, so its first point sits under that card. */
+  const startsUnder = (path: SVGPathElement, title: string): boolean => {
+    const route = routePoints(path);
+    const start = route[0];
+    if (!start) {
+      return false;
+    }
+    const box = cardBox(title);
+    return start.x > box.x - 20 && start.x < box.x + box.w + 20;
+  };
+
+  it('fades the card and the cables of a module nothing in the selection touches', async () => {
+    await showGrid(fourModules());
+    expect(document.querySelectorAll('.card-cable').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.card-cable-dimmed').length).toBe(0);
+
+    // Alpha's view model reaches Beta, so both are part of the tree and only Gamma is outside it.
+    emitNode('tap', 'N.Alpha.VM');
+    await tick(20);
+
+    expect(cardFor('Alpha').classList.contains('card-dimmed')).toBe(false);
+    expect(cardFor('Beta').classList.contains('card-dimmed')).toBe(false);
+    expect(cardFor('Gamma').classList.contains('card-dimmed')).toBe(true);
+
+    const drawn = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    const dimmed = drawn.filter((path) => path.classList.contains('card-cable-dimmed'));
+    expect(dimmed.length).toBeGreaterThan(0);
+    expect(dimmed.length).toBeLessThan(drawn.length);
+
+    // The branches inside a card are drawn outside its element, so they fade on their own.
+    const branches = [...document.querySelectorAll<SVGPathElement>('.card-branch')];
+    expect(branches.length).toBeGreaterThan(0);
+    expect(branches.some((path) => path.classList.contains('card-branch-dimmed'))).toBe(true);
+    expect(branches.some((path) => !path.classList.contains('card-branch-dimmed'))).toBe(true);
+  });
+
+  it('keeps a cable that leaves the selected module at full strength', async () => {
+    await showGrid(fourModules());
+    emitNode('tap', 'N.Alpha.VM');
+    await tick(20);
+
+    // One run leaves Alpha and one joins the two faded modules: only the second one goes.
+    const drawn = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    expect(drawn).toHaveLength(2);
+    const fromAlpha = drawn.find((path) => startsUnder(path, 'Alpha'));
+    expect(fromAlpha).toBeDefined();
+    expect(fromAlpha!.classList.contains('card-cable-dimmed')).toBe(false);
+
+    const rest = drawn.filter((path) => path !== fromAlpha);
+    expect(rest.every((path) => path.classList.contains('card-cable-dimmed'))).toBe(true);
+    expect(flowKeys()).toHaveLength(2);
+  });
+
+  it('brings every card and cable back when the selection is cleared', async () => {
+    await showGrid(fourModules());
+    emitNode('tap', 'N.Alpha.VM');
+    await tick(20);
+    expect(document.querySelectorAll('.card-dimmed').length).toBeGreaterThan(0);
+
+    emitBackground('tap');
+    await tick(20);
+    expect(document.querySelectorAll('.card-dimmed').length).toBe(0);
+    expect(document.querySelectorAll('.card-cable-dimmed').length).toBe(0);
+    expect(document.querySelectorAll('.card-branch-dimmed').length).toBe(0);
+  });
+
+  it('dims the other cards around a hovered card, cables included', async () => {
+    await showGrid(fourModules());
+    const header = cardFor('Alpha').querySelector('.card-header') as Element;
+    header.dispatchEvent(new Event('mouseenter'));
+    await tick(20);
+
+    expect(cardFor('Alpha').classList.contains('card-dimmed')).toBe(false);
+    expect(cardFor('Gamma').classList.contains('card-dimmed')).toBe(true);
+    // The run leaving the hovered card stays; the rest of the picture is inside a faded module pair.
+    const all = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    const dimmed = all.filter((path) => path.classList.contains('card-cable-dimmed'));
+    expect(dimmed).toHaveLength(all.length - 1);
+    expect(dimmed.every((path) => !startsUnder(path, 'Alpha'))).toBe(true);
+
+    header.dispatchEvent(new Event('mouseleave'));
+    await tick(20);
+    expect(document.querySelectorAll('.card-dimmed').length).toBe(0);
+  });
+
+  it('leaves every card at full strength when Dim others is switched off', async () => {
+    await showGrid(fourModules());
+    const box = el<HTMLInputElement>('dim-selection');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+
+    emitNode('tap', 'N.Alpha.VM');
+    await tick(20);
+    expect(document.querySelectorAll('.card-dimmed').length).toBe(0);
+    expect(document.querySelectorAll('.card-cable-dimmed').length).toBe(0);
+
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    await tick(20);
+  });
 });
 
 describe('main: the overview picture', () => {

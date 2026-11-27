@@ -170,6 +170,20 @@ describe('paint', () => {
     expect(frames(layer)[0].className).toBe('overlay-frame overlay-frame-module');
   });
 
+  it('fades a dimmed frame and brings it back when the dimming ends without recreating it', () => {
+    const { layer, overlay } = mount();
+
+    overlay.paint([frame({ dimmed: true }), frame({ id: 'other', x: 200 })], view(), size());
+    const [dimmed, plain] = frames(layer);
+    expect(dimmed!.classList.contains('overlay-frame-dimmed')).toBe(true);
+    expect(plain!.classList.contains('overlay-frame-dimmed')).toBe(false);
+
+    // The same node is reused: a pan repaint must not churn the DOM.
+    overlay.paint([frame({ dimmed: false }), frame({ id: 'other', x: 200 })], view(), size());
+    expect(frames(layer)[0]).toBe(dimmed);
+    expect(dimmed!.classList.contains('overlay-frame-dimmed')).toBe(false);
+  });
+
   it('removes the node for a frame that is no longer painted', () => {
     const { layer, overlay } = mount();
 

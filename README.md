@@ -144,24 +144,26 @@ services and models — and the cards are then tiled in the order chosen in the 
 | Drag the header | Moves the card and everything on it. It stays where you dropped it, and survives a filter change or a re-layout. |
 | Chevron | Folds the card to its header, hiding its types but keeping its rectangle, so the map never re-flows under you. |
 | ⋯ button, or right-click the header | Show only this card, fold/expand it, filter the Module dropdown to it, centre on it, copy its name. |
-| Hover the header | Dims everything outside the card, so one module can be read inside a thousand types. |
+| Hover the header | Dims everything outside the card — its types, its frame, its port and its branches — so one module can be read inside a thousand types. |
 | Widen cable bands | Appears only when a row has more crossings than its band holds; widens the band so every run keeps a lane. |
 
 The header also carries the card's type count, a badge with its problem count, and its layer mix.
 
-**Card ports.** A card with links that leave it carries one connector, fixed just below its **bottom
-centre** and **outside** the card, so it covers nothing. A card whose links all stay inside itself
-carries no connector at all. The connector holds one port per line type crossing that card, each with a
-glyph for the type and the number of links through it (`out/in` when the card both sends and receives).
+**Card terminals.** Every card carries two strips fixed **outside** its frame, so neither ever covers a
+type: **In** on the left, where links **arrive**, and **Out** on the right, where links **leave**. A card
+whose links all stay inside itself carries neither. Each strip holds one chip per line type, with a glyph
+for the type, an arrow for the direction and the number of links in that direction — so a count always
+means one thing, and a pair of modules that depend on each other draws two runs rather than a single
+`out/in` chip that has to be read carefully.
 
 | Gesture | What it does |
 | --- | --- |
-| Hover a port | Fades every other run, so one line type can be followed across the map. |
-| Click a port | Switches that line type off, exactly like the same name in **Layers & edges**. A filtered type stays on the connector — dimmed, dashed, still counted — so one click brings it back. |
+| Hover a chip | Fades every other run, so one line type can be followed across the map. |
+| Click a chip | Switches that line type off, exactly like the same name in **Layers & edges**. A filtered type stays on its strip — dimmed, dashed, still counted — so one click brings it back. |
 
-**How the lines run.** A cable never crosses a card. It leaves the underside of its port, runs the
-empty **band** under its row, and climbs into the far card's port from below; a link between two rows
-changes row in the gap between the columns. Where a card is taller than its neighbours, or the reader
+**How the lines run.** A cable never crosses a card. It leaves the underside of an **Out** chip, runs the
+empty **band** under its row, and climbs into the far card's **In** chip from below; a link between two
+rows changes row in the gap between the columns. Where a card is taller than its neighbours, or the reader
 has dragged one into the band, the run moves to the nearest channel that clears it rather than being
 drawn over it. Each run keeps a lane of its own.
 

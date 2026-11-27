@@ -188,6 +188,25 @@ describe('with a model drawn', () => {
     expect(document.querySelectorAll('.overlay-frame-module').length).toBe(0);
   });
 
+  it('fades a region frame whose types the selection has all faded', async () => {
+    await load(twoModules());
+    await tick(10);
+    expect(document.querySelectorAll('.overlay-frame-module').length).toBeGreaterThan(0);
+
+    // A1 keeps A2 and A3 at full strength, so Alpha's frame stays; every type in Beta is faded, and a
+    // bright border round a dim region claims the eye for something the reader has dismissed.
+    core.getElementById('N.A1').emit('tap', { originalEvent: {} } as never);
+    await tick(10);
+
+    const dimmed = [...document.querySelectorAll<HTMLDivElement>('.overlay-frame-module.overlay-frame-dimmed')];
+    expect(dimmed).toHaveLength(1);
+    expect(dimmed[0]!.textContent).toBe('Beta');
+
+    core.emit('tap', { target: core, originalEvent: {} } as never);
+    await tick(10);
+    expect(document.querySelectorAll('.overlay-frame-dimmed').length).toBe(0);
+  });
+
   it('keeps the graph usable when the overview element is missing', async () => {
     el<HTMLDivElement>('minimap').remove();
     await load(twoModules());

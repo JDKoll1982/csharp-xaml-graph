@@ -22,6 +22,8 @@ export interface OverlayFrame {
   height: number;
   /** Visual treatment: a packed group, the unlinked-types tray, or a module boundary. */
   tone: 'group' | 'island' | 'module';
+  /** Faded because the selection left none of the types inside it at full strength. */
+  dimmed?: boolean;
 }
 
 /** The canvas transform: model coordinates to rendered pixels. */
@@ -80,6 +82,7 @@ interface PaintedFrame {
   tone: OverlayFrame['tone'];
   /** The label last written, so an unchanged caption is not rewritten on every pan frame. */
   text: string;
+  dimmed: boolean;
 }
 
 /**
@@ -179,7 +182,7 @@ export function createOverlay(host: HTMLElement): Overlay {
     el.className = `${FRAME_CLASS} ${FRAME_CLASS}-${frame.tone}`;
     el.style.position = 'absolute';
     el.style.pointerEvents = 'none';
-    const entry: PaintedFrame = { el, labelEl: undefined, tone: frame.tone, text: '' };
+    const entry: PaintedFrame = { el, labelEl: undefined, tone: frame.tone, text: '', dimmed: false };
     nodes.set(frame.id, entry);
     return entry;
   };
@@ -194,6 +197,14 @@ export function createOverlay(host: HTMLElement): Overlay {
     entry.el.style.top = `${Math.round(box.top)}px`;
     entry.el.style.width = `${Math.round(box.width)}px`;
     entry.el.style.height = `${Math.round(box.height)}px`;
+
+    // A region whose every type is faded fades with them; a bright border round a dim interior
+    // claims the eye for something the reader has already dismissed.
+    const dimmed = frame.dimmed === true;
+    if (dimmed !== entry.dimmed) {
+      entry.dimmed = dimmed;
+      entry.el.classList.toggle(`${FRAME_CLASS}-dimmed`, dimmed);
+    }
 
     if (entry.text === frame.label) {
       return;

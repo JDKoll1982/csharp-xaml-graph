@@ -39,6 +39,8 @@ export interface CardSpec {
   layers: { layer: string; count: number }[];
   collapsed: boolean;
   ports: CardPortSpec[];
+  /** Faded because a selection elsewhere dimmed every type this card holds. */
+  dimmed?: boolean;
 }
 
 /** One counted crossing between two cards. */
@@ -47,6 +49,8 @@ export interface CardFlowSpec {
   to: string;
   kind: EdgeKind;
   count: number;
+  /** Faded because neither end holds a type the selection left at full strength. */
+  dimmed?: boolean;
 }
 
 export interface CardTransform {
@@ -509,6 +513,7 @@ interface PaintedCard {
   collapsed: boolean;
   tiny: boolean;
   titleless: boolean;
+  dimmed: boolean;
 }
 
 interface PaintedCable {
@@ -728,6 +733,7 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       collapsed: false,
       tiny: false,
       titleless: false,
+      dimmed: false,
     };
     cards.set(spec.key, entry);
     return entry;
@@ -792,6 +798,13 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
     if (titleless !== card.titleless) {
       card.root.classList.toggle('card-titleless', titleless);
       card.titleless = titleless;
+    }
+    // The frame, the header and the connector step back together: a card whose types are all faded
+    // but whose chrome stayed bright would read as the one thing worth looking at.
+    const dimmed = spec.dimmed === true;
+    if (dimmed !== card.dimmed) {
+      card.root.classList.toggle('card-dimmed', dimmed);
+      card.dimmed = dimmed;
     }
     if (card.collapsed !== spec.collapsed) {
       card.root.classList.toggle('card-collapsed', spec.collapsed);
@@ -943,7 +956,7 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       const points = avoidCards(routed, rects, CARD_CLEARANCE);
 
       const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('class', 'card-cable');
+      path.setAttribute('class', flow.dimmed ? 'card-cable card-cable-dimmed' : 'card-cable');
       path.setAttribute('d', cablePath(points, 9));
       // The routed polyline, kept on the element so a test (or a debug report) can check the
       // geometry instead of guessing it back out of the path's curves.
@@ -975,7 +988,7 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
           .slice(0, MAX_BRANCHES);
         for (const member of reachable) {
           const path = document.createElementNS(SVG_NS, 'path');
-          path.setAttribute('class', 'card-branch');
+          path.setAttribute('class', spec.dimmed ? 'card-branch card-branch-dimmed' : 'card-branch');
           path.setAttribute('stroke', colour);
           path.setAttribute('fill', 'none');
           // The connector hangs below the card, so the branch enters through the bottom edge and
@@ -988,7 +1001,7 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
           branchRoot.appendChild(path);
 
           const ring = document.createElementNS(SVG_NS, 'circle');
-          ring.setAttribute('class', 'card-branch-end');
+          ring.setAttribute('class', spec.dimmed ? 'card-branch-end card-branch-dimmed' : 'card-branch-end');
           ring.setAttribute('cx', String(round(member.x)));
           ring.setAttribute('cy', String(round(member.y)));
           ring.setAttribute('r', '3.6');
@@ -1029,9 +1042,9 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
     }
 
     const next = `${band}|${Math.round(transform.zoom * 100) / 100 >= MERGE_BELOW_ZOOM ? 'k' : 'm'}|`
-      + specs.map((spec) => `${spec.key}:${round(spec.x)},${round(spec.y)},${spec.collapsed},`
+      + specs.map((spec) => `${spec.key}:${round(spec.x)},${round(spec.y)},${spec.collapsed},${spec.dimmed ? '!' : ''}`
         + `${spec.ports.map((port) => `${port.kind}${port.out}/${port.in}${port.members.length}${port.hidden ? 'h' : ''}`).join(',')}`).join(';')
-      + `|${flows.map((flow) => `${flow.from}>${flow.to}:${flow.kind}:${flow.count}`).join(';')}`;
+      + `|${flows.map((flow) => `${flow.from}>${flow.to}:${flow.kind}:${flow.count}${flow.dimmed ? '!' : ''}`).join(';')}`;
 
     let result: CardPaintResult = { overflow: false, lanes: 0, capacity: bandCapacity(band) };
     if (next !== signature) {
