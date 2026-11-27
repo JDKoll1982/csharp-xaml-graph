@@ -270,6 +270,63 @@ describe('conventions: async and XAML', () => {
     expect(found[0].line).toBe(2);
   });
 
+  it('does not report a keyed brush, which is where the theme defines the literal', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': [
+        '<Page.Resources>',
+        '    <SolidColorBrush x:Key="HeaderStepCurrentBrush" Color="#FFF7630C" />',
+        '</Page.Resources>',
+        '<Page>',
+        '    <Border Background="{ThemeResource HeaderStepCurrentBrush}" />',
+        '</Page>',
+      ].join('\n'),
+    });
+
+    // Defining the brush is the mechanism the rule asks for; using a literal on a control is not.
+    expect(only(violations, 'xaml.themeresource-colours')).toEqual([]);
+
+    const used = await scan({}, {
+      'Src/Page.xaml': '<Page><Border Background="#FF000000" /></Page>',
+    });
+    expect(only(used, 'xaml.themeresource-colours')).toHaveLength(1);
+  });
+
+  it('does not report a hex string that is being displayed rather than used', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><TextBlock Text="#FF4682B4" /></Page>',
+    });
+
+    // A colour-picker demo shows a hex code as text; a rule about brushes has nothing to say about it.
+    expect(only(violations, 'xaml.themeresource-colours')).toEqual([]);
+  });
+
+  it('flags a literal on an attribute that carries a colour', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': [
+        '<Page>',
+        '    <Border Background="#FF4682B4" />',
+        '    <Line Stroke="#FF0F6CBD" />',
+        '    <LinearGradientBrush><GradientStop Color="#FF1B3A63" Offset="0" /></LinearGradientBrush>',
+        '</Page>',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'xaml.themeresource-colours')).toHaveLength(3);
+  });
+
+  it('does not report colours inside a resource dictionary, which is the theme itself', async () => {
+    const violations = await scan({}, {
+      'Src/Themes/Tooltip.xaml': [
+        '<ResourceDictionary>',
+        '    <SolidColorBrush x:Key="TooltipBackgroundBrush" Color="#FF141821" />',
+        '    <SolidColorBrush x:Key="TooltipBorderBrush" Color="#FF60A5FA" />',
+        '</ResourceDictionary>',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'xaml.themeresource-colours')).toEqual([]);
+  });
+
   it('flags a raw FontSize, but not inside a resource dictionary', async () => {
     const page = await scan({}, { 'Src/Page.xaml': '<Page><TextBlock FontSize="12" /></Page>' });
     expect(only(page, 'xaml.no-raw-fontsize')).toHaveLength(1);
@@ -280,12 +337,53 @@ describe('conventions: async and XAML', () => {
     expect(only(dictionary, 'xaml.no-raw-fontsize')).toEqual([]);
   });
 
+  it('does not call a resource-backed or bound FontSize raw', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': [
+        '<Page>',
+        '    <NavigationViewItem FontSize="{StaticResource ShellNavItemFontSize}" />',
+        '    <TextBlock FontSize="{Binding FontSize, ElementName=Root}" />',
+        '</Page>',
+      ].join('\n'),
+    });
+
+    // The rule is titled "no raw FontSize", and naming a resource is the mechanism it asks for.
+    expect(only(violations, 'xaml.no-raw-fontsize')).toEqual([]);
+  });
+
+  it('counts a glyph size as a raw FontSize, because the rule covers the page', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><FontIcon FontSize="14" Glyph="&#xE711;" /></Page>',
+    });
+
+    expect(only(violations, 'xaml.no-raw-fontsize')).toHaveLength(1);
+  });
+
   it('flags spacing off the 4 epx scale, and leaves the scale alone', async () => {
     const off = await scan({}, { 'Src/Page.xaml': '<Page><StackPanel Padding="6" /></Page>' });
     expect(only(off, 'xaml.spacing-scale')[0].detail).toContain('6');
 
     const on = await scan({}, { 'Src/Page.xaml': '<Page><StackPanel Padding="12,0,24,0" /></Page>' });
     expect(only(on, 'xaml.spacing-scale')).toEqual([]);
+  });
+
+  it('flags every off-scale spacing attribute on a line, not the first', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><Grid Margin="0,0,60,0" RowSpacing="6" /></Page>',
+    });
+
+    // Reporting only the margin left the reader fixing one value and wondering why the row remained.
+    const found = only(violations, 'xaml.spacing-scale');
+    expect(found).toHaveLength(2);
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('Margin');
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('RowSpacing');
+  });
+
+  it('rejects a fractional spacing value rather than rounding it onto the scale', async () => {
+    const violations = await scan({}, { 'Src/Page.xaml': '<Page><Grid Margin="4.4" /></Page>' });
+
+    // `4.4` is not `4`: "only these values" does not mean "these values, near enough".
+    expect(only(violations, 'xaml.spacing-scale')[0].detail).toContain('4.4');
   });
 
   it('flags a pinned PaneDisplayMode', async () => {
@@ -321,6 +419,84 @@ describe('conventions: MVVM and dependency injection', () => {
     const found = only(violations, 'mvvm.thin-codebehind');
     expect(found).toHaveLength(1);
     expect(found[0].line).toBe(7);
+  });
+
+  it('flags a try block and a catch clause in the code-behind', async () => {
+    const violations = await scan({
+      'Src/OrderPage.xaml.cs': [
+        'public partial class OrderPage',
+        '{',
+        '    private void OnSave()',
+        '    {',
+        '        try',
+        '        {',
+        '            Go();',
+        '        }',
+        '        catch (Exception ex)',
+        '        {',
+        '            Log(ex);',
+        '        }',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    // A C# `try` block is `try {`, with no parenthesis, so a `try\s*\(` alternative never matched one.
+    expect(only(violations, 'mvvm.thin-codebehind')).toHaveLength(1);
+  });
+
+  it('leaves the application and the shell window out, because neither is a page behind markup', async () => {
+    const violations = await scan({
+      'Src/App.xaml.cs': [
+        'public partial class App : Application',
+        '{',
+        '    private void Init()',
+        '    {',
+        '        if (Host is null) { return; }',
+        '    }',
+        '}',
+      ].join('\n'),
+      'Src/MainWindow.xaml.cs': [
+        'public sealed partial class MainWindow : WindowEx',
+        '{',
+        '    private void Apply()',
+        '    {',
+        '        foreach (var stage in stages) { }',
+        '    }',
+        '}',
+      ].join('\n'),
+      'Src/OrderPage.xaml.cs': [
+        'public partial class OrderPage : Page',
+        '{',
+        '    private void OnSave()',
+        '    {',
+        '        if (Ready) { Go(); }',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    const found = only(violations, 'mvvm.thin-codebehind');
+    expect(found).toHaveLength(1);
+    expect(found[0].file).toBe('Src/OrderPage.xaml.cs');
+  });
+
+  it('does not count a name in a string or a trailing comment as a statement of logic', async () => {
+    const violations = await scan({
+      'Src/OrderPage.xaml.cs': [
+        'public partial class OrderPage',
+        '{',
+        '    private void OnSave()',
+        '    {',
+        '        Go(); // ExecuteReader is fine here',
+        '        var q = "ExecuteReader";',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    // The count in each message is presented as a count of statements, so it has to be one.
+    expect(only(violations, 'mvvm.thin-codebehind')).toEqual([]);
   });
 
   it('flags a generated-members class that is not partial', async () => {
@@ -381,14 +557,79 @@ describe('conventions: data access', () => {
     expect(only(violations, 'data.no-credentials')).toEqual([]);
   });
 
-  it('flags a singular table name, because MTM_Waitlist requires plural', async () => {
+  it('flags a table that states no plural and has no purpose suffix', async () => {
     const violations = await scan({}, {}, {
       'Database/Tables/create.sql': 'CREATE TABLE work_order (id INT);',
     });
 
     const found = only(violations, 'sql.table-naming');
     expect(found).toHaveLength(1);
-    expect(found[0].detail).toContain('not plural');
+    expect(found[0].detail).toContain('states no plural');
+  });
+
+  it('accepts the documented {category}_{table}_{purpose} shape', async () => {
+    // The rule is `{category}_{table}_{action_or_purpose}`, so the plural belongs to the table segment
+    // and a purpose noun closes the name. Demanding the last letter be an `s` reported every one of
+    // these, which is the shape the rule itself prescribes.
+    const violations = await scan({}, {}, {
+      'Database/Tables/create.sql': [
+        'CREATE TABLE core_buildings_catalog (id INT);',
+        'CREATE TABLE config_settings_history (id INT);',
+        'CREATE TABLE waitlist_requests_queue (id INT);',
+        'CREATE TABLE auth_user_management_audit (id INT);',
+        'CREATE TABLE visual_die_search_result (id INT);',
+        'CREATE TABLE visual_die_search_result_stage (id INT);',
+        'CREATE TABLE seed_username_case_backup (id INT);',
+        'CREATE TABLE ops_startup_logs (id INT);',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'sql.table-naming')).toEqual([]);
+  });
+
+  it('flags a table whose last word ends in s without being plural', async () => {
+    // The mirror of the fault above: `status` ends in `s`, so a detector that reads the last letter let
+    // a genuinely singular name through.
+    const violations = await scan({}, {}, {
+      'Database/Tables/create.sql': [
+        'CREATE TABLE waitlist_status (id INT);',
+        'CREATE TABLE core_business (id INT);',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'sql.table-naming')).toHaveLength(2);
+  });
+
+  it('reports a table once, at the script that creates it rather than the bundle that repeats it', async () => {
+    const violations = await scan({}, {}, {
+      'Database/Tables/02_core_orders/create.sql': 'CREATE TABLE core_orders_items (id INT);',
+      'Database/Tables/AllTables.sql': 'CREATE TABLE core_orders_items (id INT);',
+      'Database/Bootstrap/update_table_descriptions.sql': "SET @s = 'CREATE TABLE core_orders_items (id INT)';",
+    });
+
+    expect(only(violations, 'sql.table-naming')).toEqual([]);
+  });
+
+  it('flags a schema folder with no rollback once, naming the artifact', async () => {
+    const violations = await scan({}, {}, {
+      'Database/MTMReceivingApp/StoredProcedures/sp_Dunnage_Parts_Insert.sql': 'CREATE PROCEDURE a AS SELECT 1;',
+      'Database/MTMReceivingApp/StoredProcedures/sp_Dunnage_Types_Insert.sql': 'CREATE PROCEDURE b AS SELECT 1;',
+    });
+
+    // One row for the folder, not one identical sentence per file.
+    const found = only(violations, 'sql.rollback-sibling');
+    expect(found).toHaveLength(1);
+    expect(found[0].detail).toContain('sp_Dunnage_Parts_Insert.sql');
+    expect(found[0].detail).toContain('2 schema scripts');
+  });
+
+  it('does not demand a rollback beside a bundle, which pairs with nothing by design', async () => {
+    const violations = await scan({}, {}, {
+      'Database/Tables/AllTables.sql': 'CREATE TABLE core_orders_items (id INT);',
+      'Database/Views/AllViews.sql': 'CREATE VIEW v AS SELECT 1;',
+    });
+
+    expect(only(violations, 'sql.rollback-sibling')).toEqual([]);
   });
 
   it('flags a schema script with no rollback beside it', async () => {

@@ -212,5 +212,38 @@ The 192 therefore is not the real count, and fixing one value on such a line wil
 Two rules account for 89 of the 112 wrong rows — the colour rule and the table-name rule — and both are wrong for the
 same reason: the detector tests a literal pattern where the rule states a meaning.
 
-**Status.** Nothing in this document is applied. Items A–G are defects in the scanner under `src/conventions/`, not in
-the scanned repository, and each is independent.
+**Status.** All seven items are **applied** in `src/conventions/scan.ts`, with the catalogue statements rewritten
+to match what each detector now decides. Re-measured on the same checkout, the report went from **576 rows across
+11 rules to 498 across 10**, and every rule the document called wrong is now clean or correct:
+
+| Rule | Before | After | What changed |
+| --- | ---: | ---: | --- |
+| `xaml.themeresource-colours` | 14 | **1** | 13 brush definitions exempt; the one real use (`WaitlistLineCardView.xaml:108`) stays |
+| `sql.table-naming` | 76 | **0** | plurality read on the table segment; all 76 follow the documented shape |
+| `sql.rollback-sibling` | 6 | **1** | 4 bundles exempt; the receiving folder reported once, naming its artifact |
+| `xaml.no-raw-fontsize` | 95 | **92** | the 3 resource- and binding-backed values exempt |
+| `mvvm.thin-codebehind` | 55 | **50** | 4 shell files out of scope (−4), `PartStockDialog` caught by `try` (+1), 2 files whose only "logic" was a name in a string (−2) |
+| `xaml.spacing-scale` | 192 | **216** | every attribute on a line now reported: +13 lines whose *first* spacing value was on the scale now surface the off-scale one after it, and +11 rows on lines that already had one |
+| the five verified rules | 138 | 138 | unchanged |
+
+**E and F were fixed as the document's own wording asked** — `try`/`catch` is now matched, and the shell is
+explicitly out of scope. Section 4's three smaller items are fixed too: a fractional spacing value is off the
+scale, the data-access names are matched against the line with its strings and comments removed, and a name in a
+string is no longer counted as a statement. (This checkout has no fractional spacing value, so that one changes
+the rule without changing this report.)
+
+**Two further defects were found while fixing these, and are also fixed:**
+
+1. **`Text="#FF4682B4"` was reported as a literal colour.** A colour-picker demo displays a hex code as text; a
+   rule about brushes has nothing to say about it. The colour rules now require an attribute that carries a
+   colour (`Background`, `Fill`, `Stroke`, `Color` on a gradient stop, …), so a hex string being shown is not a
+   use. That removed one row in `WinUI3LearningLab`.
+2. **A second finding on one line was silently dropped.** The collector keys a violation by rule, file and line,
+   so the spacing fix alone would have reported only the first attribute — the very fault item G describes,
+   moved one level down. A violation now carries an optional discriminator, and both attributes are reported.
+
+**One number in the document does not reconcile, and is left as written:** item G counts 19 rows that "omit a
+second off-scale value", while the per-rule table shows `xaml.spacing-scale` as 192 correct of 192. Both are
+readable as true — the 192 rows are all real, and the missing findings are *additional* rows rather than wrong
+ones — but the two statements read as a contradiction, and the measured effect here is 13 lines rather than 19.
+That is why the rule appears in both lists, and why its total rose rather than fell.

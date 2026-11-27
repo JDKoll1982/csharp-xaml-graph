@@ -275,9 +275,11 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Colours come from theme resources',
     category: 'xaml',
     severity: 'high',
-    statement: 'A colour is a `{ThemeResource}` brush; a literal `#RRGGBB` or `Colors.X` is a defect.',
+    statement: 'A colour a page *uses* is a `{ThemeResource}` brush; a literal `#RRGGBB` or `Colors.X` on'
+      + ' a page is a defect. Defining a brush — a keyed `SolidColorBrush`, or any brush inside a'
+      + ' resource dictionary — is where the theme itself lives, and is not a use.',
     agreement: 'most',
-    measure: 'a literal colour written in markup',
+    measure: 'a literal colour used in markup, not one defined for the theme',
     sources: [
       { repository: WAITLIST, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: '`{ThemeResource}` brushes only; zero literal colors.' },
       { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 114, quote: 'A literal `#RRGGBB` or `Colors.X` in a View is a review defect.' },
@@ -289,9 +291,11 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'No raw `FontSize` in markup',
     category: 'xaml',
     severity: 'high',
-    statement: 'Text takes its size from a type-ramp style; a page never sets `FontSize`.',
+    statement: 'A page never sets a `FontSize` to a number — text and glyph alike take their size from the'
+      + ' type ramp. A value that names a resource or a binding is not raw, and a resource dictionary is'
+      + ' where the ramp is defined.',
     agreement: 'most',
-    measure: 'a `FontSize` set in markup',
+    measure: 'a numeric `FontSize` in markup, text or glyph',
     sources: [
       { repository: WAITLIST, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: 'Type ramp styles only; zero raw `FontSize` in pages.' },
       { repository: WIP, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: 'Type-ramp styles, no raw `FontSize`' },
@@ -332,9 +336,11 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Code-behind is UI lifecycle only',
     category: 'mvvm',
     severity: 'high',
-    statement: 'A `.xaml.cs` file holds lifecycle boilerplate; a branch, a loop, a `try` or a database call is a defect.',
+    statement: 'A page\'s `.xaml.cs` holds lifecycle boilerplate; a branch, a loop, a `try`, a `catch` or a'
+      + ' data call in one is a defect. The application and the shell window are the composition root,'
+      + ' not a page behind markup, and are out of scope.',
     agreement: 'some',
-    measure: 'a branch, loop, `try` or data call in a code-behind file',
+    measure: 'a branch, loop, `try`/`catch` or data call in a page\'s code-behind',
     sources: [
       { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 73, quote: 'Any `if`, `foreach`, `try`/`catch`, or database call in a `.xaml.cs` is a defect.' },
       { repository: RECEIVING, path: '.github/copilot-instructions.md', line: 1, quote: 'Keep business logic out of .xaml.cs.' },
@@ -404,12 +410,15 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Tables are plural, lowercase snake_case',
     category: 'data',
     severity: 'high',
-    statement: 'A table is named in plural lowercase snake_case, prefixed with its module.',
+    statement: 'A table is lowercase snake_case in the shape `{category}_{table}_{action_or_purpose}`:'
+      + ' the plural belongs to the table segment, and a purpose noun may close the name'
+      + ' (`core_buildings_catalog` is one catalogue of buildings).',
     agreement: 'some',
     decisive: WAITLIST,
-    measure: 'a `CREATE TABLE` name that is not plural or not snake_case',
+    measure: 'a `CREATE TABLE` name that is not snake_case, states no plural and has no purpose suffix',
     sources: [
       { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 21, quote: 'Tables are plural and follow structured module prefixes.' },
+      { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 22, quote: '`{category}_{table}_{action_or_purpose}`' },
       { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 12, quote: 'Keep all SQL identifiers lowercase snake_case.' },
       { repository: RECEIVING, path: '.github/instructions/sql-schema-generation.instructions.md', line: 1, quote: 'New tables: singular names' },
     ],
@@ -419,9 +428,11 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Every schema artifact has a rollback',
     category: 'data',
     severity: 'high',
-    statement: 'A schema change ships its rollback in the same change.',
+    statement: 'A schema change ships its rollback in the same change. A folder of artefacts that has no'
+      + ' rollback is reported once, at the first artefact waiting; a bundle that concatenates the'
+      + ' artefacts beside it is not an artefact.',
     agreement: 'some',
-    measure: 'a schema script with no rollback beside it',
+    measure: 'a folder of schema scripts with no rollback in it',
     sources: [
       { repository: WAITLIST, path: '.github/copilot-instructions.md', line: 1, quote: 'every schema artifact ships `create.sql` + `rollback.sql` in the same change' },
       { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 208, quote: 'numbered `NNN-{object}.sql` + `.Rollback.sql` sibling' },

@@ -144,7 +144,21 @@ class Collector {
 
   constructor(private readonly rules: Map<string, ConventionRule>) {}
 
-  add(ruleId: string, file: string, line: number, detail: string, nodeId?: string): void {
+  /**
+   * Records one violation.
+   *
+   * `distinct` separates two violations of the same rule on the same line — two spacing attributes, a
+   * table named in two scripts — so the second is not silently swallowed by the first. Without it the
+   * id is rule, file and line alone, which is what makes a re-run replace rather than duplicate.
+   */
+  add(
+    ruleId: string,
+    file: string,
+    line: number,
+    detail: string,
+    nodeId?: string,
+    distinct?: string,
+  ): void {
     if (this.violations.length >= MAX_VIOLATIONS) {
       this.truncated = true;
       return;
@@ -153,7 +167,7 @@ class Collector {
     if (!rule) {
       return;
     }
-    const id = `${ruleId}:${file}:${line}`;
+    const id = `${ruleId}:${file}:${line}${distinct ? `:${distinct}` : ''}`;
     if (this.seen.has(id)) {
       return;
     }
@@ -403,26 +417,33 @@ function scanXaml(input: ConventionInput, collector: Collector): void {
       continue;
     }
 
-    // A resource dictionary is where a raw size is allowed to live: it is the type ramp itself.
+    // A resource dictionary is where the theme itself lives: the type ramp and the brushes it names
+    // are defined there, so a size or a colour inside one is the definition the rules ask for rather
+    // than a use of one. Both rules below skip the whole file for that reason.
     const isDictionary = file.rootTag.toLowerCase() === 'resourcedictionary';
 
     for (const { line, text: raw } of linesOf(text)) {
-      const colour = /="\s*(#[0-9A-Fa-f]{3,8})\s*"/.exec(raw) ?? /\b(Colors\.[A-Z][A-Za-z]*)\b/.exec(raw);
-      if (colour) {
-        collector.add(
-          'xaml.themeresource-colours',
-          file.path,
-          line,
-          `\`${colour[1]}\` is a literal colour; the theme resource is used instead.`,
-        );
+      if (!isDictionary) {
+        const colour = literalColour(raw);
+        if (colour) {
+          collector.add(
+            'xaml.themeresource-colours',
+            file.path,
+            line,
+            `\`${colour}\` is a literal colour; the theme resource is used instead.`,
+          );
+        }
       }
 
-      if (!isDictionary && /\bFontSize\s*=\s*"/.test(raw)) {
+      // A value that names a resource or a binding is not a raw size, which is what the rule's own
+      // title says: `{StaticResource ShellNavItemFontSize}` is the mechanism the rule asks for.
+      const fontSize = /\bFontSize\s*=\s*"([^"]*)"/.exec(raw);
+      if (!isDictionary && fontSize && !fontSize[1].trimStart().startsWith('{')) {
         collector.add(
           'xaml.no-raw-fontsize',
           file.path,
           line,
-          '`FontSize` is set in markup; a type-ramp style carries the size.',
+          `\`FontSize="${fontSize[1]}"\` sets a size in markup; the type ramp carries it.`,
         );
       }
 
@@ -436,23 +457,75 @@ function scanXaml(input: ConventionInput, collector: Collector): void {
         );
       }
 
-      const spacing = /\b(Margin|Padding|Spacing|RowSpacing|ColumnSpacing)\s*=\s*"([^"]*)"/.exec(raw);
-      if (spacing) {
-        const off = spacingOffScale(spacing[2]);
+      // Every spacing attribute on the line, not the first: a line that carries `Margin="0,0,60,0"`
+      // and `RowSpacing="6"` has two defects, and reporting one leaves the reader fixing one value
+      // and wondering why the row is still there.
+      const spacing = /\b(Margin|Padding|Spacing|RowSpacing|ColumnSpacing)\s*=\s*"([^"]*)"/g;
+      let match = spacing.exec(raw);
+      while (match !== null) {
+        const off = spacingOffScale(match[2]);
         if (off !== null) {
           collector.add(
             'xaml.spacing-scale',
             file.path,
             line,
-            `\`${spacing[1]}="${spacing[2]}"\` uses ${off}, which is off the 4 epx scale.`,
+            `\`${match[1]}="${match[2]}"\` uses ${off}, which is off the 4 epx scale.`,
+            undefined,
+            match[1],
           );
         }
+        match = spacing.exec(raw);
       }
     }
   }
 }
 
-/** The first off-scale component of a thickness, or null when every component is on the scale. */
+/** Attributes whose value is a colour being used, as opposed to a brush being defined. */
+const COLOUR_ATTRIBUTES = new Set([
+  'background', 'foreground', 'borderbrush', 'bordercolor', 'fill', 'stroke', 'color',
+  'backgroundcolor', 'foregroundcolor', 'tintcolor', 'selectionhighlightcolor',
+  'placeholderforeground', 'value',
+]);
+
+const HEX = /([A-Za-z_][A-Za-z0-9_.:]*)\s*=\s*"(#[0-9A-Fa-f]{3,8})"/g;
+const NAMED_COLOUR = /\b(Colors\.[A-Z][A-Za-z]*)\b/;
+
+/**
+ * The literal colour a line uses, or null when the line does not use one.
+ *
+ * Two things keep this from reporting a line that holds no colour defect:
+ *
+ * - A **definition** is not a use. A keyed `SolidColorBrush` exists to hold the literal — that is what a
+ *   theme brush is — so reporting its `Color` would report the very thing the rule asks for.
+ * - Only an attribute that carries a colour counts. `Text="#FF4682B4"` is a hex string being displayed,
+ *   not a colour being used, and a rule about brushes has nothing to say about it.
+ */
+function literalColour(line: string): string | null {
+  const definesBrush = /<SolidColorBrush\b/.test(line) && /x:Key\s*=/.test(line);
+  if (!definesBrush) {
+    HEX.lastIndex = 0;
+    let match = HEX.exec(line);
+    while (match !== null) {
+      const attribute = match[1].slice(match[1].lastIndexOf('.') + 1).toLowerCase();
+      if (COLOUR_ATTRIBUTES.has(attribute)) {
+        return match[2];
+      }
+      match = HEX.exec(line);
+    }
+    const named = NAMED_COLOUR.exec(line);
+    if (named) {
+      return named[1];
+    }
+  }
+  return null;
+}
+
+/**
+ * The first off-scale component of a thickness, or null when every component is on the scale.
+ *
+ * A fractional value is off the scale even when it rounds to one on it: `4.4` is not 4, and a
+ * convention that says "only these values" does not mean "these values, near enough".
+ */
 function spacingOffScale(value: string): number | null {
   if (value.includes('{')) {
     return null;
@@ -462,7 +535,7 @@ function spacingOffScale(value: string): number | null {
       continue;
     }
     const size = Number(part);
-    if (!SPACING_SCALE.has(Math.abs(size)) && !SPACING_SCALE.has(Math.round(Math.abs(size)))) {
+    if (!Number.isInteger(size) || !SPACING_SCALE.has(Math.abs(size))) {
       return size;
     }
   }
@@ -487,20 +560,108 @@ function lineOfName(text: string | undefined, name: string): number {
 
 /* ---------------------------------------------------------------- code-behind */
 
-const BUSINESS = /^[\s{}]*(?:if|foreach|while|switch|try|for)\s*\(|^\s*lock\s*\(|\b(?:SqlCommand|MySqlConnection|SqlConnection|ExecuteReader|ExecuteNonQuery|ExecuteScalar)\b/;
+/**
+ * A statement that is logic rather than UI glue.
+ *
+ * The branch and loop keywords are anchored to the start of the line; `try` takes a brace rather than
+ * a parenthesis, which is why `try\s*\(` never matched a real `try` block. The data-access names are
+ * matched anywhere, so they are applied to the code with strings and comments taken out — a line that
+ * merely says `"ExecuteReader"` in a message is not a database call.
+ */
+const BUSINESS = new RegExp(
+  [
+    /^[\s{}]*(?:if|foreach|while|switch|for)\s*\(/,
+    /^[\s{}]*try\s*\{?\s*$/,
+    /^\s*\}?\s*catch\b/,
+    /^\s*lock\s*\(/,
+    /\b(?:SqlCommand|MySqlConnection|SqlConnection|ExecuteReader|ExecuteNonQuery|ExecuteScalar)\b/,
+  ].map((pattern) => pattern.source).join('|'),
+);
+
+/**
+ * The line with its string literals and trailing comment removed.
+ *
+ * This is deliberately a small lexer rather than a regular expression: it tracks the quote it is inside
+ * so a `//` in a string is not read as a comment, and a quote in a comment is not read as a string.
+ */
+function codeOnly(line: string): string {
+  let result = '';
+  let quote: '"' | "'" | null = null;
+  let index = 0;
+  while (index < line.length) {
+    const character = line[index];
+    if (quote) {
+      if (character === '\\' && index + 1 < line.length) {
+        index += 2;
+        continue;
+      }
+      if (character === quote) {
+        quote = null;
+      }
+      index += 1;
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      index += 1;
+      continue;
+    }
+    if (character === '/' && line[index + 1] === '/') {
+      break;
+    }
+    result += character;
+    index += 1;
+  }
+  return result;
+}
+
+/**
+ * The bases of the class a code-behind file declares, so the application shell is not read as a view.
+ *
+ * `App.xaml.cs` builds the container and `MainWindow.xaml.cs` carries the window: both are the
+ * composition root and neither is a page behind markup, so neither is what "keep business logic out of
+ * `.xaml.cs`" is about. The parser has already read the bases, so this needs no second pass.
+ */
+function codeBehindBases(input: ConventionInput): Map<string, Set<string>> {
+  const bases = new Map<string, Set<string>>();
+  for (const file of input.csharp) {
+    if (!isCodeBehind(file.path)) {
+      continue;
+    }
+    const declared = bases.get(file.path) ?? new Set<string>();
+    for (const decl of file.types) {
+      for (const base of decl.bases) {
+        // A base may be written with its namespace; the last segment is the name that matters.
+        declared.add(base.slice(base.lastIndexOf('.') + 1));
+      }
+    }
+    bases.set(file.path, declared);
+  }
+  return bases;
+}
+
+/** A type that is the application or a window: the shell, not a view behind markup. */
+const SHELL_BASES = new Set(['Application', 'Window', 'WindowEx']);
 
 function scanCodeBehind(input: ConventionInput, collector: Collector): void {
+  const bases = codeBehindBases(input);
+
   for (const file of input.csharpText) {
     if (!isCodeBehind(file.path) || isGenerated(file.path)) {
       continue;
     }
+    const declared = bases.get(file.path);
+    if (declared && [...declared].some((base) => SHELL_BASES.has(base))) {
+      continue;
+    }
+
     const found: number[] = [];
     for (const { line, text } of linesOf(file.text)) {
       const trimmed = text.trim();
       if (!trimmed || trimmed.startsWith('//')) {
         continue;
       }
-      if (BUSINESS.test(text)) {
+      if (BUSINESS.test(codeOnly(text))) {
         found.push(line);
       }
     }
@@ -631,32 +792,100 @@ function scanProject(input: ConventionInput, collector: Collector): void {
           'Neither this project nor a `Directory.Build.props` enables nullable reference types.',
         );
       }
-      continue;
-    }
-
-    if (lower.endsWith('.sql')) {
-      // Whole-text, not line-by-line: `CREATE TABLE` and `IF NOT EXISTS` can sit on different lines, and
-      // a per-line read captures `IF` as the table name.
-      for (const match of file.text.matchAll(CREATE_TABLE)) {
-        const table = match[1];
-        if (SQL_KEYWORDS.has(table.toUpperCase())) {
-          continue;
-        }
-        const snake = /^[a-z][a-z0-9_]*$/.test(table);
-        const plural = table.endsWith('s');
-        if (!snake || !plural) {
-          collector.add(
-            'sql.table-naming',
-            file.path,
-            lineAt(file.text, match.index ?? 0),
-            `Table \`${table}\` is ${snake ? 'not plural' : 'not lowercase snake_case'}.`,
-          );
-        }
-      }
     }
   }
 
+  for (const match of collectTables(input.project)) {
+    const snake = /^[a-z][a-z0-9_]*$/.test(match.table);
+    if (snake && pluralityIsDocumented(match.table)) {
+      continue;
+    }
+    collector.add(
+      'sql.table-naming',
+      match.file,
+      match.line,
+      snake
+        ? `Table \`${match.table}\` states no plural, and does not end with a purpose word`
+          + ' (`{category}_{table}_{action_or_purpose}`).'
+        : `Table \`${match.table}\` is not lowercase snake_case.`,
+      undefined,
+      match.table,
+    );
+  }
+
   scanRollbackPairs(input, collector);
+}
+
+/**
+ * Every table the run should judge, once each.
+ *
+ * A table is created in its own `create.sql`, again in the bundle that concatenates the folder, and
+ * sometimes a third time inside a bootstrap script's string literal. Reporting it three times says
+ * nothing a reader can act on, so a name is judged at its canonical site: the `create.sql` when there
+ * is one, the first sighting otherwise.
+ */
+function collectTables(files: ConventionTextFile[]): { table: string; file: string; line: number }[] {
+  const byTable = new Map<string, { table: string; file: string; line: number }>();
+  for (const file of files) {
+    const text = file.text;
+    if (typeof text !== 'string' || !file.path.toLowerCase().endsWith('.sql') || isBundle(file.path)) {
+      continue;
+    }
+    const canonical = /(?:^|[\\/])create\.sql$/i.test(file.path);
+    for (const match of text.matchAll(CREATE_TABLE)) {
+      const table = match[1];
+      if (SQL_KEYWORDS.has(table.toUpperCase())) {
+        continue;
+      }
+      const known = byTable.get(table);
+      // A `create.sql` outranks whatever was seen first; two rows of the same file keep the first.
+      if (!known || (canonical && !/(?:^|[\\/])create\.sql$/i.test(known.file))) {
+        byTable.set(table, { table, file: file.path, line: lineAt(text, match.index ?? 0) });
+      }
+    }
+  }
+  return [...byTable.values()];
+}
+
+/** The words that end a table name as a purpose rather than as the subject. */
+const PURPOSE_SEGMENTS = new Set([
+  'catalog', 'registry', 'history', 'audit', 'queue', 'visibility', 'data', 'result', 'stage', 'backup',
+]);
+
+/**
+ * Words that end in `s` without being plural, so `waitlist_status` is not read as a plural name.
+ *
+ * Without this a genuinely singular table passes whenever its last word happens to end in `s`, which
+ * is the mirror of the fault this exists to avoid.
+ */
+const NOT_PLURAL = new Set([
+  'status', 'address', 'process', 'analysis', 'business', 'access', 'basis', 'class', 'species',
+  'series', 'alias', 'canvas', 'gas', 'lens', 'this',
+]);
+
+/**
+ * Whether a table name states its plurality the way the rule documents it.
+ *
+ * The documented shape is `{category}_{table}_{action_or_purpose}`, so the plural belongs to the
+ * **table** segment and a purpose noun closes the name: `core_buildings_catalog` has one catalogue of
+ * buildings, and its last word is rightly singular. Reading only the final letter demanded the opposite
+ * of what the rule says, and reported every table that follows it.
+ */
+function pluralityIsDocumented(table: string): boolean {
+  const segments = table.split('_').filter(Boolean);
+  if (segments.length === 0) {
+    return false;
+  }
+  if (PURPOSE_SEGMENTS.has(segments[segments.length - 1])) {
+    return true;
+  }
+  return segments.some((segment) => segment.endsWith('s') && !NOT_PLURAL.has(segment));
+}
+
+/** A file that concatenates the artefacts beside it, so it pairs with no rollback and creates no table of its own. */
+function isBundle(path: string): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  return /^all[a-z]*\.sql$/.test(name);
 }
 
 /** Schema artefacts, which are the files the repositories require a rollback beside.
@@ -685,10 +914,20 @@ function lineAt(text: string, index: number): number {
   return line;
 }
 
+/**
+ * Where a schema artefact is missing the rollback the repositories require beside it.
+ *
+ * The layout is one folder per artefact, holding `create.sql` and `rollback.sql` together, so the
+ * check is per folder and the row points at the first artefact waiting — a sentence about a folder,
+ * repeated once per file in it, told a reader neither which file nor how many were affected.
+ *
+ * A bundle is skipped: `AllTables.sql` concatenates the artefacts beside it, so it pairs with no
+ * rollback by design and demanding one would report the file's whole purpose as a defect.
+ */
 function scanRollbackPairs(input: ConventionInput, collector: Collector): void {
   const byDirectory = new Map<string, string[]>();
   for (const file of input.project) {
-    if (!file.path.toLowerCase().endsWith('.sql')) {
+    if (!file.path.toLowerCase().endsWith('.sql') || isBundle(file.path)) {
       continue;
     }
     const directory = directoryOf(file.path);
@@ -696,20 +935,22 @@ function scanRollbackPairs(input: ConventionInput, collector: Collector): void {
   }
 
   for (const [directory, paths] of byDirectory) {
-    const hasRollback = paths.some((path) => /rollback/i.test(path));
-    if (hasRollback) {
+    if (paths.some((path) => /rollback/i.test(path))) {
       continue;
     }
-    for (const path of paths) {
-      if (!SCHEMA_ARTIFACT.test(path) || /rollback/i.test(path)) {
-        continue;
-      }
-      collector.add(
-        'sql.rollback-sibling',
-        path,
-        1,
-        `No rollback sits beside ${directory ? `\`${directory}\`` : 'this script'}.`,
-      );
+    const artifacts = paths.filter((path) => SCHEMA_ARTIFACT.test(path)).sort();
+    if (artifacts.length === 0) {
+      continue;
     }
+    const [first] = artifacts;
+    collector.add(
+      'sql.rollback-sibling',
+      first,
+      1,
+      artifacts.length === 1
+        ? `No rollback sits beside \`${first}\`.`
+        : `No rollback sits beside any of the ${artifacts.length} schema scripts in `
+          + `${directory ? `\`${directory}\`` : 'this folder'}, starting with \`${first}\`.`,
+    );
   }
 }

@@ -94,7 +94,7 @@ describe('activate', () => {
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.initialize');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.import');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.refresh');
-    expect(manifest.version).toBe('0.8.1');
+    expect(manifest.version).toBe('0.8.2');
   });
 });
 
@@ -988,4 +988,5 @@ describe('the compatibility gate and its offer', () => {
     expect(state.clipboard).toHaveLength(0);
   });
 });
+
 

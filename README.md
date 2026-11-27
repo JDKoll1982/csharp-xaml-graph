@@ -377,14 +377,33 @@ Twenty-six rules, in eight categories:
 | **File layout** | one public type per file, named after the file; every `x:Class` view has its code-behind beside it |
 | **Async** | never `ConfigureAwait` on `ShowAsync()` |
 | **XAML** | only `Microsoft.UI.Xaml`; colours from `{ThemeResource}`; no raw `FontSize` in a page; spacing on the 4 epx scale; `PaneDisplayMode="Auto"` |
-| **MVVM** | code-behind is UI lifecycle only; a class using a source generator is `partial` |
+| **MVVM** | a page's code-behind is UI lifecycle only; a class using a source generator is `partial` |
 | **Dependency injection** | service registration lives in the dependency-injection files |
-| **Data access** | no SQL text in C#; no credentials or connection strings in source; tables plural and lowercase snake_case; every schema script has a rollback |
+| **Data access** | no SQL text in C#; no credentials or connection strings in source; tables snake_case in `{category}_{table}_{purpose}`; every schema folder has a rollback |
 | **Project files** | package versions central; nullable reference types enabled |
 
 The catalogue is **fixed in the extension**. It is not a setting and no repository can switch a rule
 off: a rule that can be switched off stops being a convention and becomes a preference. Where a
 repository disagrees with a rule it has to change the code or change its own documentation.
+
+Each rule is matched by its **meaning, not by a literal pattern**. Four of them are the reason that
+distinction is written down:
+
+- A colour **definition** is not a colour **use**. A keyed `SolidColorBrush` exists to hold the
+  literal — that is what a theme brush is — and a resource dictionary is the theme itself, so neither
+  is reported. A literal on `Background`, `Fill`, `Stroke` and their like is a use, and is. A hex
+  string being *displayed* (`Text="#FF4682B4"` in a colour-picker demo) is neither.
+- A `FontSize` that names a resource or a binding is not **raw**, which is the rule's own word, and a
+  glyph size is still a size a page set.
+- A table name follows `{category}_{table}_{action_or_purpose}`, so the plural belongs to the **table**
+  segment and a purpose noun may close the name: `core_buildings_catalog` is one catalogue of
+  buildings, and it satisfies the rule. A table is judged once, at the script that creates it, not
+  again in the bundle that repeats it.
+- A page's `.xaml.cs` is scanned; the application and the shell window are the composition root, not a
+  page behind markup, and are out of scope.
+
+Where a row can be reported twice on one line — two spacing attributes, one table created in two
+scripts — both are reported, because fixing one and leaving the row would be a puzzle.
 
 ### Where the results appear
 
@@ -419,6 +438,10 @@ Two limits worth knowing:
   English sentence is far more likely to say "select this from that" than to hold a statement, so a
   lowercase statement is not reported. The same rule set does not verify that data access goes
   through a stored procedure — only that no statement text is held in C#.
+
+A `All*.sql` file is treated as a **bundle** that concatenates the artefacts beside it: it creates no
+table of its own and pairs with no rollback by design, so it is exempt from both SQL rules and the
+table it repeats is judged at the `create.sql` that owns it.
 
 ## The repository profile
 
