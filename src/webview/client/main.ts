@@ -20,6 +20,14 @@ import { renderMinimap } from './minimap';
 import { createOverlay, type Overlay, type OverlayFrame } from './overlay';
 import { renderRepositoryNotes } from './profileProblems';
 import {
+  conventionBadgeCount,
+  conventionNodeCounts,
+  conventionRuleRows,
+  renderConventions,
+  summariseConventions,
+} from './conventionsView';
+import type { ConventionCategory } from '../../conventions/catalog';
+import {
   buildReport,
   reportHint,
   type ReportFormat,
@@ -380,6 +388,11 @@ function buildStyle(): cytoscape.StylesheetStyle[] {
     {
       selector: 'node.flagged',
       style: { 'border-width': 2, 'border-color': '#f59e0b', 'border-style': 'dashed' },
+    },
+    {
+      // Drawn under the cycle and finding marks: a broken cycle is more urgent than a naming habit.
+      selector: 'node.convention',
+      style: { 'border-width': 2, 'border-color': '#a855f7', 'border-style': 'dotted' },
     },
     {
       selector: 'node.in-cycle',
@@ -1704,6 +1717,7 @@ function canvasAspect(): number {
 /* ---------------------------------------------------------------- render */
 
 function elementsFor(visible: { nodeIds: Set<string>; edges: { id: string; source: string; target: string; kind: EdgeKind; label?: string }[] }): ElementDefinition[] {
+  const conventionNodes = conventionNodeCounts(model);
   const nodes: ElementDefinition[] = [];
   for (const node of model!.nodes) {
     if (!visible.nodeIds.has(node.id)) {
@@ -1726,11 +1740,13 @@ function elementsFor(visible: { nodeIds: Set<string>; edges: { id: string; sourc
         xamlFile: node.xamlFile ?? '',
         diRegistered: node.diRegistered === true,
         problemCount: node.problemCount ?? 0,
+        conventionCount: conventionNodes.get(node.id) ?? 0,
       },
       classes: [
         `layer-${node.layer}`,
         ...(node.inCycle ? ['in-cycle'] : []),
         ...(!node.inCycle && (node.problemCount ?? 0) > 0 ? ['flagged'] : []),
+        ...((conventionNodes.get(node.id) ?? 0) > 0 ? ['convention'] : []),
       ],
       // Born in place: re-adding an element without this drops it at the origin.
       position: lastPositions.get(node.id),
@@ -2677,14 +2693,22 @@ function showSelected(id: string): void {
 
 /* ---------------------------------------------------------------- problems */
 
-let activeTab: 'details' | 'problems' = 'details';
+let activeTab: 'details' | 'problems' | 'conventions' = 'details';
 
-function setTab(tab: 'details' | 'problems'): void {
+/** The category the Conventions pane is narrowed to, or null for all of them. */
+let conventionCategory: ConventionCategory | null = null;
+
+function setTab(tab: 'details' | 'problems' | 'conventions'): void {
   activeTab = tab;
   element('tab-details').classList.toggle('active', tab === 'details');
   element('tab-problems').classList.toggle('active', tab === 'problems');
+  element('tab-conventions').classList.toggle('active', tab === 'conventions');
   element('details').classList.toggle('active', tab === 'details');
   element('problems').classList.toggle('active', tab === 'problems');
+  element('conventions').classList.toggle('active', tab === 'conventions');
+  if (tab === 'conventions') {
+    renderConventionsPane();
+  }
 }
 
 const SEVERITY_ORDER: Record<Finding['severity'], number> = { high: 0, medium: 1, low: 2 };
@@ -2769,6 +2793,136 @@ function renderProblems(): void {
         showSelected(first);
       }
     });
+  });
+}
+
+/* ---------------------------------------------------------------- conventions */
+
+/** How many violations the Problems tab quotes per rule before deferring to the Conventions tab. */
+const CONVENTION_EXAMPLES = 3;
+
+/** How many failing rules the Problems tab lists, so the pane stays scannable. */
+const CONVENTION_ROWS = 8;
+
+function revealSource(button: HTMLButtonElement): void {
+  vscode.postMessage({
+    type: 'reveal',
+    file: button.dataset.file,
+    line: Number(button.dataset.line ?? 1),
+  });
+}
+
+/**
+ * The Conventions tab: tiles, then bars, then the rules behind them.
+ *
+ * Selecting a bar narrows the list instead of replacing it, so the reader keeps the shape of the whole
+ * problem in front of them while looking at one corner of it.
+ */
+function renderConventionsPane(): void {
+  const pane = element<HTMLDivElement>('conventions');
+  pane.innerHTML = renderConventions(model, conventionCategory);
+
+  pane.querySelectorAll<HTMLButtonElement>('button.conv-bar-row').forEach((button) => {
+    button.addEventListener('click', () => {
+      const next = button.dataset.category as ConventionCategory;
+      conventionCategory = conventionCategory === next ? null : next;
+      renderConventionsPane();
+    });
+  });
+
+  pane.querySelectorAll<HTMLButtonElement>('button.conv-clear').forEach((button) => {
+    button.addEventListener('click', () => {
+      conventionCategory = null;
+      renderConventionsPane();
+    });
+  });
+
+  pane.querySelectorAll<HTMLButtonElement>('button.conv-rule-head').forEach((head) => {
+    head.addEventListener('click', () => {
+      const hits = head.parentElement?.querySelector<HTMLUListElement>('ul.conv-hits');
+      if (!hits) {
+        return;
+      }
+      const open = head.getAttribute('aria-expanded') === 'true';
+      head.setAttribute('aria-expanded', open ? 'false' : 'true');
+      hits.hidden = open;
+    });
+  });
+
+  pane.querySelectorAll<HTMLButtonElement>('button.link').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      revealSource(button);
+    });
+  });
+}
+
+/**
+ * The Problems tab's own account of the conventions: one row per failing rule, with a few examples.
+ *
+ * The full list belongs to the Conventions tab; here it is a status line, because the Problems tab is
+ * read top to bottom and a thousand rows would bury the cleanup findings beneath it.
+ */
+function renderConventionProblems(): void {
+  const mount = element<HTMLDivElement>('convention-problems');
+  const badge = element<HTMLSpanElement>('convention-count');
+  badge.textContent = String(conventionBadgeCount(model));
+
+  const violations = model?.conventionViolations ?? [];
+  if (violations.length === 0) {
+    mount.innerHTML = '';
+    mount.hidden = true;
+    return;
+  }
+
+  const summary = summariseConventions(violations);
+  const rows = conventionRuleRows(violations);
+  const listed = rows.slice(0, CONVENTION_ROWS);
+  const remaining = rows.length - listed.length;
+
+  const counts = summary.categories
+    .filter((entry) => entry.count > 0)
+    .map((entry) => `${escapeHtml(entry.label)} ${entry.count}`)
+    .join(' · ');
+
+  const items = listed.map((row) => {
+    const examples = row.violations.slice(0, CONVENTION_EXAMPLES).map((violation) =>
+      `<li class="conv-hit">`
+      + `<button class="link" data-file="${escapeHtml(violation.file)}"`
+      + ` data-line="${violation.line}">${escapeHtml(violation.file)}:${violation.line}</button>`
+      + `<span class="conv-hit-detail">${escapeHtml(violation.detail)}</span>`
+      + '</li>').join('');
+    const more = row.count > CONVENTION_EXAMPLES
+      ? `<li class="muted conv-hit-more">and ${row.count - CONVENTION_EXAMPLES} more</li>`
+      : '';
+    return `<li class="conv-rule severity-${row.rule.severity}" data-rule="${row.rule.id}">`
+      + '<div class="conv-rule-head static">'
+      + `<span class="chip danger-${row.rule.severity}">${escapeHtml(row.rule.severity)}</span>`
+      + `<span class="conv-rule-title">${escapeHtml(row.rule.title)}</span>`
+      + `<span class="conv-rule-count">${row.count}</span>`
+      + '</div>'
+      + `<ul class="conv-hits">${examples}${more}</ul>`
+      + '</li>';
+  }).join('');
+
+  mount.innerHTML = '<h3 class="problem-heading">Documented conventions</h3>'
+    + `<p class="muted summary">${summary.total} violation${summary.total === 1 ? '' : 's'} across `
+    + `${summary.files} file${summary.files === 1 ? '' : 's'} · ${escapeHtml(counts)}</p>`
+    + `<ul class="conv-rules">${items}</ul>`
+    + (remaining > 0
+      ? `<p class="muted conv-more">${remaining} more rule${remaining === 1 ? '' : 's'} failing.</p>`
+      : '')
+    + '<button type="button" class="conv-open">Show the Conventions tab</button>';
+  mount.hidden = false;
+
+  mount.querySelectorAll<HTMLButtonElement>('button.link').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      revealSource(button);
+    });
+  });
+  mount.querySelector<HTMLButtonElement>('button.conv-open')?.addEventListener('click', () => {
+    setTab('conventions');
   });
 }
 
@@ -3073,6 +3227,7 @@ function wireControls(): void {
 
   element<HTMLButtonElement>('tab-details').addEventListener('click', () => setTab('details'));
   element<HTMLButtonElement>('tab-problems').addEventListener('click', () => setTab('problems'));
+  element<HTMLButtonElement>('tab-conventions').addEventListener('click', () => setTab('conventions'));
   element<HTMLButtonElement>('legend-open').addEventListener('click', () => setLegend(true));
   element<HTMLButtonElement>('legend-close').addEventListener('click', () => setLegend(false));
 
@@ -3400,6 +3555,10 @@ window.addEventListener('message', (event: MessageEvent) => {
     updateVisibilityCounts();
     applyView(true);
     renderProblems();
+    renderConventionProblems();
+    if (activeTab === 'conventions') {
+      renderConventionsPane();
+    }
     if (pendingRequest) {
       const request = pendingRequest;
       pendingRequest = undefined;

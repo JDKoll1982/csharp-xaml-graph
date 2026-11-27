@@ -6,6 +6,12 @@ import type { Finding } from './graph/model';
 import { EDGE_KINDS, NODE_LAYERS } from './graph/model';
 import { computeVisible, moduleSummary } from './webview/client/view';
 import { buildReport, REPORT_FORMATS, REPORT_KINDS, type VisibleReport } from './webview/client/reports';
+import {
+  conventionNodeCounts,
+  renderConventions,
+  summariseConventions,
+} from './webview/client/conventionsView';
+import type { ConventionViolation } from './conventions/scan';
 import { portPoints, terminalsFor } from './webview/client/cards';
 import { componentGroups, groupRootFor, packedGroups, packedLayout } from './webview/client/packing';
 import { gridLayout } from './webview/client/grid';
@@ -949,15 +955,23 @@ async function main(): Promise<void> {
     edgeKinds: [...EDGE_KINDS],
     onlyProblems: true,
   });
-  const flagsInModel = model.nodes.filter((node) => node.inCycle || (node.problemCount ?? 0) > 0).length;
+  // A type a documented convention objects to is flagged too, so the expected set is both kinds: the
+  // filter's job is to keep exactly the flagged set, whatever made each node flagged.
+  const conventionFlagged = new Set((model.conventionViolations ?? [])
+    .map((violation) => violation.nodeId)
+    .filter((id): id is string => Boolean(id)));
+  const isFlagged = (node: { id: string; inCycle?: boolean; problemCount?: number }): boolean =>
+    Boolean(node.inCycle) || (node.problemCount ?? 0) > 0 || conventionFlagged.has(node.id);
+  const flagsInModel = model.nodes.filter(isFlagged).length;
   const everyVisibleFlagged = [...problemOnly.nodeIds].every((id) => {
     const node = model.nodes.find((candidate) => candidate.id === id);
-    return node && (node.inCycle || (node.problemCount ?? 0) > 0);
+    return node !== undefined && isFlagged(node);
   });
   checks.push({
     name: 'the only-problems filter keeps flagged nodes and nothing else',
     passed: flagsInModel > 0 && everyVisibleFlagged && problemOnly.nodeIds.size === flagsInModel,
-    detail: `${problemOnly.nodeIds.size} of ${flagsInModel} flagged nodes`,
+    detail: `${problemOnly.nodeIds.size} of ${flagsInModel} flagged nodes`
+      + ` (${conventionFlagged.size} by convention)`,
   });
 
   const cycleNodeCount = model.nodes.filter((node) => node.inCycle).length;
@@ -1671,7 +1685,7 @@ async function main(): Promise<void> {
       && activationSource.includes('await panel.requestExport()'),
   });
 
-  /* ---- the export flyout: five reports, three formats, each one a real document ---- */
+  /* ---- the export flyout: six reports, three formats, each one a real document ---- */
 
   {
     const drawn = computeVisible(model, { ...defaults, layers: [...defaults.layers], edgeKinds: [...defaults.edgeKinds] });
@@ -1710,6 +1724,85 @@ async function main(): Promise<void> {
       detail: wrong.length === 0
         ? `${built.length} reports`
         : `wrong: ${wrong.map((entry) => entry.fileName).join(', ')}`,
+    });
+  }
+
+  /* ---- the conventions: a bar per category in the pane, and a document that agrees with it ---- */
+
+  {
+    const drawn = computeVisible(model, { ...defaults, layers: [...defaults.layers], edgeKinds: [...defaults.edgeKinds] });
+    const visibleReport: VisibleReport = {
+      exportedAt: new Date().toISOString(),
+      scope: { description: 'whole workspace' },
+      workspace: model.workspace,
+      generatedAt: model.generatedAt,
+      nodes: model.nodes.filter((node) => drawn.nodeIds.has(node.id)),
+      edges: drawn.edges,
+      findings: model.findings,
+      cleanup: model.cleanup,
+      modelTotals: model.cleanup,
+      stats: { ...model.stats, visibleNodes: 0, visibleEdges: 0 },
+      warnings: model.warnings,
+    };
+
+    // A fixed set, so the arithmetic is judged on numbers the run cannot move: two naming violations
+    // and one XAML violation is two populated categories out of eight.
+    const sample: ConventionViolation[] = [
+      {
+        id: 'a', rule: 'naming.interface-prefix', category: 'naming', severity: 'high',
+        title: 'Interface names begin with I', detail: 'Interface `A` does not begin with `I`.',
+        file: 'src/A.cs', line: 4, nodeId: 'A',
+      },
+      {
+        id: 'b', rule: 'naming.type-pascal', category: 'naming', severity: 'high',
+        title: 'Type names are PascalCase', detail: 'Type `b` is not PascalCase.',
+        file: 'src/B.cs', line: 6,
+      },
+      {
+        id: 'c', rule: 'xaml.no-raw-fontsize', category: 'xaml', severity: 'high',
+        title: 'No raw `FontSize` in markup', detail: '`FontSize` is set in markup.',
+        file: 'src/P.xaml', line: 9,
+      },
+    ];
+    const sampleModel = { ...model, conventionViolations: sample };
+    const summary = summariseConventions(sample);
+    const populated = summary.categories.filter((entry) => entry.count > 0);
+    const pane = renderConventions(sampleModel);
+    const empty = renderConventions({ ...model, conventionViolations: [] });
+    const marked = conventionNodeCounts(sampleModel);
+
+    checks.push({
+      name: 'the Conventions tab draws a bar per category, and marks the types it can name',
+      passed: html.includes('id="tab-conventions"')
+        && html.includes('id="conventions"')
+        && html.includes('id="convention-count"')
+        && html.includes('id="convention-problems"')
+        && summary.total === 3
+        && summary.files === 3
+        && summary.rules === 3
+        && populated.length === 2
+        && pane.includes('data-category="naming"')
+        && pane.includes('data-category="xaml"')
+        && pane.includes('style="width:100%"')
+        && empty.includes('No convention violations')
+        && marked.get('A') === 1,
+      detail: `${summary.total} violations across ${summary.files} files · ${summary.rules} rules ·`
+        + ` ${populated.length} categories drawn`,
+    });
+
+    const document = buildReport('conventions', 'markdown', { model: sampleModel, visible: visibleReport });
+    // The rule's title heads a row in two tables — the counts and the violations — so the violation
+    // row is the one that also names the file.
+    const rows = document.content.split('\n').filter((line) =>
+      line.startsWith('| Interface names begin') && line.includes('src/A.cs'));
+    checks.push({
+      name: 'the conventions report writes every violation, and names where each rule comes from',
+      passed: document.content.includes('## Where each rule comes from')
+        && document.content.includes('MTM_Waitlist')
+        && document.content.includes('src/A.cs')
+        && rows.length === 1
+        && document.summary.startsWith('3 violations'),
+      detail: `${document.fileName} · ${document.summary}`,
     });
   }
 

@@ -74,13 +74,22 @@ export function computeVisible(model: GraphModel, options: ViewOptions): Visible
   const kinds = new Set(options.edgeKinds);
   const needle = options.search.trim().toLowerCase();
   const adjacency = buildAdjacency(model.edges);
+  // A type a documented convention objects to is a problem even when the graph is happy with it, so
+  // "problems only" and "hide unconnected" both count it.
+  const conventionNodes = new Set<string>();
+  for (const violation of model.conventionViolations ?? []) {
+    if (violation.nodeId) {
+      conventionNodes.add(violation.nodeId);
+    }
+  }
 
   const base = new Set<string>();
   for (const node of model.nodes) {
     if (!passesLayerAndSearch(node, layers, needle)) {
       continue;
     }
-    if (options.onlyProblems && !node.inCycle && (node.problemCount ?? 0) === 0) {
+    if (options.onlyProblems && !node.inCycle && (node.problemCount ?? 0) === 0
+      && !conventionNodes.has(node.id)) {
       continue;
     }
     base.add(node.id);
@@ -178,7 +187,7 @@ export function computeVisible(model: GraphModel, options: ViewOptions): Visible
       connected.add(edge.target);
     }
     const flagged = new Set(model.nodes
-      .filter((node) => node.inCycle || (node.problemCount ?? 0) > 0)
+      .filter((node) => node.inCycle || (node.problemCount ?? 0) > 0 || conventionNodes.has(node.id))
       .map((node) => node.id));
     // A view or a view model is the thing the reader came to look at. Its link to its partner may be
     // a kind that is currently filtered out — a view whose only relationship is a type reference or a

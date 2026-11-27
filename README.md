@@ -237,6 +237,7 @@ drew — not what a re-parse might produce later.
 | **Cleanup findings** | the problems in the current view, with the edges that prove them | `cleanup-findings.*` |
 | **Module summary** | one row per module: types by layer, outgoing and incoming links, findings | `module-summary.*` |
 | **Dependency matrix** | how many links run from each module to each other module | `dependency-matrix.*` |
+| **Convention violations** | every place the code breaks a documented convention, with where each rule comes from | `convention-violations.*` |
 
 Each report can be written as **JSON**, **CSV** or **Markdown**. JSON carries the full data, CSV is
 one row per record (a type, a finding, a module or a module pair) so it pivots or imports directly,
@@ -346,6 +347,70 @@ Three honest limits, all deliberate:
 
 **Only problems** restricts the canvas to flagged types, and a flagged type is never hidden as
 "unconnected" — the finding is the reason you opened the panel.
+
+## Documented conventions
+
+Cleanup findings judge the *graph*. Documented conventions judge the *text*: naming, file layout,
+XAML literals, code-behind, DI wiring, SQL and project files. They are kept apart on purpose — a
+finding says "these types depend on each other in a loop", a convention says "this field should be
+called `_orders`" — so neither list's counts are diluted by the other.
+
+The catalogue is built from what four repositories write down. A rule is only in it when **at least
+two of them** document it, and where two disagree **MTM_Waitlist wins** and the others are expected to
+fail — that is the point of the scan, not a defect in it. Each rule records the repositories that
+state it, the file and line the wording came from, and, where the repositories differ, which one
+decided.
+
+Twenty-six rules, in eight categories:
+
+| Category | Rules |
+| --- | --- |
+| **Naming** | interface names begin with `I`; type names PascalCase; private fields `_camelCase`; private static fields `s_camelCase`; constants PascalCase; async methods end with `Async`; no banned abbreviations (`cfg`, `usr`, `msg`, `auth`, `sess`, `rpt`, `ws`); test methods `Category_File_Method_TestName`; `x:Name` PascalCase |
+| **File layout** | one public type per file, named after the file; every `x:Class` view has its code-behind beside it |
+| **Async** | never `ConfigureAwait` on `ShowAsync()` |
+| **XAML** | only `Microsoft.UI.Xaml`; colours from `{ThemeResource}`; no raw `FontSize` in a page; spacing on the 4 epx scale; `PaneDisplayMode="Auto"` |
+| **MVVM** | code-behind is UI lifecycle only; a class using a source generator is `partial` |
+| **Dependency injection** | service registration lives in the dependency-injection files |
+| **Data access** | no SQL text in C#; no credentials or connection strings in source; tables plural and lowercase snake_case; every schema script has a rollback |
+| **Project files** | package versions central; nullable reference types enabled |
+
+The catalogue is **fixed in the extension**. It is not a setting and no repository can switch a rule
+off: a rule that can be switched off stops being a convention and becomes a preference. Where a
+repository disagrees with a rule it has to change the code or change its own documentation.
+
+### Where the results appear
+
+- **Conventions** tab — the graphical reading. Tiles for the total, each severity, the affected files
+  and how many of the catalogue's rules are broken; a bar per category, whose length is the count and
+  whose colour is the worst severity in it; then the rules behind the bars. Select a bar to narrow the
+  list to that category; open a rule to see every place it was broken, each one a link to
+  `file:line`. The numbers and the drawing are separate functions, so the arithmetic is tested without
+  a browser.
+- **Problems** tab — a **Documented conventions** section above the cleanup findings: one row per
+  failing rule, the first three places it was broken, and a count. The full list stays in the
+  Conventions tab so a thousand violations cannot bury the findings beneath them.
+- **Canvas** — a type a convention objects to is marked with a purple dotted outline. `Only problems`
+  keeps those types, and `Hide unconnected` will not prune them: the violation is the reason you are
+  looking. A cycle (red) or a cleanup finding (amber) draws over it, because a broken cycle is more
+  urgent than a naming habit.
+- **Export** — the **Convention violations** report in the flyout, as JSON (rules and violations),
+  CSV (one row per violation) or Markdown (counts, rules, violations and each rule's provenance).
+
+### What the scan reads
+
+C# and XAML are the files the analysis already parses. `*.csproj`, `*.props` and `*.sql` carry no
+types, so a second bounded walk collects them for the four rules that are about them — it skips
+`bin`, `obj`, `node_modules`, `.git`, `.vs`, `out` and `TestResults`, and an unreadable file is left
+out rather than failing the run.
+
+Two limits worth knowing:
+- **Test projects are outside the default file selection** (`**/*.Tests/**` is excluded), so the
+  test-naming rule only fires for test files a run actually reads. Add the test folder to
+  `csharpXamlGraph.include` to scan them.
+- **SQL detection is case-sensitive on purpose.** The repositories write SQL in uppercase, and an
+  English sentence is far more likely to say "select this from that" than to hold a statement, so a
+  lowercase statement is not reported. The same rule set does not verify that data access goes
+  through a stored procedure — only that no statement text is held in C#.
 
 ## The repository profile
 

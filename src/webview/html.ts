@@ -90,7 +90,7 @@ function visibilityFlyout(): string {
 }
 
 /**
- * The export flyout: one button in the toolbar, five reports and three formats behind it. Every
+ * The export flyout: one button in the toolbar, six reports and three formats behind it. Every
  * choice is a radio, so the pick survives the flyout closing and reopening until it is changed.
  */
 function exportFlyout(): string {
@@ -114,6 +114,7 @@ function exportFlyout(): string {
           ${choice('report', 'findings', 'Cleanup findings', 'problems in view')}
           ${choice('report', 'modules', 'Module summary', 'counts per module')}
           ${choice('report', 'matrix', 'Dependency matrix', 'module to module')}
+          ${choice('report', 'conventions', 'Convention violations', 'documented rules broken')}
         </div>
       </section>
       <section>
@@ -436,12 +437,15 @@ export function renderHtml(context: HtmlContext): string {
       <div id="side-tabs">
         <button id="tab-details" type="button" class="tab active">Details</button>
         <button id="tab-problems" type="button" class="tab">Problems <span id="problem-count" class="badge">0</span></button>
+        <button id="tab-conventions" type="button" class="tab">Conventions <span id="convention-count" class="badge">0</span></button>
       </div>
       <div id="details" class="pane active"><p class="muted">Select a node to inspect it. Double-click to open the source. Right-click to unpack its shape.</p></div>
       <div id="problems" class="pane">
         <div id="repository-notes" hidden></div>
+        <div id="convention-problems" hidden></div>
         <div id="finding-problems"><p class="muted">Run the analysis to see cleanup findings.</p></div>
       </div>
+      <div id="conventions" class="pane"></div>
     </div>
   </div>
 

@@ -1,6 +1,7 @@
 import {
   FINDING_LABEL,
   type CleanupSummary,
+  type ConventionViolation,
   type Finding,
   type GraphEdge,
   type GraphModel,
@@ -8,6 +9,7 @@ import {
   type GraphStats,
   type NodeLayer,
 } from '../../graph/model';
+import { CONVENTION_CATEGORY_LABEL, conventionRule } from '../../conventions/catalog';
 
 /**
  * The reports the export flyout can write, and the three formats it can write them in.
@@ -15,11 +17,12 @@ import {
  * The file is built here rather than in the extension: the page is the only side that knows which
  * graph is on screen, so it can say exactly what it wrote. The host only chooses where the bytes go.
  */
-export type ReportKind = 'visible' | 'workspace' | 'findings' | 'modules' | 'matrix';
+export type ReportKind = 'visible' | 'workspace' | 'findings' | 'modules' | 'matrix' | 'conventions';
 
 export type ReportFormat = 'json' | 'csv' | 'markdown';
 
-export const REPORT_KINDS: readonly ReportKind[] = ['visible', 'workspace', 'findings', 'modules', 'matrix'];
+export const REPORT_KINDS: readonly ReportKind[] =
+  ['visible', 'workspace', 'findings', 'modules', 'matrix', 'conventions'];
 
 export const REPORT_FORMATS: readonly ReportFormat[] = ['json', 'csv', 'markdown'];
 
@@ -29,6 +32,7 @@ export const REPORT_TITLE: Record<ReportKind, string> = {
   findings: 'Cleanup findings',
   modules: 'Module summary',
   matrix: 'Dependency matrix',
+  conventions: 'Convention violations',
 };
 
 /** What each report covers, in the words the flyout uses. */
@@ -38,6 +42,7 @@ export const REPORT_DESCRIPTION: Record<ReportKind, string> = {
   findings: 'problems in the current view',
   modules: 'counts for each module',
   matrix: 'module to module links',
+  conventions: 'every documented convention the code breaks',
 };
 
 const REPORT_FILE: Record<ReportKind, string> = {
@@ -46,6 +51,7 @@ const REPORT_FILE: Record<ReportKind, string> = {
   findings: 'cleanup-findings',
   modules: 'module-summary',
   matrix: 'dependency-matrix',
+  conventions: 'convention-violations',
 };
 
 const FORMAT_EXTENSION: Record<ReportFormat, string> = {
@@ -138,6 +144,11 @@ interface ReportData {
   modelTotals: CleanupSummary;
   stats: ReportStats;
   warnings: string[];
+  /**
+   * The convention scan, which is about the whole repository rather than about what is drawn, so it is
+   * the same list in every report that carries it.
+   */
+  conventions: ConventionViolation[];
 }
 
 interface ModuleRow {
@@ -186,8 +197,9 @@ export function buildReport(kind: ReportKind, format: ReportFormat, source: Repo
 
 /** Only `workspace` widens beyond what is drawn; every other report describes the current view. */
 function dataset(kind: ReportKind, source: ReportSource): ReportData {
+  const conventions = source.model.conventionViolations ?? [];
   if (kind !== 'workspace') {
-    return source.visible;
+    return { ...source.visible, conventions };
   }
   const { model } = source;
   return {
@@ -199,6 +211,7 @@ function dataset(kind: ReportKind, source: ReportSource): ReportData {
     findings: model.findings,
     cleanup: model.cleanup,
     modelTotals: model.cleanup,
+    conventions,
     stats: {
       ...model.stats,
       visibleNodes: model.nodes.length,
@@ -215,6 +228,10 @@ function summarise(kind: ReportKind, data: ReportData): string {
   if (kind === 'findings') {
     return `${data.findings.length} findings`;
   }
+  if (kind === 'conventions') {
+    const rules = new Set(data.conventions.map((violation) => violation.rule));
+    return `${data.conventions.length} violations across ${rules.size} rules`;
+  }
   if (kind === 'modules') {
     return `${moduleRows(data).length} modules`;
   }
@@ -222,6 +239,43 @@ function summarise(kind: ReportKind, data: ReportData): string {
     return `${matrixLinks(data).length} module links`;
   }
   return `${data.nodes.length} types, ${data.edges.length} links`;
+}
+
+/* ------------------------------------------------------------------ conventions */
+
+/** One row per rule, worst first, carrying the rule's provenance so the file is self-explanatory. */
+function conventionRows(data: ReportData): {
+  rule: string;
+  title: string;
+  category: string;
+  severity: string;
+  agreement: string;
+  decisive: string;
+  count: number;
+  statement: string;
+  repos: string;
+}[] {
+  const counts = new Map<string, number>();
+  for (const violation of data.conventions) {
+    counts.set(violation.rule, (counts.get(violation.rule) ?? 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .map(([id, count]) => {
+      const rule = conventionRule(id);
+      return {
+        rule: id,
+        title: rule?.title ?? id,
+        category: rule ? CONVENTION_CATEGORY_LABEL[rule.category] : '',
+        severity: rule?.severity ?? '',
+        agreement: rule?.agreement ?? '',
+        decisive: rule?.decisive ?? '',
+        count,
+        statement: rule?.statement ?? '',
+        repos: rule ? [...new Set(rule.sources.map((source) => source.repository))].join(' · ') : '',
+      };
+    })
+    .sort((left, right) => right.count - left.count || left.rule.localeCompare(right.rule));
 }
 
 /* ------------------------------------------------------------------ json */
@@ -266,6 +320,17 @@ function jsonDocument(kind: ReportKind, data: ReportData, source: ReportSource):
     }, null, 2);
   }
 
+  if (kind === 'conventions') {
+    return JSON.stringify({
+      exportedAt,
+      report: 'conventions',
+      workspace: data.workspace,
+      generatedAt: data.generatedAt,
+      rules: conventionRows(data),
+      violations: data.conventions,
+    }, null, 2);
+  }
+
   if (kind === 'modules') {
     return JSON.stringify({
       exportedAt,
@@ -302,6 +367,26 @@ function csv(header: readonly string[], rows: readonly unknown[][]): string {
 }
 
 function csvDocument(kind: ReportKind, data: ReportData): string {
+  if (kind === 'conventions') {
+    return csv(
+      ['rule', 'category', 'severity', 'agreement', 'decisive', 'title', 'file', 'line', 'detail'],
+      data.conventions.map((violation) => {
+        const rule = conventionRule(violation.rule);
+        return [
+          violation.rule,
+          rule ? CONVENTION_CATEGORY_LABEL[rule.category] : '',
+          violation.severity,
+          rule?.agreement ?? '',
+          rule?.decisive ?? '',
+          violation.title,
+          violation.file,
+          violation.line,
+          violation.detail,
+        ];
+      }),
+    );
+  }
+
   if (kind === 'findings') {
     return csv(
       ['kind', 'severity', 'title', 'detail', 'file', 'line', 'types'],
@@ -397,6 +482,49 @@ function markdownDocument(kind: ReportKind, data: ReportData): string {
     if (data.findings.length > 0) {
       parts.push('## Findings', '', findingsTable(data.findings), '');
     }
+    return parts.join('\n');
+  }
+
+  if (kind === 'conventions') {
+    const rows = conventionRows(data);
+    parts.push(
+      mdTable(['Severity', 'Count'], [
+        ['High', data.conventions.filter((violation) => violation.severity === 'high').length],
+        ['Medium', data.conventions.filter((violation) => violation.severity === 'medium').length],
+        ['Low', data.conventions.filter((violation) => violation.severity === 'low').length],
+        ['Rules broken', rows.length],
+      ]),
+      '',
+    );
+    if (rows.length === 0) {
+      parts.push('_No convention violations._', '');
+      return parts.join('\n');
+    }
+    parts.push(
+      '## Rules',
+      '',
+      mdTable(
+        ['Rule', 'Severity', 'Agreement', 'Decisive', 'Count'],
+        rows.map((row) => [row.title, row.severity, row.agreement, row.decisive, row.count]),
+      ),
+      '',
+      '## Violations',
+      '',
+      mdTable(
+        ['Rule', 'File', 'Line', 'What was found'],
+        data.conventions.map((violation) => [
+          violation.title, violation.file, violation.line, violation.detail,
+        ]),
+      ),
+      '',
+      '## Where each rule comes from',
+      '',
+      mdTable(
+        ['Rule', 'Repositories', 'Requires'],
+        rows.map((row) => [row.title, row.repos, row.statement]),
+      ),
+      '',
+    );
     return parts.join('\n');
   }
 

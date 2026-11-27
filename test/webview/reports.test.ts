@@ -82,6 +82,7 @@ describe('report names', () => {
       'cleanup-findings.json', 'cleanup-findings.csv', 'cleanup-findings.md',
       'module-summary.json', 'module-summary.csv', 'module-summary.md',
       'dependency-matrix.json', 'dependency-matrix.csv', 'dependency-matrix.md',
+      'convention-violations.json', 'convention-violations.csv', 'convention-violations.md',
     ]);
   });
 

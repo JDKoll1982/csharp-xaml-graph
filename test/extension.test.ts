@@ -94,7 +94,7 @@ describe('activate', () => {
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.initialize');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.import');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.refresh');
-    expect(manifest.version).toBe('0.6.0');
+    expect(manifest.version).toBe('0.8.0');
   });
 });
 
