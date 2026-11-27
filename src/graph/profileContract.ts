@@ -201,9 +201,9 @@ export const PROFILE_CONTRACT: ProfileField[] = [
         path: 'links.dependencyPropertyCall',
         key: 'dependencyPropertyCall',
         section: 'links',
-        shape: 'text',
+        shape: 'text, or a list of text',
         required: false,
-        meaning: 'A method name called as x.Call(nameof(P), typeof(TValue), typeof(TOwner)): draws a getservice edge when the value type is a view model.',
+        meaning: 'Method names called as x.Call(nameof(P), typeof(TValue), typeof(TOwner)): draws a getservice edge when the value type is a view model. Give a list where the repository registers in more than one way, for example Register and RegisterAttached.',
         absent: 'The built-in name Register applies.',
       },
       {

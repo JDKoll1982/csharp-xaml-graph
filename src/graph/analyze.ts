@@ -370,10 +370,25 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
 
       /* A view model exposed as a dependency property:
          DependencyProperty.Register(nameof(ViewModel), typeof(ViewModel_X), typeof(View_Y))
-         The third typeof is the owning view; the second is the view model it carries. */
-      if (call.method === conventions.dependencyPropertyCall && call.typeOfArgs.length >= 3) {
-        const valueType = index.resolve(call.typeOfArgs[1], usings, decl.namespace);
-        const ownerType = index.resolve(call.typeOfArgs[2], usings, decl.namespace);
+         DependencyProperty.RegisterAttached(name, typeof(TValue), typeof(TOwner), metadata)
+
+         The two types are the LAST two `typeof(...)` arguments: the first argument is a name —
+         `nameof(...)` or a string — and a metadata argument may follow. The guard used to want three
+         typeofs, so the form every repository actually writes (`nameof` plus two) matched nothing;
+         reading from the end covers both, and any metadata after it. Matched by name against every
+         name the profile declares, because a repository that also calls `RegisterAttached` registers
+         the property the same way. */
+      if (namedCall(conventions.dependencyPropertyCalls, call.method) && call.typeOfArgs.length >= 2) {
+        const valueType = index.resolve(
+          call.typeOfArgs[call.typeOfArgs.length - 2],
+          usings,
+          decl.namespace,
+        );
+        const ownerType = index.resolve(
+          call.typeOfArgs[call.typeOfArgs.length - 1],
+          usings,
+          decl.namespace,
+        );
         if (valueType && ownerType && isViewModelType(conventions, valueType)) {
           addEdge(ownerType.fullName, valueType.fullName, 'getservice', 'high',
             { file: call.file ?? file, line: call.line }, 'DependencyProperty');

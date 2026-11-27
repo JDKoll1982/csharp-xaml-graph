@@ -165,10 +165,21 @@ describe('compileConventions', () => {
     const conventions = compileConventions({ version: 1, links: { genericPairCalls: ['Wire'] } });
     expect([...conventions.genericPairCalls]).toEqual(['Wire']);
     expect(conventions.typeofPairCalls.has('RegisterRoute')).toBe(true);
-    expect(conventions.dependencyPropertyCall).toBe('Register');
+    expect(conventions.dependencyPropertyCalls).toEqual(new Set(['Register']));
     expect(conventions.addCallPattern.test('AddScoped')).toBe(true);
     expect(conventions.serviceLocator.has('GetService')).toBe(true);
     expect(conventions.dataContextCasts.has('is')).toBe(true);
+  });
+
+  it('reads one registration call, or several, from either shape the profile allows', () => {
+    const one = compileConventions({ version: 1, links: { dependencyPropertyCall: 'Bind' } });
+    expect(one.dependencyPropertyCalls).toEqual(new Set(['Bind']));
+
+    const both = compileConventions({
+      version: 1,
+      links: { dependencyPropertyCall: ['Register', 'RegisterAttached'] },
+    });
+    expect(both.dependencyPropertyCalls).toEqual(new Set(['Register', 'RegisterAttached']));
   });
 
   it('fills the findings and files a profile leaves out', () => {

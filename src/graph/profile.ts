@@ -52,8 +52,13 @@ export interface LinksSection {
   genericPairCalls?: string[];
   /** `x.Call(typeof(TA), typeof(TB))` — draws a `resolves` edge and registers the first type. */
   typeofPairCalls?: string[];
-  /** `x.Call(nameof(P), typeof(TValue), typeof(TOwner))` — draws a `getservice` edge. */
-  dependencyPropertyCall?: string;
+  /** `x.Call(nameof(P), typeof(TValue), typeof(TOwner))` — draws a `getservice` edge.
+   *
+   * One name or a list of them: a repository that registers `DependencyProperty.Register` and
+   * `DependencyProperty.RegisterAttached` needs both, and a format that holds one name silently reads
+   * the other as an ordinary call.
+   */
+  dependencyPropertyCall?: string | string[];
   /** A method name matching this registers its type arguments. */
   addCallPattern?: string;
   /** Container lookups rather than plain calls. */
@@ -299,6 +304,43 @@ function readOneOf<T extends string>(
   return undefined;
 }
 
+/**
+ * Text, or a list of text, read as a list.
+ *
+ * A key that named one call for years keeps accepting a bare string, so a profile written against the
+ * old format still reads; the list form is what lets a repository name more than one.
+ */
+function readStringOrStringArray(
+  value: unknown,
+  path: string,
+  problems: ProfileProblem[],
+): string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      return [trimmed];
+    }
+    problems.push({
+      path,
+      message: 'Expected text, found an empty string. This part was skipped.',
+      severity: 'warning',
+    });
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    return readStringArray(value, path, problems);
+  }
+  problems.push({
+    path,
+    message: `Expected text or a list of text, found ${describe(value)}. This part was skipped.`,
+    severity: 'warning',
+  });
+  return undefined;
+}
+
 function readString(value: unknown, path: string, problems: ProfileProblem[]): string | undefined {
   if (value === undefined) {
     return undefined;
@@ -441,9 +483,13 @@ function readLinksSection(value: unknown, problems: ProfileProblem[]): LinksSect
   if (typeofCalls) {
     section.typeofPairCalls = typeofCalls;
   }
-  const dependencyCall = readString(value.dependencyPropertyCall, 'links.dependencyPropertyCall', problems);
+  const dependencyCall = readStringOrStringArray(
+    value.dependencyPropertyCall,
+    'links.dependencyPropertyCall',
+    problems,
+  );
   if (dependencyCall) {
-    section.dependencyPropertyCall = dependencyCall;
+    section.dependencyPropertyCall = dependencyCall.length === 1 ? dependencyCall[0] : dependencyCall;
   }
   const addPattern = readString(value.addCallPattern, 'links.addCallPattern', problems);
   if (addPattern) {
@@ -704,12 +750,21 @@ function unionRules(existing: LayerRule[] | undefined, incoming: LayerRule[] | u
   return merged.length > 0 ? merged : undefined;
 }
 
+/** One name or a list, as a list: the two shapes a "text or a list of text" key can arrive in. */
+function asNames(value: string | string[] | undefined): string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return Array.isArray(value) ? value : [value];
+}
+
 /**
  * Folds a newly imported reply into the file the repository already holds.
  *
  * Every declaration the existing profile makes survives, and a declaration the reply adds appears
- * once. Where both state one value — the default layer, the dependency-property call — the existing
- * value wins, so importing twice never silently contradicts what a person wrote.
+ * once. Where both state one value — the default layer, the add-call pattern — the existing value wins,
+ * so importing twice never silently contradicts what a person wrote. Where both state a list of names,
+ * the two are unioned, because a second registration call is an addition rather than a contradiction.
  */
 export function mergeProfile(existing: RepositoryProfile, incoming: RepositoryProfile): RepositoryProfile {
   const merged: RepositoryProfile = { version: 1 };
@@ -734,9 +789,12 @@ export function mergeProfile(existing: RepositoryProfile, incoming: RepositoryPr
   if (typeofCalls) {
     links.typeofPairCalls = typeofCalls;
   }
-  const dependencyCall = existing.links?.dependencyPropertyCall ?? incoming.links?.dependencyPropertyCall;
+  const dependencyCall = unionNames(
+    asNames(existing.links?.dependencyPropertyCall),
+    asNames(incoming.links?.dependencyPropertyCall),
+  );
   if (dependencyCall) {
-    links.dependencyPropertyCall = dependencyCall;
+    links.dependencyPropertyCall = dependencyCall.length === 1 ? dependencyCall[0] : dependencyCall;
   }
   const addPattern = existing.links?.addCallPattern ?? incoming.links?.addCallPattern;
   if (addPattern) {

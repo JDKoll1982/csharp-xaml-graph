@@ -23,7 +23,8 @@ export interface CompiledConventions {
   layerDefault: ProfileLayer;
   genericPairCalls: Set<string>;
   typeofPairCalls: Set<string>;
-  dependencyPropertyCall: string;
+  /** Every call name that registers a dependency property: `Register`, `RegisterAttached`, or both. */
+  dependencyPropertyCalls: Set<string>;
   addCallPattern: RegExp;
   serviceLocator: Set<string>;
   dataContextCasts: Set<string>;
@@ -94,6 +95,14 @@ export function isViewModelType(conventions: CompiledConventions, subject: Layer
   return evaluateLayerRules(conventions.layerRules, conventions.layerDefault, subject) === 'viewmodel';
 }
 
+/** A key that may be written as one name or a list, read as a list. */
+function toNames(value: string | string[] | undefined): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  return Array.isArray(value) ? value : [value];
+}
+
 /** Resolves a profile over the built-in conventions. An absent profile is the built-in profile. */
 export function compileConventions(profile?: RepositoryProfile): CompiledConventions {
   const defaults = builtInProfile();
@@ -111,7 +120,9 @@ export function compileConventions(profile?: RepositoryProfile): CompiledConvent
     layerDefault: layers.default ?? defaults.layers?.default ?? 'model',
     genericPairCalls: new Set(links.genericPairCalls ?? defaultLinks.genericPairCalls),
     typeofPairCalls: new Set(links.typeofPairCalls ?? defaultLinks.typeofPairCalls),
-    dependencyPropertyCall: links.dependencyPropertyCall ?? defaultLinks.dependencyPropertyCall,
+    dependencyPropertyCalls: new Set(
+      toNames(links.dependencyPropertyCall ?? defaultLinks.dependencyPropertyCall),
+    ),
     addCallPattern: new RegExp(links.addCallPattern ?? defaultLinks.addCallPattern),
     serviceLocator: new Set(links.serviceLocator ?? defaultLinks.serviceLocator),
     dataContextCasts: new Set(links.dataContextCasts ?? defaultLinks.dataContextCasts),

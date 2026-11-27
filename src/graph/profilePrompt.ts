@@ -65,7 +65,7 @@ const REPLY_SHAPE = `${JSON.stringify({
   links: {
     genericPairCalls: ['Configure'],
     typeofPairCalls: ['RegisterRoute'],
-    dependencyPropertyCall: 'Register',
+    dependencyPropertyCall: ['Register', 'RegisterAttached'],
     addCallPattern: '^Add[A-Z]',
     serviceLocator: ['GetService'],
     dataContextCasts: ['is', 'as'],

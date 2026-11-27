@@ -953,6 +953,58 @@ describe('analyzeWorkspace: a profile’s conventions', () => {
     expect(edgeKeys(without)).not.toContain('App.HomePage -getservice-> App.HomeScreen');
   });
 
+  it('draws the edge for an attached property when the profile names both registration calls', async () => {
+    const sources = {
+      'App/HomePage.cs': `namespace App
+{
+    public class HomePage
+    {
+        public static readonly DependencyProperty ViewModelProperty =
+            DependencyProperty.Register(
+                nameof(ViewModel),
+                typeof(HomeScreen),
+                typeof(HomePage),
+                new PropertyMetadata(null));
+        public static readonly DependencyProperty ExtraProperty =
+            DependencyProperty.RegisterAttached(
+                "Extra",
+                typeof(ExtraScreen),
+                typeof(HomePage),
+                new PropertyMetadata(null));
+    }
+    public class DependencyProperty { }
+    public class PropertyMetadata { public PropertyMetadata(object value) { } }
+}`,
+      'App/HomeScreen.cs': 'namespace App { public class HomeScreen { } }',
+      'App/ExtraScreen.cs': 'namespace App { public class ExtraScreen { } }',
+    };
+
+    const layers = {
+      rules: [{ layer: 'viewmodel' as const, nameSuffixes: ['Screen'] }],
+      default: 'model' as const,
+    };
+
+    // One name covers `Register` only, which is what the format used to allow and what left an attached
+    // property with no edge at all.
+    const one = await analyze(sources, {}, profiled({
+      version: 1,
+      layers,
+      links: { dependencyPropertyCall: 'Register' },
+    }));
+    expect(edgeKeys(one)).toContain('App.HomePage -getservice-> App.HomeScreen');
+    expect(edgeKeys(one)).not.toContain('App.HomePage -getservice-> App.ExtraScreen');
+
+    // Naming both recognises both, with the same three-typeof shape.
+    const both = await analyze(sources, {}, profiled({
+      version: 1,
+      layers,
+      links: { dependencyPropertyCall: ['Register', 'RegisterAttached'] },
+    }));
+    expect(edgeKeys(both)).toContain('App.HomePage -getservice-> App.HomeScreen');
+    expect(edgeKeys(both)).toContain('App.HomePage -getservice-> App.ExtraScreen');
+    expect(nodeOf(both, 'App.ExtraScreen')?.diRegistered).toBe(true);
+  });
+
   it('draws the data-context binding edge through the cast keyword the profile declares', async () => {
     const sources = {
       'App/GridControl.cs': `namespace App

@@ -33,7 +33,7 @@ describe('the built-in profile', () => {
     const conventions = compileConventions();
     expect(conventions.genericPairCalls.has('Configure')).toBe(true);
     expect(conventions.typeofPairCalls.has('RegisterRoute')).toBe(true);
-    expect(conventions.dependencyPropertyCall).toBe('Register');
+    expect(conventions.dependencyPropertyCalls).toEqual(new Set(['Register']));
     expect(conventions.addCallPattern.test('AddTransient')).toBe(true);
     expect(conventions.serviceLocator.has('GetRequiredService')).toBe(true);
     expect(conventions.dataContextCasts.has('as')).toBe(true);
@@ -444,17 +444,32 @@ describe('mergeProfile', () => {
   it('lets the existing value win where both state one', () => {
     const existing: RepositoryProfile = {
       version: 1,
-      links: { dependencyPropertyCall: 'Bind' },
+      links: { addCallPattern: '^Bind' },
       layers: { default: 'model' },
     };
     const incoming: RepositoryProfile = {
       version: 1,
-      links: { dependencyPropertyCall: 'Register' },
+      links: { addCallPattern: '^Register' },
       layers: { default: 'service' },
     };
     const merged = mergeProfile(existing, incoming);
-    expect(merged.links?.dependencyPropertyCall).toBe('Bind');
+    expect(merged.links?.addCallPattern).toBe('^Bind');
     expect(merged.layers?.default).toBe('model');
+  });
+
+  it('unions the registration calls, because a second call is an addition rather than a contradiction', () => {
+    const merged = mergeProfile(
+      { version: 1, links: { dependencyPropertyCall: 'Register' } },
+      { version: 1, links: { dependencyPropertyCall: ['RegisterAttached'] } },
+    );
+    // Both names survive, and a list of one collapses back to the single-name form.
+    expect(merged.links?.dependencyPropertyCall).toEqual(['Register', 'RegisterAttached']);
+
+    const single = mergeProfile(
+      { version: 1, links: { dependencyPropertyCall: ['Register'] } },
+      { version: 1 },
+    );
+    expect(single.links?.dependencyPropertyCall).toBe('Register');
   });
 
   it('fills in a value only the reply states', () => {

@@ -102,34 +102,48 @@ Recorded so the next audit does not re-open them:
 
 ### E1 — `links.dependencyPropertyCall` accepts one name, but this repository registers two kinds of property
 
-- **Format:** `links.dependencyPropertyCall` is a single string (`readString`, not `readStringArray` at
-  `out/validate.js:1362`), and the matcher compares the call name for equality (`call.method === conventions.dependencyPropertyCall`, line 5430). A list cannot be given.
+- **Format:** `links.dependencyPropertyCall` was a single string (`readString`, not `readStringArray` at
+  `out/validate.js:1362`), and the matcher compared the call name for equality (`call.method ===
+  conventions.dependencyPropertyCall`). A list could not be given.
 - **The gap:** this repository calls `DependencyProperty.Register` **31** times and
-  `DependencyProperty.RegisterAttached` **13** times. Only one of the two can be recognised, so the 13 attached
-  properties draw no `getservice`/binding edge.
-- **Impact today:** none detectable — every cleanup check is already zero, and `Get<T>` bindings use
-  `GenericRequestPageServices.Get<T>()`, which the existing `serviceLocator` list covers. The risk is a future
-  view or control whose only wiring is an attached property being reported unused or unbound.
-- **Fix in the extension:** accept `dependencyPropertyCall` as either a string or a list of names, matching the
-  shape `genericPairCalls` and `typeofPairCalls` already have. Until then, keep `Register`, because it is the
-  larger set and the one whose value types are view models.
+  `DependencyProperty.RegisterAttached` **13** times. Only one of the two could be recognised, so the 13
+  attached properties drew no `getservice`/binding edge.
+- **A second gap found while fixing it, and the reason the first was invisible:** the matcher also
+  required **three** `typeof(...)` arguments and read the value type from `typeOfArgs[1]`. Real
+  registrations pass a *name* first — `Register(nameof(ViewModel), typeof(TValue), typeof(TOwner))` —
+  so `typeOfArgs` held two and the guard rejected every call. The one test that covered the rule used
+  `Register(typeof(P), typeof(V), typeof(O))`, a shape no repository writes, so it passed while the
+  feature did nothing. **No dependency-property edge had ever been drawn from real code.**
+- **Fix, applied:** `dependencyPropertyCall` takes a name or a list of names (`["Register",
+  "RegisterAttached"]`), matched case-insensitively like `typeofPairCalls`; and the two types are read
+  as the **last two** `typeof` arguments, which covers the name-first form, the old all-`typeof` form,
+  and a trailing metadata argument. Measured on this checkout: dependency-property edges went from
+  **0 to 1** (`DunnageCatalogueView → DunnageCatalogueViewModel`, the only registration whose value
+  type is a view model), and all four conditions of the harness are unchanged.
+- **Note:** the 13 `RegisterAttached` calls still draw no edge here, because their value types are not
+  view models. The capability is what changed, not this repository's edge count elsewhere.
 
-### E2 — the CLI cannot write a first regression record, only compare against one
+### E2 — the CLI could not write a first regression record, only compare against one
 
-- **Format:** `--record <record.json> --result <result.json>` reads the expected record and exits 2 with
-  `"record: … could not be read"` when it does not exist. `--expected <record.json>` has the same requirement.
-- **The gap:** the record/compare harness that `--compare` consumes can only be produced from the panel. A CI job
-  or a script cannot bootstrap the baseline it is supposed to watch, so the regression check the extension ships
-  cannot be run headless from nothing.
-- **Fix in the extension:** let `--record` write the record when the file is absent, keeping today's
-  compare-and-report behaviour when it is present.
+- **Format:** `--record <record.json> --result <result.json>` read the expected record and exited 2 with
+  `"record: … could not be read"` when it did not exist. `--expected <record.json>` had the same requirement on
+  the other side: it is a separate command a CI job had to know about.
+- **The gap:** the record/compare harness that `--compare` consumes could only be produced from the panel or by
+  knowing to run `--expected` first. A CI job could not bootstrap the baseline it is supposed to watch.
+- **Fix, applied:** `--record` writes the record from the checkout when it is absent, using the same builder
+  `--expected` uses, and then exits 2 with `VERDICT: not run — the record was created by this run; run again to
+  compare`. It writes **no result file**, so a bootstrap can never be read as a pass it did not observe. Verified
+  against this checkout: the first run wrote a record of 1,067 types and 0 findings and exited 2; the second run
+  compared and passed `layers`, `links`, `findings` and `import`.
 
 ### E3 — noted, not a defect
 
-- **`--prompt` never reads the profile.** `runPrompt` calls `analyse(root)` with no profile argument. Verified by
-  renaming the profile aside and re-running: the prompt is **byte-identical**, because every field it quotes
-  (suffixes, prefixes, namespaces, calls, base types, attributes) is derived from the code, not from the
-  conventions. No action needed; the hazard is latent only.
+- **`--prompt` never read the profile.** `runPrompt` called `analyse(root)` with no profile argument, so a
+  checkout that declared its own `serviceLocator` names or file selection was shown evidence gathered under the
+  built-in ones. Corrected anyway: the profile is now read and passed, because the evidence is a statement about
+  the checkout and must not describe a different reading of it. Verified by adding an exclude to this checkout's
+  profile: the prompt changes. For the profile as committed the prompt is unchanged, which is why the audit found
+  it byte-identical.
 - **The closed format refuses unknown keys properly.** `--check` on a reply carrying `layers.cyclePolicy` and a
   top-level `bogus` reported both by path and answered `result: refused`. That is the behaviour a profile edit
   depends on, and it works.
@@ -152,5 +166,25 @@ Applying P1–P3 would take that workspace's profile from 21 rules to 24 and mov
 E1 and E2 are the two items that need a change here, in the extension: E1 has no impact on that workspace today
 but will mislead on the next one, and E2 blocks running the regression harness headlessly at all.
 
-**Status.** The three profile rules are recorded, not applied; they belong to the audited workspace, not to this
-repository. E1 and E2 are open against this extension.
+**Status.** P1–P3 are **applied** to `MTM_Waitlist/csharp-xaml-graph.profile.json` (21 → 24 rules). Measured
+after the change, the four types moved exactly as predicted and the eight in §2.4 stayed put:
+
+| Type | From | To | Confirmed |
+| --- | --- | --- | --- |
+| `DialogSizing` | view | model | ✓ |
+| `MessageKindSpec` | view | model | ✓ |
+| `SettingsSectionNavigator` | view | service | ✓ |
+| `Show` | model | service | ✓ |
+| `MessageDialogContent`, `CardGridSizing`, `GenericRequestNavigator` | — | unchanged | ✓ |
+
+The per-layer tallies moved from `model=435, service=476, view=87, viewmodel=69` to
+`model=436, service=478, view=84, viewmodel=69`, and `--check` accepts the edited file.
+
+E1, E2 and E3 are **fixed** in the extension (0.8.0 or later).
+
+**One consequence worth recording.** `specs/001-extension-repo-profile/expected/mtm-waitlist.json` no longer
+matches the checkout, but it did not match before this change either: a fresh `--expected` run differs from the
+committed record by 242 removed and 135 added lines of *checkout drift* (new `GenericRequest.*` types,
+`DeploymentSettingsJsonContext`, `PausedSearch`, …). The three rules account for 3 of those lines. Regenerating the
+record would absorb ~380 lines of unrelated drift, so it is left alone deliberately; `--record` reports
+`VERDICT: fail` with the same five conditions before and after this change.

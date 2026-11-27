@@ -177,6 +177,8 @@ function usage(): void {
   console.log('  node out/validate.js <checkout> --request');
   console.log('  node out/validate.js <checkout> --expected <record.json>');
   console.log('  node out/validate.js <checkout> --record <record.json> --result <result.json>');
+  console.log('      writes <record.json> from the checkout when it does not exist yet, then exits 2;');
+  console.log('      run it again to compare against that baseline');
   console.log('  node out/validate.js --compare <first.json> <second.json>');
 }
 
@@ -436,42 +438,36 @@ async function runInspect(root: string, asJson: boolean): Promise<number> {
 }
 
 /**
- * `--expected`: write the record a checkout is judged against, from the checkout itself.
+ * The record a checkout is measured against, taken from the checkout itself.
  *
- * The profile, when the checkout has one, decides the conventions and the file selection, so the
- * record states what that checkout's own rules say rather than what the built-in ones would. The
- * record is written to the path it is given — under this repository's `specs/`, never inside the
- * checkout — and the run prints its three counts and the path, so the numbers can be read against
- * `baseline.md` before anything is measured.
+ * One builder, because `--expected` writes a record and `--record` bootstraps one when the file it was
+ * pointed at does not exist yet: two routes to a baseline that disagreed would make the first
+ * comparison meaningless.
  */
-async function runExpected(root: string, target: string): Promise<number> {
+async function recordFor(
+  root: string,
+  slug: string,
+): Promise<{ record: ExpectedAnswerRecord } | { problem: string }> {
   const profileFile = readProfile(root);
   const conventions = compileConventions(profileFile?.profile);
-  const slug = slugFor(basename(root));
-
-  let inspection: Inspection;
-  let model: GraphModel;
   try {
-    inspection = await inspectFolder(root, {
+    const inspection = await inspectFolder(root, {
       grammarWasmPath,
       selection: selectionFor(profileFile?.profile),
       conventions,
     });
     if (!inspection.evidence || !inspection.declarations) {
-      console.log(`inspection: ${inspection.problem ?? 'no evidence could be gathered'}`);
-      return 2;
+      return { problem: inspection.problem ?? 'no evidence could be gathered' };
     }
-    model = await analyse(root, profileFile?.profile);
+    const model = await analyse(root, profileFile?.profile);
+    return { record: buildRecord(slug, profileFile?.profile !== undefined, inspection, conventions, model) };
   } catch (error) {
-    console.log(`inspection: ${(error as Error).message}`);
-    return 2;
+    return { problem: (error as Error).message };
   }
+}
 
-  const record = buildRecord(slug, profileFile?.profile !== undefined, inspection, conventions, model);
-  const targetPath = resolve(target);
-  mkdirSync(dirname(targetPath), { recursive: true });
-  writeFileSync(targetPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
-
+/** The counts a written record is read against, printed by both `--expected` and a bootstrapped `--record`. */
+function printRecordSummary(slug: string, record: ExpectedAnswerRecord, targetPath: string): void {
   console.log(`repository: ${slug}`);
   console.log(`types: ${record.types.length}`);
   const layers = new Map<string, number>();
@@ -487,17 +483,47 @@ async function runExpected(root: string, target: string): Promise<number> {
   }
   console.log(`by finding kind: ${[...kinds].sort(([left], [right]) => byText(left, right)).map(([kind, count]) => `${kind}=${count}`).join(', ') || 'none'}`);
   console.log(`record: ${targetPath}`);
+}
+
+/** Writes a record, creating the directories it sits in. */
+function writeRecord(targetPath: string, record: ExpectedAnswerRecord): void {
+  mkdirSync(dirname(targetPath), { recursive: true });
+  writeFileSync(targetPath, `${JSON.stringify(record, null, 2)}\n`, 'utf8');
+}
+
+/**
+ * `--expected`: write the record a checkout is judged against, from the checkout itself.
+ *
+ * The profile, when the checkout has one, decides the conventions and the file selection, so the
+ * record states what that checkout's own rules say rather than what the built-in ones would. The
+ * record is written to the path it is given — under this repository's `specs/`, never inside the
+ * checkout — and the run prints its three counts and the path, so the numbers can be read against
+ * `baseline.md` before anything is measured.
+ */
+async function runExpected(root: string, target: string): Promise<number> {
+  const slug = slugFor(basename(root));
+  const built = await recordFor(root, slug);
+  if ('problem' in built) {
+    console.log(`inspection: ${built.problem}`);
+    return 2;
+  }
+
+  const targetPath = resolve(target);
+  writeRecord(targetPath, built.record);
+  printRecordSummary(slug, built.record, targetPath);
   return 0;
 }
 
 /**
  * `--prompt`: the text the setup command would put in chat, and nothing else.
  *
- * The checkout is analysed with no profile, because this prompt exists for the repository that has
- * none; the evidence it quotes is the repository's own types, namespaces and calls.
+ * The profile, when the checkout has one, decides how the code is parsed — a repository that declares
+ * its own service-locator names must see the calls it actually makes, or the evidence it is shown is
+ * about a different reading of itself. With no profile this is the built-in reading, which is the case
+ * the prompt exists for.
  */
 async function runPrompt(root: string): Promise<number> {
-  const model = await analyse(root);
+  const model = await analyse(root, readProfile(root)?.profile);
   process.stdout.write(`${buildSetupPrompt(evidenceOf(model), basename(root))}\n`);
   return 0;
 }
@@ -651,9 +677,14 @@ function runRequest(root: string): number {
 /**
  * `--record`: measure one checkout against its record and write what was measured.
  *
- * Nothing here can produce a pass it did not observe. A missing record, a missing profile or a
- * throwing analysis exits 2 and writes no file, so a checkout that has moved is recorded as not run
- * rather than as a pass, and `import` passes on one thing only: exactly one recorded attempt, clean.
+ * Nothing here can produce a pass it did not observe. A missing profile or a throwing analysis exits
+ * 2 and writes no result, so a checkout that has moved is recorded as not run rather than as a pass,
+ * and `import` passes on one thing only: exactly one recorded attempt, clean.
+ *
+ * A record that does not exist yet is **written from this checkout** and the run still exits 2 without
+ * a result. That is the bootstrap a CI job needs — the harness can produce the baseline it is meant to
+ * watch — and it stops short of the one thing this command must never do: report a comparison it never
+ * made. Run it again to compare against the baseline it just wrote.
  */
 async function runRecord(root: string, expectedPath: string, resultPath: string): Promise<number> {
   const slug = slugFor(basename(root));
@@ -663,9 +694,21 @@ async function runRecord(root: string, expectedPath: string, resultPath: string)
     console.log(`profile: ${PROFILE_FILE_NAME} could not be read from ${slug}`);
     return 2;
   }
+
   const record = readRecord(resolve(expectedPath));
   if (!record) {
-    console.log(`record: ${resolve(expectedPath)} could not be read`);
+    // No baseline: build one, so the check can be run from a machine that has never run it.
+    const built = await recordFor(root, slug);
+    if ('problem' in built) {
+      console.log(`record: ${resolve(expectedPath)} could not be read, and one could not be built `
+        + `(${built.problem})`);
+      return 2;
+    }
+    const targetPath = resolve(expectedPath);
+    writeRecord(targetPath, built.record);
+    printRecordSummary(slug, built.record, targetPath);
+    console.log('result: none, because a record that did not exist cannot be compared against');
+    console.log('VERDICT: not run — the record was created by this run; run again to compare');
     return 2;
   }
 

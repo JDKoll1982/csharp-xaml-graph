@@ -2,7 +2,7 @@
   "name": "csharp-xaml-graph",
   "displayName": "C# / XAML Dependency Graph",
   "description": "Interactive dependency graph of C# class relationships and XAML View-to-ViewModel bindings for a WinUI 3 workspace.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "publisher": "mtm-local",
   "license": "UNLICENSED",
   "private": true,
@@ -217,4 +217,5 @@
     "vitest": "^5.1.2"
   }
 }
+
 
