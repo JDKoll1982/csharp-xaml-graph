@@ -6,6 +6,7 @@ import type { Finding } from './graph/model';
 import { EDGE_KINDS, NODE_LAYERS } from './graph/model';
 import { computeVisible, moduleSummary } from './webview/client/view';
 import { componentGroups, groupRootFor, packedGroups, packedLayout } from './webview/client/packing';
+import { gridLayout } from './webview/client/grid';
 import { renderHtml } from './webview/html';
 import { renderMenuHtml } from './menu/menuHtml';
 import { DEFAULT_GRAPH_SETTINGS } from './graph/settings';
@@ -991,7 +992,6 @@ async function main(): Promise<void> {
     'layered-tb': { name: 'dagre', rankDir: 'TB', nodeSep: 20, rankSep: 95 },
     force: { name: 'cose', idealEdgeLength: 80, nodeRepulsion: 9000 },
     radial: { name: 'concentric', levelWidth: () => 1, minNodeSpacing: 30 },
-    grid: { name: 'grid', avoidOverlap: true, condense: false, spacingFactor: 1.6 },
     circle: { name: 'circle', avoidOverlap: true, spacingFactor: 2 },
   };
 
@@ -1016,6 +1016,9 @@ async function main(): Promise<void> {
 
     if (name === 'packed') {
       packedLayout(graph, { gap: 66, aspect: 1.7 });
+    } else if (name === 'grid') {
+      // The canvas arranges Grid itself, one block per module, rather than handing it to cytoscape.
+      gridLayout(graph, { nodeGap: 20, cellGap: 95, band: 95, aspect: 1.7 });
     } else {
       graph.layout({ ...layoutOptions[name], animate: false, fit: false } as never).run();
     }
@@ -1040,9 +1043,9 @@ async function main(): Promise<void> {
   }
 
   // Layered and packed layouts place nodes from geometry alone, so their spacing can be judged here.
-  // Force, grid and circle space nodes using their rendered size, which headless cytoscape reports as
+  // Force and circle space nodes using their rendered size, which headless cytoscape reports as
   // 3×3 — so for those the check is that every node gets its own position, not its spacing.
-  const spacingDeterminedByAlgorithm = new Set(['packed', 'layered-lr', 'layered-tb', 'radial']);
+  const spacingDeterminedByAlgorithm = new Set(['packed', 'layered-lr', 'layered-tb', 'radial', 'grid']);
 
   for (const name of layoutNames) {
     const result = measurements.get(name)!;

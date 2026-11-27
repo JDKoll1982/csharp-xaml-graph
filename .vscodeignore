@@ -1,6 +1,10 @@
 src/**
 scripts/**
 specs/**
+.github/**
+.specify/**
+update_prompts/**
+csharp-xaml-graph.vsix
 tsconfig.json
 tsconfig.test.json
 .gitignore

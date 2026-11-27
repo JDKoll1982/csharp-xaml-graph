@@ -1179,6 +1179,245 @@ body {
   background: var(--vscode-editor-background, #1e1e1e);
 }
 
+/* ---------------------------------------------------------------- module cards */
+
+/*
+ * A module block is the unit the reader thinks in, so it is a real card: a header that can be
+ * clicked, folded, dragged and right-clicked, and a tinted body so the block reads as a surface
+ * rather than as an empty dashed rectangle around some dots.
+ *
+ * The layer never takes a pointer event; only the header opts back in. Everything below the header is
+ * still the canvas's, so clicking a type inside a card behaves exactly as before.
+ */
+.card-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.card {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid rgba(155, 140, 255, 0.3);
+  background:
+    linear-gradient(180deg, rgba(155, 140, 255, 0.09), rgba(155, 140, 255, 0.03) 56px, rgba(155, 140, 255, 0.02));
+  pointer-events: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.card:hover {
+  border-color: rgba(155, 140, 255, 0.62);
+  background:
+    linear-gradient(180deg, rgba(155, 140, 255, 0.16), rgba(155, 140, 255, 0.05) 56px, rgba(155, 140, 255, 0.03));
+}
+
+.card-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 4px 0 3px;
+  border-radius: 9px 9px 0 0;
+  background: var(--vscode-editor-background, #1e1e1e);
+  cursor: grab;
+  user-select: none;
+  /* Grabbing the header must not start a canvas pan underneath it. */
+  touch-action: none;
+}
+
+.card-header:active {
+  cursor: grabbing;
+}
+
+.card-title {
+  color: #c9bcff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.card-badge {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: rgba(155, 140, 255, 0.22);
+  color: #d9d0ff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 13px;
+}
+
+.card-badge-problem {
+  background: rgba(245, 158, 11, 0.26);
+  color: #fbbf24;
+}
+
+.card-mix {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 2px;
+  overflow: hidden;
+  color: var(--vscode-descriptionForeground, #b4b4b4);
+  font-size: 9px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+}
+
+.card-chevron,
+.card-more {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #b4b4b4);
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+.card-chevron:hover,
+.card-more:hover {
+  background: rgba(155, 140, 255, 0.25);
+  color: #ffffff;
+}
+
+/* Too narrow to carry a badge or a name: the frame and the tint alone still read as a block. */
+.card-tiny .card-badge,
+.card-tiny .card-mix,
+.card-tiny .card-more {
+  display: none;
+}
+
+.card-titleless .card-title {
+  display: none;
+}
+
+/* A folded card is its header: the frame is drawn at header height, so the border collapses with it
+   rather than staying the size of a block of types with nothing in it. */
+.card-collapsed {
+  border-style: dashed;
+}
+
+.card-collapsed > .card-header {
+  height: 100%;
+  border-radius: 9px;
+}
+
+/* Ports: the connector's cells, one per line type. */
+.card-connector {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  padding: 4px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  border: 1px solid #3f3f46;
+  background: var(--vscode-editor-background, #1e1e1e);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.card-port-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 30px;
+  height: 19px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--port-colour, #888) 40%, transparent);
+  border-radius: 4px;
+  /* A tint rather than a fill: the glyph carries the colour, so a row of chips reads as a legend
+     instead of a row of coloured blocks. */
+  background: color-mix(in srgb, var(--port-colour, #888) 12%, transparent);
+  color: var(--port-colour, #ccc);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.card-port-cell:hover {
+  background: color-mix(in srgb, var(--port-colour, #888) 26%, transparent);
+  border-color: var(--port-colour, #888);
+}
+
+.card-port-count {
+  font-variant-numeric: tabular-nums;
+  /* The count is the number the reader compares, so it stays bright while the chip stays quiet. */
+  color: var(--vscode-foreground, #e6e6e6);
+  font-size: 9px;
+}
+
+/* A line type the filter is hiding: still on the connector, visibly switched off. */
+.card-port-hidden {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--port-colour, #888) 55%, transparent);
+  opacity: 0.6;
+}
+
+.card-port-hidden:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--port-colour, #888) 18%, transparent);
+}
+
+.card-port-hidden .card-port-glyph {
+  opacity: 0.55;
+}
+
+.card-port-glyph {
+  display: flex;
+  width: 10px;
+  height: 10px;
+  flex: none;
+}
+
+/* Cable between cards, and the branches a port reaches inside its card. */
+.card-cable {
+  stroke-width: 1.6;
+  stroke-opacity: 0.78;
+}
+
+.card-cable-active {
+  stroke-width: 2.6;
+  stroke-opacity: 1;
+}
+
+.card-branch {
+  stroke-width: 0.9;
+  stroke-opacity: 0.45;
+}
+
+.card-branch-end {
+  stroke-width: 0.9;
+  stroke-opacity: 0.5;
+}
+
+/* Hovering a port says which runs belong to it without touching anything else. */
+.card-kind-focused .card-cable {
+  stroke-opacity: 0.12;
+}
+
 /* ---------------------------------------------------------------- overview */
 
 /*

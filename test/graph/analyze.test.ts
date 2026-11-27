@@ -836,14 +836,16 @@ describe('analyzeWorkspace: names two types would otherwise share', () => {
   });
 
 
-  it('qualifies with the full name when the module is only a placeholder', async () => {    // A file at the repository root lands in "(root)", which says nothing about where the type lives.
+  it('qualifies with the namespace when the module is only a placeholder', async () => {
+    // A file at the repository root lands in "(root)", which says nothing about where the type lives,
+    // so the namespace names it instead. The full name would be long enough to cover its neighbours.
     const model = await analyze({
       'Root.cs': 'namespace App { public class Shell {} }',
       'Alpha/Shell.cs': 'namespace Tools { public class Shell {} }',
     });
 
     expect(model.nodes.map((node) => node.displayLabel).sort())
-      .toEqual(['Shell · Alpha', 'Shell · App.Shell']);
+      .toEqual(['Shell · Alpha', 'Shell · App']);
   });
 
   it('leaves a unique label without a display override', async () => {

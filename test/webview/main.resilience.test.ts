@@ -152,9 +152,14 @@ describe('with a model drawn', () => {
       toggle(id, true);
     }
     toggle('edge-reference', false);
-    for (const id of ['group-captions', 'module-frames', 'island-tray', 'dim-selection']) {
+    for (const id of ['group-captions', 'module-frames', 'island-tray', 'dim-selection', 'card-ports']) {
       toggle(id, true);
     }
+    // These cases are about the passive overlay frames, which Packed produces and Grid replaces with
+    // cards, so the layout is pinned rather than inherited from the panel's default.
+    const layout = el<HTMLSelectElement>('layout');
+    layout.value = 'packed';
+    layout.dispatchEvent(new Event('change'));
     const search = el<HTMLInputElement>('search');
     search.value = '';
     search.dispatchEvent(new Event('input'));

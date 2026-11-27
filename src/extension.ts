@@ -365,10 +365,14 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   };
 
+  // Held so the profile watcher can flip the panel's Set up / Update button when the file appears,
+  // changes or is deleted outside this window.
+  const menuProvider = new MenuViewProvider(context);
+
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(
       MenuViewProvider.viewId,
-      new MenuViewProvider(context),
+      menuProvider,
     ),
   );
 
@@ -627,6 +631,8 @@ export function activate(context: vscode.ExtensionContext): void {
       cachedAt = undefined;
       invalidated = true;
       void GraphPanel.instance()?.refresh(true);
+      // The command panel offers Update only once a profile exists, so it has to hear about this.
+      void menuProvider.postProfileState();
     };
     watcher.onDidChange(invalidate);
     watcher.onDidCreate(invalidate);

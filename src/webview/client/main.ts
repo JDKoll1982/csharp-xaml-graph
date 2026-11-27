@@ -4,6 +4,15 @@ import type { EdgeKind, Finding, GraphModel, NodeLayer } from '../../graph/model
 import { EDGE_KIND_LABEL, EDGE_KINDS, FINDING_LABEL, NODE_LAYERS } from '../../graph/model';
 import { computeVisible, moduleSummary, type ViewOptions } from './view';
 import { componentGroups, groupRootFor, packedGroups, packedLayout, type GroupBox } from './packing';
+import { COLLAPSED_HEIGHT, gridLayout, type GridCell } from './grid';
+import {
+  createCards,
+  type CardFlowSpec,
+  type CardLayer,
+  type CardPaintResult,
+  type CardPortSpec,
+  type CardSpec,
+} from './cards';
 import { renderEdgeTooltip, renderTooltip, summariseEdge, summariseNode } from './tooltip';
 import { readTheme, type CanvasTheme } from './theme';
 import { renderMinimap } from './minimap';
@@ -22,6 +31,9 @@ declare function acquireVsCodeApi(): {
 const vscode = acquireVsCodeApi();
 
 type LayoutName = 'packed' | 'layered-lr' | 'layered-tb' | 'force' | 'radial' | 'grid' | 'circle';
+/** The layouts cytoscape itself can run; Packed and Grid are arranged by this module instead. */
+type BuiltInLayout = Exclude<LayoutName, 'packed' | 'grid'>;
+type CardOrderName = 'name' | 'size' | 'problems';
 type DensityName = 'compact' | 'normal' | 'roomy';
 type LabelName = 'zoom' | 'always' | 'hover' | 'none';
 
@@ -98,7 +110,21 @@ const ui = {
   // detection always considers them, which is why the Problems tab can report cycles the canvas
   // does not draw.
   module: 'all',
-  layout: 'packed' as LayoutName,
+  // Grid is the default: a plain layered or packed arrangement of a thousand types has no landmarks,
+  // while a map of module cards does.
+  layout: 'grid' as LayoutName,
+  /** Where the module cards sit in the map. */
+  cardOrder: 'name' as CardOrderName,
+  /** Draw the module cards with their ports and the counted cables between them. */
+  cardPorts: true,
+  /** The reserved band between card rows was too narrow for its cable, and was widened. */
+  bandExpanded: false,
+  /** Cards the reader folded away. Survives a filter change so the map keeps its shape. */
+  collapsedCards: new Set<string>(),
+  /** Per-card drag offset in model units, also kept across a re-layout. */
+  cardOffsets: new Map<string, { dx: number; dy: number }>(),
+  /** The card under the pointer, which is what the graph dims around. */
+  hoveredCard: null as string | null,
   density: 'normal' as DensityName,
   labels: 'zoom' as LabelName,
   hideOrphans: true,
@@ -146,6 +172,12 @@ let theme: CanvasTheme = readTheme();
 /** The DOM layer that paints group, island and module frames over the canvas. */
 let overlay: Overlay | undefined;
 
+/** The DOM layer that paints the interactive module cards and the trunks between them. */
+let cardLayer: CardLayer | undefined;
+
+/** The blocks the last grid layout produced, so a paint can rebuild the cards without re-laying out. */
+let gridCells: GridCell[] = [];
+
 /** The id of the type the reader last selected, which is what the dimming is centred on. */
 let selectedId: string | null = null;
 
@@ -191,6 +223,9 @@ function diagnosticsFacts(): Record<string, unknown> {
     edgesDrawn: visible?.edges.length ?? 0,
     hiddenOrphans: visible?.hiddenOrphans ?? 0,
     layout: ui.layout,
+    cardOrder: ui.cardOrder,
+    cardPorts: ui.cardPorts,
+    foldedCards: ui.collapsedCards.size,
     density: ui.density,
     labels: ui.labels,
     zoom: cy?.zoom() ?? 0,
@@ -383,7 +418,21 @@ function buildStyle(): cytoscape.StylesheetStyle[] {
     { selector: 'edge.member-match', style: { opacity: 1, width: 3.2, 'line-color': theme.highlight, 'target-arrow-color': theme.highlight } },
     { selector: 'edge.dimmed', style: { opacity: 0.06 } },
     { selector: 'node.unpacked-group', style: { 'underlay-color': theme.underlay, 'underlay-opacity': 0.07, 'underlay-padding': 26 } },
+    // A type inside a folded card keeps its place in the model but leaves the canvas, so the card can
+    // fold without the map re-flowing under the reader.
+    { selector: 'node.card-hidden', style: { display: 'none' } },
+    // With card ports on, a crossing is represented by the counted trunk between the two cards. The
+    // line itself would run straight across both blocks, which is the mess the cards exist to fix.
+    {
+      selector: 'edge.cross-card',
+      style: { display: cardsDrawTrunks() ? 'none' : 'element' },
+    },
   ];
+}
+
+/** Whether the module cards are drawing the crossings themselves. */
+function cardsDrawTrunks(): boolean {
+  return ui.layout === 'grid' && ui.cardPorts;
 }
 
 function refreshStyle(): void {
@@ -419,6 +468,7 @@ function applyTheme(): void {
   // same no-canvas guards as a paint from any other source.
   paintOverlay();
   refreshOverlayFrames();
+  paintCards();
   paintMinimap();
 }
 
@@ -455,6 +505,26 @@ function applyDimming(): void {
     return;
   }
 
+  // A hovered card is a stronger intent than a selected type: the reader is asking "what is in this
+  // module", so its own types are what stays at full strength.
+  if (ui.hoveredCard) {
+    const cell = cardFor(ui.hoveredCard);
+    if (cell) {
+      const inside = new Set(cell.nodeIds);
+      cy.nodes().forEach((candidate) => {
+        if (!inside.has(candidate.id())) {
+          candidate.addClass('dimmed');
+        }
+      });
+      cy.edges().forEach((edge) => {
+        if (!inside.has(edge.source().id()) || !inside.has(edge.target().id())) {
+          edge.addClass('dimmed');
+        }
+      });
+      return;
+    }
+  }
+
   const anchor = selectedId ?? ui.focus;
   if (!anchor) {
     return;
@@ -463,7 +533,6 @@ function applyDimming(): void {
   if (node.empty()) {
     return;
   }
-
   const keep = new Set<string>([anchor]);
   (node as NodeSingular).connectedEdges().connectedNodes().forEach((neighbour) => {
     keep.add(neighbour.id());
@@ -508,7 +577,7 @@ function overlapRatio(left: GroupBox, right: GroupBox): number {
  * Packed tiling does not respect modules, so one module's types can be spread across the whole
  * picture. Drawing a box around them would then claim territory another module also sits in, which is
  * worse than drawing nothing: a frame is kept only when it does not share most of its area with
- * another module's frame.
+ * another module's frame. Grid layout does not use this at all — there a module owns a card of its own.
  */
 function moduleFrames(core: Core): OverlayFrame[] {
   const boxes = new Map<string, GroupBox & { nodes: number }>();
@@ -545,17 +614,18 @@ function moduleFrames(core: Core): OverlayFrame[] {
   for (const [name, box] of candidates) {
     const contested = candidates.some(([other, otherBox]) =>
       other !== name && overlapRatio(box, otherBox) > 0.5);
-    if (!contested && frames.length < 12) {
-      frames.push({
-        id: `module:${name}`,
-        label: name,
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-        tone: 'module',
-      });
+    if (contested || frames.length >= 12) {
+      continue;
     }
+    frames.push({
+      id: `module:${name}`,
+      label: name,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      tone: 'module',
+    });
   }
   return frames;
 }
@@ -590,12 +660,15 @@ function refreshOverlayFrames(): void {
   }
 
   const frames: OverlayFrame[] = [];
-  const groups = packedGroups(core);
 
-  if (ui.moduleFrames && ui.module === 'all') {
+  if (ui.moduleFrames && ui.module === 'all' && ui.layout !== 'grid') {
     frames.push(...moduleFrames(core));
   }
-  if (ui.groupCaptions) {
+  // A grid block is a group of its own, captioned by its module frame; a second caption around the
+  // same types would sit on the same rectangle and say nothing new. Skipping it also skips the
+  // connected-piece pass, which is the expensive part of a paint on a thousand-node canvas.
+  if (ui.groupCaptions && ui.layout !== 'grid') {
+    const groups = packedGroups(core);
     // Past a few dozen captions the picture becomes a wall of text, so only the groups big enough to
     // be worth naming keep a label.
     const minimum = groups.length > 40 ? 4 : 2;
@@ -619,6 +692,424 @@ function refreshOverlayFrames(): void {
 
   overlayFrames = frames;
   paintOverlay();
+}
+
+/* ---------------------------------------------------------------- module cards */
+
+/**
+ * The cable between two cards, counted per ordered pair and per line type.
+ *
+ * Counting per line type is what lets one run stand for forty crossings and still say which kind of
+ * dependency they are: two modules joined by twelve injections and one binding are coupled in two
+ * different ways, and the picture should not flatten that.
+ */
+function cardFlows(core: Core): CardFlowSpec[] {
+  const moduleOf = new Map<string, string>();
+  core.nodes().forEach((node) => {
+    moduleOf.set(node.id(), String(node.data('module') ?? '') || '(no module)');
+  });
+
+  const counts = new Map<string, CardFlowSpec>();
+  core.edges().forEach((edge) => {
+    const from = moduleOf.get(edge.source().id());
+    const to = moduleOf.get(edge.target().id());
+    if (!from || !to || from === to) {
+      return;
+    }
+    const kind = String(edge.data('kind') ?? 'reference') as EdgeKind;
+    const key = `${from}\u0000${to}\u0000${kind}`;
+    const entry = counts.get(key);
+    if (entry) {
+      entry.count += 1;
+    } else {
+      counts.set(key, { from, to, kind, count: 1 });
+    }
+  });
+
+  return [...counts.values()].sort((left, right) =>
+    left.from.localeCompare(right.from)
+    || left.to.localeCompare(right.to)
+    || EDGE_KINDS.indexOf(left.kind) - EDGE_KINDS.indexOf(right.kind));
+}
+
+/**
+ * A card's ports: one per line type that crosses its border, with the types on that line type.
+ *
+ * The members are what the branches inside the card reach for. They are capped because a port that
+ * stands for forty links cannot draw forty branches inside one block, and the count in the port keeps
+ * the total honest.
+ */
+function cardPorts(core: Core, cell: GridCell): CardPortSpec[] {
+  const inside = new Set(cell.nodeIds);
+  const tally = new Map<EdgeKind, { out: number; in: number; members: Set<string> }>();
+
+  core.edges().forEach((edge) => {
+    const sourceIn = inside.has(edge.source().id());
+    const targetIn = inside.has(edge.target().id());
+    // An edge with both ends inside the card is the card's own business, not a port's.
+    if (sourceIn === targetIn) {
+      return;
+    }
+    const kind = String(edge.data('kind') ?? 'reference') as EdgeKind;
+    const entry = tally.get(kind) ?? { out: 0, in: 0, members: new Set<string>() };
+    if (sourceIn) {
+      entry.out += 1;
+      entry.members.add(edge.source().id());
+    } else {
+      entry.in += 1;
+      entry.members.add(edge.target().id());
+    }
+    tally.set(kind, entry);
+  });
+
+  return [...tally.entries()]
+    .sort(([left], [right]) => EDGE_KINDS.indexOf(left) - EDGE_KINDS.indexOf(right))
+    .map(([kind, entry]) => ({
+      kind,
+      out: entry.out,
+      in: entry.in,
+      members: [...entry.members].slice(0, 8).map((id) => {
+        const node = core.getElementById(id);
+        const at = node.nonempty() ? node.position() : { x: 0, y: 0 };
+        return { x: at.x, y: at.y };
+      }),
+    }));
+}
+
+/** The rectangle a card occupies now: its laid-out block plus whatever the reader dragged it by. */
+function cardRect(cell: GridCell): { x: number; y: number; width: number; height: number } {
+  const offset = ui.cardOffsets.get(cell.key);
+  return {
+    x: cell.x + (offset?.dx ?? 0),
+    y: cell.y + (offset?.dy ?? 0),
+    width: cell.width,
+    height: cell.height,
+  };
+}
+
+/**
+ * The rectangle a card is actually drawn at.
+ *
+ * A folded card is its header, so the frame, the cable and everything that routes round it have to
+ * use the folded height. Leaving the full rectangle behind is what made the fold look like it had
+ * only emptied the card: the border stayed the size of a block of types with nothing in it.
+ */
+function drawnRect(cell: GridCell): { x: number; y: number; width: number; height: number } {
+  const rect = cardRect(cell);
+  const collapsed = ui.collapsedCards.has(cell.key);
+  return { ...rect, height: collapsed ? COLLAPSED_HEIGHT : rect.height };
+}
+
+/**
+ * The height reserved under every card row for its cable.
+ *
+ * A band holds `(band - padding) / lanePitch` lanes; the button in the toolbar widens it when a row
+ * has more crossings than that, because a picture with runs sharing a lane is worse than a taller
+ * picture.
+ */
+/**
+ * The height reserved under every card row for its connector and its cable.
+ *
+ * The floor is the connector's own depth plus room for a few lanes: a band shorter than the strip
+ * hanging below the card would put the next row's cards on top of this row's cable.
+ */
+function bandFor(): number {
+  const base = Math.max(72, Math.round(GEOMETRY[ui.density].rankSep * 0.62));
+  return ui.bandExpanded ? Math.round(base * 1.8) : base;
+}
+
+/**
+ * Line types this card has, but which the filter is hiding.
+ *
+ * A filtered kind leaves no edge on the canvas to count, yet the connector should still say the link
+ * exists and how big it is — otherwise the picture silently loses a fact the reader can see in the
+ * code, and the only way back is the flyout.
+ */
+function hiddenPortKinds(core: Core): Map<string, Map<EdgeKind, { out: number; in: number }>> {
+  const moduleOf = new Map<string, string>();
+  core.nodes().forEach((node) => {
+    moduleOf.set(node.id(), String(node.data('module') ?? '') || '(no module)');
+  });
+
+  const hidden = new Map<string, Map<EdgeKind, { out: number; in: number }>>();
+  const bump = (key: string, kind: EdgeKind, direction: 'out' | 'in'): void => {
+    const byKind = hidden.get(key) ?? new Map<EdgeKind, { out: number; in: number }>();
+    const entry = byKind.get(kind) ?? { out: 0, in: 0 };
+    entry[direction] += 1;
+    byKind.set(kind, entry);
+    hidden.set(key, byKind);
+  };
+
+  for (const edge of model?.edges ?? []) {
+    if (ui.edgeKinds.has(edge.kind)) {
+      continue;
+    }
+    const from = moduleOf.get(edge.source);
+    const to = moduleOf.get(edge.target);
+    // Only a kind that crosses cards would have had a run; one inside a card is not a port's business.
+    if (!from || !to || from === to) {
+      continue;
+    }
+    bump(from, edge.kind, 'out');
+    bump(to, edge.kind, 'in');
+  }
+  return hidden;
+}
+
+/** Builds the card descriptions and the cable between them from the last grid layout. */
+function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
+  const flows = ui.cardPorts ? cardFlows(core) : [];
+  const hidden = ui.cardPorts ? hiddenPortKinds(core) : new Map<string, Map<EdgeKind, { out: number; in: number }>>();
+
+  const cards: CardSpec[] = gridCells.map((cell) => {
+    const rect = drawnRect(cell);
+    const ports: CardPortSpec[] = ui.cardPorts
+      ? [
+        ...cardPorts(core, cell),
+        ...[...(hidden.get(cell.key) ?? [])].map(([kind, counts]) => ({
+          kind,
+          out: counts.out,
+          in: counts.in,
+          members: [],
+          hidden: true,
+        })),
+      ].sort((left, right) => EDGE_KINDS.indexOf(left.kind) - EDGE_KINDS.indexOf(right.kind))
+      : [];
+    return {
+      key: cell.key,
+      label: cell.key,
+      ...rect,
+      nodeCount: cell.nodeCount,
+      problems: cell.problems,
+      layers: cell.layers,
+      collapsed: ui.collapsedCards.has(cell.key),
+      ports,
+    };
+  });
+
+  return { cards, flows };
+}
+
+/** Paints the card layer for the current viewport, or clears it when the layout has no cards. */
+function paintCards(): void {
+  const core = liveCanvas();
+  if (!cardLayer) {
+    return;
+  }
+  if (!core || ui.layout !== 'grid' || gridCells.length === 0) {
+    cardLayer.clear();
+    syncBandButton(null);
+    return;
+  }
+
+  const { cards, flows } = buildCards(core);
+  const pan = core.pan();
+  const result = cardLayer.paint(cards, flows, bandFor(), {
+    zoom: core.zoom(),
+    panX: pan.x,
+    panY: pan.y,
+  }, {
+    width: core.width(),
+    height: core.height(),
+  });
+  syncBandButton(result);
+}
+
+/**
+ * Offers the band-widening button only when a band is actually short of lanes.
+ *
+ * A button that is always there invites a click that changes nothing; the reader should meet this
+ * one at the moment the picture is telling them it needs it.
+ */
+function syncBandButton(result: CardPaintResult | null): void {
+  const button = document.getElementById('expand-bands') as HTMLButtonElement | null;
+  if (!button) {
+    return;
+  }
+  const overflow = result?.overflow === true;
+  button.hidden = !(overflow || ui.bandExpanded);
+  button.textContent = ui.bandExpanded ? 'Compact cable bands' : 'Widen cable bands';
+  button.title = ui.bandExpanded
+    ? 'Return the cable band to its normal height'
+    : `This band needed ${result?.lanes ?? 0} lanes and holds ${result?.capacity ?? 0}. Widen it to separate them.`;
+}
+
+function cardFor(key: string): GridCell | undefined {
+  return gridCells.find((cell) => cell.key === key);
+}
+
+/**
+ * Shows one module and nothing else.
+ *
+ * The card is the unit a reader thinks in — "show me MTM_Waitlist.Settings" — so this scopes to the
+ * card's own types exactly, with no hop expansion. Expanding to partners would put the neighbouring
+ * cards back and undo the isolation the click asked for.
+ */
+function soloCard(key: string): void {
+  const cell = cardFor(key);
+  if (!cell) {
+    return;
+  }
+  ui.scope = [...cell.nodeIds];
+  ui.scopeExact = true;
+  ui.focus = null;
+  ui.member = null;
+  ui.scopeLabel = `${key} · ${cell.nodeCount} types`;
+  logEvent('solo-card', `${key} · ${cell.nodeCount}`);
+  applyView(true);
+}
+
+/**
+ * Applies every collapsed card's fold to the canvas: its types are hidden.
+ *
+ * The frame itself is folded in `drawnRect`, which is what the card layer, the cable router and the
+ * minimap all read, so hiding the types is the whole of this function's job.
+ */
+function applyCollapsedCards(): void {
+  if (!cy) {
+    return;
+  }
+  cy.nodes().removeClass('card-hidden');
+  if (ui.layout !== 'grid' || ui.collapsedCards.size === 0) {
+    return;
+  }
+  for (const cell of gridCells) {
+    if (!ui.collapsedCards.has(cell.key)) {
+      continue;
+    }
+    for (const id of cell.nodeIds) {
+      cy.getElementById(id).addClass('card-hidden');
+    }
+  }
+}
+
+/** Folds or unfolds one card and repaints, without a re-layout: the map must not jump. */
+function toggleCollapseCard(key: string): void {
+  if (ui.collapsedCards.has(key)) {
+    ui.collapsedCards.delete(key);
+  } else {
+    ui.collapsedCards.add(key);
+  }
+  logEvent('card-collapse', `${key} · ${ui.collapsedCards.has(key) ? 'folded' : 'open'}`);
+  applyCollapsedCards();
+  paintCards();
+  refreshOverlayFrames();
+}
+
+/** Moves a card, and everything on it, by a model-space delta. */
+function dragCard(key: string, dx: number, dy: number): void {
+  const cell = cardFor(key);
+  if (!cell || !cy) {
+    return;
+  }
+  const offset = ui.cardOffsets.get(key) ?? { dx: 0, dy: 0 };
+  offset.dx += dx;
+  offset.dy += dy;
+  ui.cardOffsets.set(key, offset);
+
+  for (const id of cell.nodeIds) {
+    const node = cy.getElementById(id);
+    if (node.nonempty()) {
+      const at = node.position();
+      node.position({ x: at.x + dx, y: at.y + dy });
+    }
+  }
+  paintCards();
+}
+
+/**
+ * Right-click (or the menu button) on a card.
+ *
+ * A card is a module, so its menu is about the module, not about a type: show it, fold it, filter the
+ * dropdown to it, or copy its name out.
+ */
+function openCardMenu(key: string, clientX: number, clientY: number): void {
+  const cell = cardFor(key);
+  if (!cell) {
+    return;
+  }
+  const menu = element<HTMLDivElement>('node-menu');
+  const collapsed = ui.collapsedCards.has(key);
+
+  menu.innerHTML = '';
+  const heading = document.createElement('div');
+  heading.className = 'menu-heading';
+  heading.textContent = `${key} · ${cell.nodeCount} type${cell.nodeCount === 1 ? '' : 's'}`;
+  menu.appendChild(heading);
+
+  const items: MenuItem[] = [
+    {
+      label: 'Show only this card',
+      hint: `${cell.nodeCount} types`,
+      run: () => soloCard(key),
+    },
+    {
+      label: collapsed ? 'Expand this card' : 'Fold this card',
+      hint: collapsed ? 'bring its types back' : 'keep its frame, hide its types',
+      run: () => toggleCollapseCard(key),
+    },
+    {
+      label: 'Filter the Module list to it',
+      run: () => {
+        ui.module = key;
+        const select = document.getElementById('module') as HTMLSelectElement | null;
+        if (select) {
+          select.value = key;
+        }
+        applyView(true);
+      },
+    },
+    {
+      label: 'Center on this card',
+      run: () => {
+        if (!cy) {
+          return;
+        }
+        const rect = cardRect(cell);
+        cy.viewport({ zoom: cy.zoom(), pan: { x: 0, y: 0 } });
+        const zoom = cy.zoom();
+        cy.pan({ x: cy.width() / 2 - (rect.x + rect.width / 2) * zoom, y: cy.height() / 2 - (rect.y + rect.height / 2) * zoom });
+        paintOverlay();
+        paintCards();
+        paintMinimap();
+        syncZoomSlider();
+      },
+    },
+    {
+      label: 'Copy module name',
+      run: () => vscode.postMessage({ type: 'copy', text: key }),
+    },
+  ];
+
+  if (ui.collapsedCards.size > 0) {
+    items.push({
+      label: 'Expand every card',
+      hint: `${ui.collapsedCards.size} folded`,
+      run: () => {
+        ui.collapsedCards.clear();
+        applyCollapsedCards();
+        paintCards();
+      },
+    });
+  }
+
+  for (const entry of items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'menu-item';
+    button.innerHTML = `<span>${escapeHtml(entry.label)}</span>`
+      + (entry.hint ? `<span class="muted">${escapeHtml(entry.hint)}</span>` : '');
+    button.addEventListener('click', () => {
+      closeNodeMenu();
+      entry.run();
+    });
+    menu.appendChild(button);
+  }
+
+  menu.hidden = false;
+  const bounds = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(clientX, window.innerWidth - bounds.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(clientY, window.innerHeight - bounds.height - 8))}px`;
 }
 
 /* ---------------------------------------------------------------- minimap */
@@ -650,11 +1141,13 @@ function paintMinimap(): void {
   const viewport = core.extent();
 
   const markup = renderMinimap({
-    nodes: core.nodes().map((node) => ({
-      x: node.position().x,
-      y: node.position().y,
-      layer: String(node.data('layer') ?? ''),
-    })),
+    nodes: core.nodes().toArray()
+      .filter((node) => !node.hasClass('card-hidden'))
+      .map((node) => ({
+        x: node.position().x,
+        y: node.position().y,
+        layer: String(node.data('layer') ?? ''),
+      })),
     bounds: { minX: bounds.x1, minY: bounds.y1, maxX: bounds.x2, maxY: bounds.y2 },
     viewport: { x1: viewport.x1, y1: viewport.y1, x2: viewport.x2, y2: viewport.y2 },
     width: MINIMAP_WIDTH,
@@ -700,6 +1193,7 @@ function scheduleViewportPaint(): void {
       viewportFrame = null;
       if (liveCanvas()) {
         paintOverlay();
+        paintCards();
       }
     };
     viewportFrame = typeof requestAnimationFrame === 'function'
@@ -750,13 +1244,20 @@ function frame(focusId: string | null): void {
     }
   }
 
+  // The cable band under the last row is not a cytoscape element, so fitting alone would leave it
+  // outside the view. Shifting the picture up by half a band puts it in the frame.
+  if (ui.layout === 'grid') {
+    const pan = cy.pan();
+    cy.pan({ x: pan.x, y: pan.y - (bandFor() * cy.zoom()) / 2 });
+  }
+
   syncLabels();
   applyDimming();
   refreshOverlayFrames();
   paintMinimap();
 }
 
-function layoutFor(name: LayoutName): LayoutOptions {
+function layoutFor(name: BuiltInLayout): LayoutOptions {
   const geometry = GEOMETRY[ui.density];
   const common = { animate: false, fit: false, padding: 40 } as const;
 
@@ -789,14 +1290,6 @@ function layoutFor(name: LayoutName): LayoutOptions {
         },
         levelWidth: () => 1,
         minNodeSpacing: geometry.nodeSep + 12,
-        ...common,
-      } as unknown as LayoutOptions;
-    case 'grid':
-      return {
-        name: 'grid',
-        avoidOverlap: true,
-        condense: false,
-        spacingFactor: DENSITY_SPACING[ui.density],
         ...common,
       } as unknown as LayoutOptions;
     case 'circle':
@@ -861,9 +1354,10 @@ function runLayout(): void {
   if (elements.nodes().length === 0) {
     return;
   }
+  const layout = ui.layout;
+  const geometry = GEOMETRY[ui.density];
 
-  if (ui.layout === 'packed') {
-    const geometry = GEOMETRY[ui.density];
+  if (layout === 'packed') {
     const islands = islandRoots(core);
     const result = packedLayout(core, {
       gap: geometry.rankSep * 0.7,
@@ -883,13 +1377,45 @@ function runLayout(): void {
     core.nodes().removeClass('unpacked-group').removeClass('hub');
     islandBox = null;
     islandIds = [];
-    core.layout(layoutFor(ui.layout)).run();
+    gridCells = [];
+    if (layout === 'grid') {
+      // One block per module rather than cytoscape's row-by-row fill: in a workspace of a thousand
+      // types the plain grid scatters every module across the picture and every edge crosses it.
+      const result = gridLayout(core, {
+        nodeGap: geometry.nodeSep,
+        cellGap: geometry.rankSep,
+        band: bandFor(),
+        aspect: canvasAspect(),
+        order: ui.cardOrder,
+        fontSize: geometry.fontSize,
+        labelLimit: geometry.textMaxWidth,
+      });
+      gridCells = result.cells;
+      // A card the reader dragged stays where they put it, so a re-layout does not undo their work.
+      for (const cell of result.cells) {
+        const offset = ui.cardOffsets.get(cell.key);
+        if (!offset || (offset.dx === 0 && offset.dy === 0)) {
+          continue;
+        }
+        for (const id of cell.nodeIds) {
+          const node = core.getElementById(id);
+          if (node.nonempty()) {
+            const at = node.position();
+            node.position({ x: at.x + offset.dx, y: at.y + offset.dy });
+          }
+        }
+      }
+      applyCollapsedCards();
+    } else {
+      core.layout(layoutFor(layout)).run();
+    }
   }
 
   frame(ui.focus);
   syncLabels();
   syncToolbarState();
   syncZoomSlider();
+  paintCards();
   capturePositions();
 }
 
@@ -909,10 +1435,13 @@ function syncToolbarState(): void {
   const status = document.getElementById('unpack-status');
   if (status) {
     const count = ui.unpacked.size;
-    status.hidden = count === 0;
-    status.textContent = count === 0
-      ? ''
-      : `${count} unpacked · ${UNPACKED_LAYOUT_LABEL[ui.unpackedLayout]}`;
+    const folded = ui.layout === 'grid' ? ui.collapsedCards.size : 0;
+    const parts = [
+      ...(count > 0 ? [`${count} unpacked · ${UNPACKED_LAYOUT_LABEL[ui.unpackedLayout]}`] : []),
+      ...(folded > 0 ? [`${folded} card${folded === 1 ? '' : 's'} folded`] : []),
+    ];
+    status.hidden = parts.length === 0;
+    status.textContent = parts.join(' · ');
   }
 }
 
@@ -1034,6 +1563,7 @@ function elementsFor(visible: { nodeIds: Set<string>; edges: { id: string; sourc
   }
 
   const visibleEdges = new Set(visible.edges.map((edge) => edge.id));
+  const moduleOfNode = new Map(model!.nodes.map((node) => [node.id, node.module]));
   const edges: ElementDefinition[] = [];
   for (const edge of model!.edges) {
     if (!visibleEdges.has(edge.id)) {
@@ -1043,6 +1573,9 @@ function elementsFor(visible: { nodeIds: Set<string>; edges: { id: string; sourc
     if (!visible.nodeIds.has(edge.source) || !visible.nodeIds.has(edge.target)) {
       continue;
     }
+    // A crossing is drawn as a counted trunk between two cards instead of a line through both of
+    // them, so it has to be recognisable as one here.
+    const crossesCards = moduleOfNode.get(edge.source) !== moduleOfNode.get(edge.target);
     edges.push({
       group: 'edges' as const,
       data: {
@@ -1055,7 +1588,7 @@ function elementsFor(visible: { nodeIds: Set<string>; edges: { id: string; sourc
         file: edge.evidence?.file ?? '',
         line: edge.evidence?.line ?? 1,
       },
-      classes: [`edge-${edge.kind}`],
+      classes: [`edge-${edge.kind}`, ...(crossesCards ? ['cross-card'] : [])],
     });
   }
 
@@ -1109,6 +1642,10 @@ function applyView(relayout: boolean): void {
   } else {
     frame(ui.focus);
   }
+  // A card's fold and its frame are canvas objects, not model ones: they survive a filter change and
+  // have to be put back after the elements were rebuilt.
+  applyCollapsedCards();
+  paintCards();
 }
 
 /** Marks the dependencies a member search came from, so the member's own lines stand out. */
@@ -1343,6 +1880,42 @@ function mount(): void {
   if (canvasHost && !overlay) {
     overlay = createOverlay(canvasHost);
   }
+  if (canvasHost && !cardLayer) {
+    cardLayer = createCards(canvasHost, {
+      onClick: (key) => soloCard(key),
+      onMenu: (key, x, y) => openCardMenu(key, x, y),
+      onToggleCollapse: (key) => toggleCollapseCard(key),
+      onDrag: (key, dx, dy) => dragCard(key, dx, dy),
+      onHover: (key) => {
+        if (ui.hoveredCard === key) {
+          return;
+        }
+        ui.hoveredCard = key;
+        applyDimming();
+      },
+      onPortClick: (kind) => toggleEdgeKind(kind),
+    });
+  }
+}
+
+/**
+ * Turns one line type on or off from a card port.
+ *
+ * This is the gesture the picture invites — "everything crossing this card is orange" — so it does
+ * what the Layers & edges flyout does rather than inventing a second meaning for a click.
+ */
+function toggleEdgeKind(kind: EdgeKind): void {
+  if (ui.edgeKinds.has(kind)) {
+    ui.edgeKinds.delete(kind);
+  } else {
+    ui.edgeKinds.add(kind);
+  }
+  const box = document.getElementById(`edge-${kind}`) as HTMLInputElement | null;
+  if (box) {
+    box.checked = ui.edgeKinds.has(kind);
+  }
+  logEvent('edge-kind', `${kind}:${ui.edgeKinds.has(kind) ? 'on' : 'off'}`);
+  applyView(true);
 }
 
 /* ---------------------------------------------------------------- context menu */
@@ -2190,8 +2763,23 @@ function wireControls(): void {
   layout.addEventListener('change', () => {
     ui.layout = layout.value as LayoutName;
     logEvent('layout', ui.layout);
+    // Whether a crossing is a drawn line or a counted trunk depends on the layout, so the stylesheet
+    // has to be rebuilt alongside it.
+    refreshStyle();
     runLayout();
   });
+
+  const cardOrder = document.getElementById('card-order') as HTMLSelectElement | null;
+  if (cardOrder) {
+    cardOrder.value = ui.cardOrder;
+    cardOrder.addEventListener('change', () => {
+      ui.cardOrder = cardOrder.value as CardOrderName;
+      logEvent('card-order', ui.cardOrder);
+      if (ui.layout === 'grid') {
+        runLayout();
+      }
+    });
+  }
 
   const density = element<HTMLSelectElement>('density');
   density.value = ui.density;
@@ -2252,6 +2840,23 @@ function wireControls(): void {
   };
 
   wireCheck('dim-selection', () => ui.dimSelection, (next) => { ui.dimSelection = next; }, applyDimming);
+  wireCheck('card-ports', () => ui.cardPorts, (next) => { ui.cardPorts = next; }, () => {
+    refreshStyle();
+    paintCards();
+  });
+
+  const expandBands = document.getElementById('expand-bands') as HTMLButtonElement | null;
+  if (expandBands) {
+    expandBands.addEventListener('click', () => {
+      ui.bandExpanded = !ui.bandExpanded;
+      logEvent('band', ui.bandExpanded ? 'widened' : 'compact');
+      if (ui.layout === 'grid') {
+        runLayout();
+      } else {
+        syncBandButton(null);
+      }
+    });
+  }
   wireCheck('group-captions', () => ui.groupCaptions, (next) => { ui.groupCaptions = next; }, refreshOverlayFrames);
   wireCheck('module-frames', () => ui.moduleFrames, (next) => { ui.moduleFrames = next; }, refreshOverlayFrames);
   wireCheck('island-tray', () => ui.islandTray, (next) => { ui.islandTray = next; }, () => applyView(true));
@@ -2424,6 +3029,9 @@ function visibleExport(): Record<string, unknown> | undefined {
       scope: ui.scope,
       scopeExact: ui.scopeExact,
       unpackedGroups: [...ui.unpacked],
+      cardOrder: ui.cardOrder,
+      cardPorts: ui.cardPorts,
+      foldedCards: [...ui.collapsedCards],
     },
     workspace: model.workspace,
     generatedAt: model.generatedAt,

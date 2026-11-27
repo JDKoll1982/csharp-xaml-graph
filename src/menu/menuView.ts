@@ -5,6 +5,7 @@ import {
   makeNonce,
   renderMenuHtml,
   type MenuMessage,
+  type MenuProfile,
   type MenuSettings,
 } from './menuHtml';
 import { DEFAULT_GRAPH_SETTINGS, toUnpackedLayout } from '../graph/settings';
@@ -23,8 +24,12 @@ const COMMANDS: Record<string, string> = {
   openSettings: 'csharpXamlGraph.openSettings',
   debug: 'csharpXamlGraph.debug',
   profileInitialize: 'csharpXamlGraph.profile.initialize',
+  profileRefresh: 'csharpXamlGraph.profile.refresh',
   profileImport: 'csharpXamlGraph.profile.import',
 };
+
+/** The profile's file name, duplicated here so the menu does not need the analyser to describe it. */
+const PROFILE_FILE = 'csharp-xaml-graph.profile.json';
 
 /** Reads the settings the form shows. Falls back to the contributed defaults. */
 export function readSettings(): MenuSettings {
@@ -52,6 +57,9 @@ export class MenuViewProvider implements vscode.WebviewViewProvider {
     view.webview.html = renderMenuHtml(readSettings(), makeNonce());
 
     view.webview.onDidReceiveMessage((message: MenuMessage) => this.onMessage(message));
+    // The first paint cannot know about the profile without waiting on a file read, so it shows the
+    // setup button and this corrects it a tick later.
+    void this.postProfileState();
     this.context.subscriptions.push(
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration('csharpXamlGraph')) {
@@ -82,13 +90,44 @@ export class MenuViewProvider implements vscode.WebviewViewProvider {
       case 'reset':
         await this.reset();
         break;
+      case 'profileState':
+        await this.postProfileState();
+        break;
       default:
         break;
     }
   }
 
+  /**
+   * Tells the page whether a profile exists, so it offers Update rather than Set up.
+   *
+   * A missing profile is the normal case, not an error: the stat failing is the answer.
+   */
+  async postProfileState(): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    let profile: MenuProfile = { exists: false };
+    if (folder) {
+      try {
+        const stat = await vscode.workspace.fs.stat(vscode.Uri.joinPath(folder.uri, PROFILE_FILE));
+        const written = (stat as { mtime?: number }).mtime;
+        profile = {
+          exists: stat.type !== vscode.FileType.Directory,
+          updated: written ? new Date(written).toISOString() : undefined,
+        };
+      } catch {
+        profile = { exists: false };
+      }
+    }
+    await this.view?.webview.postMessage({ type: 'profile', profile });
+  }
+
   private async runCommand(command: string): Promise<void> {
     await vscode.commands.executeCommand(COMMANDS[command] ?? 'csharpXamlGraph.export');
+    // A profile command can create, replace or extend the file, so the one button becomes the other
+    // as soon as the command returns.
+    if (command.startsWith('profile')) {
+      await this.postProfileState();
+    }
   }
 
   private async save(settings: MenuSettings): Promise<void> {

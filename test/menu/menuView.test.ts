@@ -154,6 +154,7 @@ describe('MenuViewProvider: commands and settings messages', () => {
       ['debug', 'csharpXamlGraph.debug'],
       ['export', 'csharpXamlGraph.export'],
       ['profileInitialize', 'csharpXamlGraph.profile.initialize'],
+      ['profileRefresh', 'csharpXamlGraph.profile.refresh'],
       ['profileImport', 'csharpXamlGraph.profile.import'],
       ['anythingElse', 'csharpXamlGraph.export'],
     ];
@@ -268,9 +269,34 @@ describe('MenuViewProvider: commands and settings messages', () => {
 
   it('ignores an unknown message', async () => {
     open();
+    // The page asks about the profile as soon as it loads, so that answer is already in the log.
+    view.webview.posted.length = 0;
     await view.send({ type: 'mystery' });
     await view.send(undefined);
     expect(view.webview.posted).toEqual([]);
+  });
+
+  it('answers the page with whether a profile exists', async () => {
+    open();
+    expect(view.webview.posted.at(-1)).toEqual({ type: 'profile', profile: { exists: false } });
+
+    state.folders = [{ uri: { scheme: 'file', path: '/work' } as never, name: 'work', index: 0 }];
+    state.fileStats['/work/csharp-xaml-graph.profile.json'] = 120;
+    await view.send({ type: 'profileState' });
+    expect(view.webview.posted.at(-1)).toMatchObject({ type: 'profile', profile: { exists: true } });
+  });
+
+  it('offers Update rather than Set up once a profile is on disk', async () => {
+    state.folders = [{ uri: { scheme: 'file', path: '/work' } as never, name: 'work', index: 0 }];
+    state.fileStats['/work/csharp-xaml-graph.profile.json'] = 120;
+    open();
+    const page = view.webview.html;
+    // Both buttons exist in the markup; the page decides which to show from the message above.
+    expect(page).toContain('id="profile-refresh"');
+    expect(page).toContain('id="profile-initialize"');
+    expect(page).toContain("post('command', { command: 'profileRefresh' })");
+    expect(page).toContain("post('profileState')");
+    expect(page).toContain('Update adds what the file does not record yet');
   });
 });
 

@@ -30,6 +30,13 @@ export function makeNonce(): string {
   return value;
 }
 
+/** What the page needs to know about the profile beside the code. */
+export interface MenuProfile {
+  exists: boolean;
+  /** ISO timestamp of the file's last write, when the host can report one. */
+  updated?: string;
+}
+
 /**
  * The panel tab that sits beside Terminal: shortcuts to every command, and the extension's
  * settings in a form the reader can change without leaving the workspace.
@@ -124,11 +131,20 @@ container gives it, and each type with what it injects, inherits and constructs.
   <button id="show">Show dependency graph</button>
   <button id="reanalyze" class="secondary">Re-analyse now</button>
   <button id="export" class="secondary">Export JSON</button>
-  <button id="profile-initialize" class="secondary">Set up repository profile</button>
-  <button id="profile-import" class="secondary">Import profile reply</button>
   <button id="open-settings" class="secondary">Open VS Code settings</button>
   <button id="debug" class="secondary">Debug report</button>
 </div>
+
+<h2>Repository profile</h2>
+<p class="purpose">The profile records what <i>this</i> repository's conventions actually are — what marks a
+service, how registration happens, which types start the application — so the graph reads your code
+instead of guessing. It is a file beside the code, so it can be reviewed and committed.</p>
+<div class="actions">
+  <button id="profile-refresh" hidden>Update repository profile</button>
+  <button id="profile-initialize">Set up repository profile</button>
+  <button id="profile-import" class="secondary">Import profile reply</button>
+</div>
+<div id="profile-state" class="status" role="status"></div>
 
 <h2>Commands</h2>
 <table>
@@ -168,6 +184,13 @@ container gives it, and each type with what it injects, inherits and constructs.
         anything: what marks a service, what marks a view model, how registration happens, which
         types start the application, and which files matter, each question quoting this repository's
         own types, namespaces and calls. The answer is committed as <code>csharp-xaml-graph.profile.json</code>.</td>
+  </tr>
+  <tr>
+    <td class="key">Update Repository Profile</td>
+    <td>Command Palette, or <b>Update repository profile</b> above</td>
+    <td>Asks the assistant what this repository does that the profile does not yet record, quoting the
+        conventions already written and the evidence for them, so an existing profile is extended
+        rather than replaced. Runs the setup instead when there is no profile to update.</td>
   </tr>
   <tr>
     <td class="key">Import Profile Reply</td>
@@ -241,6 +264,7 @@ setting at its default and it follows the extension instead.</p>
   document.getElementById('reanalyze').addEventListener('click', () => post('command', { command: 'refresh' }));
   document.getElementById('export').addEventListener('click', () => post('command', { command: 'export' }));
   document.getElementById('profile-initialize').addEventListener('click', () => post('command', { command: 'profileInitialize' }));
+  document.getElementById('profile-refresh').addEventListener('click', () => post('command', { command: 'profileRefresh' }));
   document.getElementById('profile-import').addEventListener('click', () => post('command', { command: 'profileImport' }));
   document.getElementById('open-settings').addEventListener('click', () => post('command', { command: 'openSettings' }));
   document.getElementById('debug').addEventListener('click', () => post('command', { command: 'debug' }));
@@ -261,8 +285,29 @@ setting at its default and it follows the extension instead.</p>
 
   document.getElementById('reset').addEventListener('click', () => post('reset'));
 
+  // The host answers with whether a profile exists, so the panel offers Update instead of Set up
+  // without the extension having to render the page twice.
+  const showProfile = (profile) => {
+    const exists = Boolean(profile && profile.exists);
+    document.getElementById('profile-refresh').hidden = !exists;
+    document.getElementById('profile-initialize').hidden = exists;
+    const line = document.getElementById('profile-state');
+    if (exists) {
+      const when = profile.updated ? new Date(profile.updated) : undefined;
+      line.textContent = 'Using csharp-xaml-graph.profile.json'
+        + (when && !Number.isNaN(when.valueOf()) ? \`, last updated \${when.toLocaleString()}\` : '')
+        + '. Update adds what the file does not record yet.';
+      return;
+    }
+    line.textContent = 'No profile yet, so the graph is reading this workspace with the built-in conventions.';
+  };
+  post('profileState');
+
   window.addEventListener('message', (event) => {
     const message = event.data || {};
+    if (message.type === 'profile') {
+      showProfile(message.profile);
+    }
     if (message.type === 'saved') {
       say('Settings saved for this workspace.');
       if (message.settings) {
@@ -285,6 +330,7 @@ setting at its default and it follows the extension instead.</p>
 export type MenuMessage =
   | { type: 'command'; command: string }
   | { type: 'save'; settings: MenuSettings }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'profileState' };
 
 

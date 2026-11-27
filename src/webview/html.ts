@@ -184,7 +184,30 @@ function legendMarkup(): string {
         <h3>Reading the layout</h3>
         <p><b>Packed (auto)</b> arranges each connected piece internally, then tiles the pieces across
         and down the panel. A dependency graph is many small shapes, not one big one, so this fills the
-        space instead of stacking into a single column.</p>
+        space instead of stacking into a single column. Reach for it when you want to follow one chain
+        of types rather than survey the modules.</p>
+        <p><b>Grid (by module)</b> is the default. Every module gets a card of its own, and the cards
+        are tiled in the order chosen in the <b>Cards</b> dropdown, so the whole workspace reads as a map
+        instead of a field of dots. Inside a card the layers stack top to bottom — screens, then view
+        models, then services and models — and types are ordered so that a type sits next to the types it
+        depends on.</p>
+        <p><b>Cards are controllable.</b> The header says how many types the card holds and how many
+        problems it has. <b>Click</b> the header to show only that module. <b>Drag</b> the header to move
+        the card, and it stays where you put it. The <b>chevron</b> folds the card to its frame without
+        disturbing the map. The <b>⋯</b> button, or a right-click on the header, opens the card menu:
+        show only this card, fold it, filter the Module list to it, centre on it, or copy its name.</p>
+        <p><b>Card ports.</b> A card with links that leave it carries a connector, fixed just below its
+        <b>bottom centre</b> and outside the card, so it never covers a type. A card whose links all stay
+        inside it has no connector at all — there is nothing to report. The connector holds one port per
+        line type crossing the card, each with a glyph for the type and the number of links through it
+        (<code>out/in</code> when the card both sends and receives). Clicking a port switches that line
+        type off or on, exactly like the same name in <b>Layers &amp; edges</b>; a filtered type stays on
+        the connector — dimmed, dashed, still counted — so one click brings it back.</p>
+        <p><b>How the lines run.</b> A cable never crosses a card. It leaves the underside of its port,
+        runs the empty band under its row, and climbs into the far card's port from below; a link between
+        two rows changes row in the gap between the columns. If a card is taller than its neighbours, or
+        has been dragged into the band, the run is moved to the nearest channel that clears it. Each run
+        keeps a lane of its own, so parallel links stay separate instead of merging into one line.</p>
         <p><b>Dim others.</b> Clicking a type fades everything that is not its immediate neighbour, so one
         tree can be read inside a picture of hundreds of nodes. Click empty canvas to bring the rest back.</p>
         <p><b>Names.</b> A long name is shortened in its middle, keeping the end that tells two similar
@@ -238,13 +261,18 @@ export function renderHtml(context: HtmlContext): string {
       <input id="search" type="search" placeholder="Filter by name, namespace or module  (Esc clears)" />
       <label class="field">Module<select id="module" title="Restrict the graph to one module"></select></label>
       <label class="field">Layout<select id="layout" title="How the nodes are arranged">
+        <option value="grid">Grid (by module)</option>
         <option value="packed">Packed (auto)</option>
         <option value="layered-lr">Layered →</option>
         <option value="layered-tb">Layered ↓</option>
         <option value="force">Force</option>
         <option value="radial">Radial</option>
-        <option value="grid">Grid</option>
         <option value="circle">Circle</option>
+      </select></label>
+      <label class="field">Cards<select id="card-order" title="Where each module's card sits in the map">
+        <option value="name">By name</option>
+        <option value="size">By size</option>
+        <option value="problems">By problems</option>
       </select></label>
       <label class="field">Density<select id="density" title="Node size and spacing">
         <option value="compact">Compact</option>
@@ -270,6 +298,7 @@ export function renderHtml(context: HtmlContext): string {
       <label class="check"><input id="dim-selection" type="checkbox" title="Fade everything outside the selected type's neighbourhood" />Dim others</label>
       <label class="check"><input id="group-captions" type="checkbox" title="Name each packed group over the canvas" />Group captions</label>
       <label class="check"><input id="module-frames" type="checkbox" title="Outline each module's region where it is coherent" />Module frames</label>
+      <label class="check"><input id="card-ports" type="checkbox" title="Converge the links between modules onto card ports, drawn as counted trunks" />Card ports</label>
       <label class="check"><input id="island-tray" type="checkbox" title="Collect the groups with an unlinked view into one band" />Unlinked band</label>
     </div>
 
@@ -278,6 +307,8 @@ export function renderHtml(context: HtmlContext): string {
               title="Choose which node layers and edge kinds are visible">Layers &amp; edges</button>
       <button id="legend-open" type="button" title="What the shapes, colours and lines mean">Legend</button>
       <button id="fit" type="button" title="Frame the visible graph">Fit</button>
+      <button id="expand-bands" type="button" hidden
+              title="Widen the cable band under each row so every run keeps its own lane">Widen cable bands</button>
       <button id="repack" type="button" hidden
               title="Put every unpacked group back into the packed tiles">Re-pack groups</button>
       <span id="unpack-status" class="unpack-status" hidden></span>

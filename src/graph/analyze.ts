@@ -693,14 +693,21 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
   const ranked = [...allNodes].sort((left, right) =>
     priority(left) - priority(right) || (degree.get(right.id) ?? 0) - (degree.get(left.id) ?? 0));
 
-  const kept = ranked.length > maxNodes ? new Set(ranked.slice(0, maxNodes).map((node) => node.id)) : null;
-  const nodesInModel = kept ? ranked.filter((node) => kept.has(node.id)) : ranked;
+  const kept = ranked.length > maxNodes ? new Set(ranked.slice(0, maxNodes).map((node) => node.id)) : null;  const nodesInModel = kept ? ranked.filter((node) => kept.has(node.id)) : ranked;
 
   /* The canvas shows one name per type, so two types sharing one are indistinguishable there: `App`
      exists in the app, in the mock service and in the deployment tool. `label` itself must stay the
      simple name — the symbol search matches against it and finding titles read from it — so the
      disambiguation lives in `displayLabel`, which only the canvas uses. Two types in the *same*
      module would still collide on the module name, so that case falls back to the full name. */
+  const namespaceTail = (fullName: string): string => {
+    const segments = fullName.split('.');
+    // Drop the type's own name, then keep the nearest namespace segment that actually says something.
+    segments.pop();
+    const tail = segments[segments.length - 1];
+    return tail && !tail.startsWith('(') ? tail : fullName;
+  };
+
   const labelCounts = new Map<string, number>();
   const labelAndModule = new Map<string, number>();
   for (const node of nodesInModel) {
@@ -713,10 +720,12 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
       return node;
     }
     // A placeholder module ("(root)" for a file at the repository root, "(external)" for a framework
-    // type) says nothing about where the type lives, so a repeated label falls back to the full name.
+    // type) says nothing about where the type lives, so the qualifier comes from the namespace
+    // instead. The full name is the last resort: on the canvas it is long enough to cover its
+    // neighbours, which is worse than a short qualifier that is only sometimes ambiguous.
     const placeholder = !node.module || node.module.startsWith('(');
     const shared = (labelAndModule.get(`${node.label}|${node.module}`) ?? 0) > 1;
-    const suffix = shared || placeholder ? node.fullName : node.module;
+    const suffix = shared ? node.fullName : placeholder ? namespaceTail(node.fullName) : node.module;
     return { ...node, displayLabel: `${node.label} · ${suffix}` };
   });
   const finalEdges = kept ? edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)) : edges;

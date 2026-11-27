@@ -168,8 +168,12 @@ describe('boot', () => {
     expect(typeof (window as unknown as { acquireVsCodeApi: unknown }).acquireVsCodeApi).toBe('function');
   });
 
-  it('starts on the packed layout with the MVVM layer set and seven edge kinds', () => {
-    expect(el<HTMLSelectElement>('layout').value).toBe('packed');
+  it('starts on the grid layout with the MVVM layer set and seven edge kinds', () => {
+    // The harness resets to Packed so the packed-specific suites stay stable; the declared default is
+    // the first option in the markup, which is what a fresh panel opens on.
+    expect(el<HTMLSelectElement>('layout').querySelector('option')?.value).toBe('grid');
+    expect(el<HTMLSelectElement>('card-order').value).toBe('name');
+    expect(el<HTMLInputElement>('card-ports').checked).toBe(true);
     expect(el<HTMLSelectElement>('density').value).toBe('normal');
     expect(el<HTMLSelectElement>('labels').value).toBe('zoom');
     expect(el<HTMLSelectElement>('depth').value).toBe('1');
@@ -370,6 +374,78 @@ describe('layout controls', () => {
       change('layout', layout);
       expect(Number.isFinite(node('N.Views.SamplePage').position().x)).toBe(true);
     }
+  });
+
+  it('keeps each module’s types in one block and captions the block', async () => {
+    const twoModules = graphModel({
+      nodes: [
+        graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+        graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha' }),
+        graphNode({ id: 'N.Alpha.Service', label: 'AlphaService', layer: 'service', module: 'Alpha' }),
+        graphNode({ id: 'N.Beta.View', label: 'BetaView', layer: 'view', module: 'Beta' }),
+        graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+        graphNode({ id: 'N.Beta.Service', label: 'BetaService', layer: 'service', module: 'Beta' }),
+      ],
+      edges: [
+        graphEdge({ id: 'a1', source: 'N.Alpha.View', target: 'N.Alpha.VM', kind: 'injects' }),
+        graphEdge({ id: 'a2', source: 'N.Alpha.VM', target: 'N.Alpha.Service', kind: 'injects' }),
+        graphEdge({ id: 'b1', source: 'N.Beta.View', target: 'N.Beta.VM', kind: 'injects' }),
+        graphEdge({ id: 'b2', source: 'N.Beta.VM', target: 'N.Beta.Service', kind: 'injects' }),
+      ],
+    });
+
+    await load(twoModules);
+    click('preset-all');
+    change('layout', 'grid');
+    await tick(10);
+
+    const box = (ids: string[]): { minX: number; maxX: number; minY: number; maxY: number } => {
+      const points = ids.map((id) => node(id).position());
+      return {
+        minX: Math.min(...points.map((at) => at.x)),
+        maxX: Math.max(...points.map((at) => at.x)),
+        minY: Math.min(...points.map((at) => at.y)),
+        maxY: Math.max(...points.map((at) => at.y)),
+      };
+    };
+    const alpha = box(['N.Alpha.View', 'N.Alpha.VM', 'N.Alpha.Service']);
+    const beta = box(['N.Beta.View', 'N.Beta.VM', 'N.Beta.Service']);
+    const apart = alpha.maxX < beta.minX || beta.maxX < alpha.minX
+      || alpha.maxY < beta.minY || beta.maxY < alpha.minY;
+    expect(apart).toBe(true);
+
+    const captions = [...document.querySelectorAll('.card .card-title')]
+      .map((entry) => entry.textContent)
+      .sort();
+    expect(captions).toEqual(['Alpha', 'Beta']);
+    // The block is the group, so the per-shape captions step aside rather than drawing on top of it.
+    expect(document.querySelectorAll('.overlay-frame-group').length).toBe(0);
+    expect(document.querySelectorAll('.overlay-frame-module').length).toBe(0);
+  });
+
+  it('badges each card with its size and its problems', async () => {    const mixed = graphModel({
+      nodes: [
+        graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+        graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha', problemCount: 2 }),
+        graphNode({ id: 'N.Beta.View', label: 'BetaView', layer: 'view', module: 'Beta' }),
+      ],
+      edges: [graphEdge({ id: 'a1', source: 'N.Alpha.View', target: 'N.Alpha.VM', kind: 'injects' })],
+    });
+
+    await load(mixed);
+    click('preset-all');
+    change('layout', 'grid');
+    await tick(10);
+
+    const alpha = [...document.querySelectorAll('.card')]
+      .find((card) => card.querySelector('.card-title')?.textContent === 'Alpha');
+    expect(alpha?.querySelector('.card-badge')?.textContent).toBe('2');
+    expect(alpha?.querySelector('.card-badge-problem')?.textContent).toBe('2');
+    expect(alpha?.querySelector('.card-mix')?.textContent).toContain('1 view');
+
+    const beta = [...document.querySelectorAll('.card')]
+      .find((card) => card.querySelector('.card-title')?.textContent === 'Beta');
+    expect((beta?.querySelector('.card-badge-problem') as HTMLElement | null)?.hidden).toBe(true);
   });
 
   it('changes density and redraws with a new node size', () => {
@@ -1505,6 +1581,532 @@ describe('main: regions painted over the canvas', () => {
     const band = document.querySelector('.overlay-frame-island');
     expect(band).not.toBeNull();
     expect(band?.textContent).toContain('Nothing links these');
+  });
+});
+
+describe('module cards', () => {
+  /** Two modules joined by one crossing, which is the smallest map with a trunk between two cards. */
+  const twoCards = (): GraphModel => graphModel({
+    nodes: [
+      graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+      graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha' }),
+      graphNode({ id: 'N.Alpha.Service', label: 'AlphaService', layer: 'service', module: 'Alpha', problemCount: 1 }),
+      graphNode({ id: 'N.Beta.View', label: 'BetaView', layer: 'view', module: 'Beta' }),
+      graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+    ],
+    edges: [
+      graphEdge({ id: 'a1', source: 'N.Alpha.View', target: 'N.Alpha.VM', kind: 'injects' }),
+      graphEdge({ id: 'a2', source: 'N.Alpha.VM', target: 'N.Alpha.Service', kind: 'injects' }),
+      graphEdge({ id: 'b1', source: 'N.Beta.View', target: 'N.Beta.VM', kind: 'injects' }),
+      graphEdge({ id: 'x1', source: 'N.Alpha.VM', target: 'N.Beta.VM', kind: 'reference' }),
+      graphEdge({ id: 'x2', source: 'N.Alpha.View', target: 'N.Beta.View', kind: 'reference' }),
+    ],
+  });
+
+  const showGrid = async (next: GraphModel = twoCards()): Promise<void> => {
+    await load(next);
+    // Module state outlives a test: an earlier case may have switched the ports off.
+    const ports = el<HTMLInputElement>('card-ports');
+    if (!ports.checked) {
+      ports.checked = true;
+      ports.dispatchEvent(new Event('change'));
+    }
+    change('layout', 'grid');
+    await tick(10);
+    // Nor may a card stay folded: its fold shrinks the frame, and the view below depends on it.
+    for (const folded of [...document.querySelectorAll<HTMLButtonElement>('.card-collapsed .card-chevron')]) {
+      folded.click();
+    }
+    await tick(10);
+    click('preset-all');
+    await tick(20);
+    // Fitting to the types leaves a two-card picture at the maximum zoom, which puts a card outside
+    // the viewport — and a card outside the viewport is not painted. Pin a readable 1:1 view instead.
+    core.zoom(1);
+    core.pan({ x: 60, y: 60 });
+    await tick(20);
+  };
+
+  const cardFor = (title: string): HTMLDivElement => {
+    const found = [...document.querySelectorAll<HTMLDivElement>('.card')]
+      .find((card) => card.querySelector('.card-title')?.textContent === title);
+    if (!found) {
+      throw new Error(`No card titled "${title}": ${[...document.querySelectorAll('.card-title')].map((entry) => entry.textContent)}`);
+    }
+    return found;
+  };
+
+  const press = (element: Element, type: string, x: number, y: number): void => {
+    // jsdom's PointerEvent drops the mouse coordinates, so the pointer gestures are driven with a
+    // MouseEvent carrying the same fields the handlers read. `buttons: 1` is what a held press looks
+    // like: a move with no button down is treated as a release the header never heard about.
+    element.dispatchEvent(new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+    }));
+  };
+
+  it('draws one card per module with its header', async () => {
+    await showGrid();
+    expect([...document.querySelectorAll('.card .card-title')].map((entry) => entry.textContent).sort())
+      .toEqual(['Alpha', 'Beta']);
+  });
+
+  it('shows only the clicked card’s types', async () => {
+    await showGrid();
+    press(cardFor('Alpha').querySelector('.card-header') as Element, 'pointerdown', 10, 10);
+    press(cardFor('Alpha').querySelector('.card-header') as Element, 'pointerup', 10, 10);
+    await tick(10);
+
+    expect(node('N.Alpha.VM').nonempty()).toBe(true);
+    expect(node('N.Beta.VM').nonempty()).toBe(false);
+    expect(el('focus-bar').textContent).toContain('Alpha');
+  });
+
+  it('folds a card to its header without moving the map', async () => {
+    await showGrid();
+    const alpha = cardFor('Alpha');
+    const before = alpha.style.left;
+    const fullHeight = parseFloat(alpha.style.height);
+    const betaBefore = { ...node('N.Beta.VM').position() };
+
+    (alpha.querySelector('.card-chevron') as HTMLButtonElement).click();
+    await tick(10);
+
+    expect(node('N.Alpha.VM').hasClass('card-hidden')).toBe(true);
+    // The frame itself collapses to the header, not just its contents.
+    expect(parseFloat(cardFor('Alpha').style.height)).toBeLessThan(fullHeight / 2);
+    expect(cardFor('Alpha').classList.contains('card-collapsed')).toBe(true);
+    // The rest of the map has not moved.
+    expect(cardFor('Alpha').style.left).toBe(before);
+    expect(node('N.Beta.VM').position()).toEqual(betaBefore);
+
+    (cardFor('Alpha').querySelector('.card-chevron') as HTMLButtonElement).click();
+    await tick(10);
+    expect(node('N.Alpha.VM').hasClass('card-hidden')).toBe(false);
+    expect(parseFloat(cardFor('Alpha').style.height)).toBeCloseTo(fullHeight, 0);
+  });
+
+  it("keeps a folded card's connector, so it still says how much crosses it", async () => {
+    await showGrid();
+    const alpha = cardFor('Alpha');
+    const ports = alpha.querySelectorAll('.card-port-cell').length;
+    expect(ports).toBeGreaterThan(0);
+
+    (alpha.querySelector('.card-chevron') as HTMLButtonElement).click();
+    await tick(10);
+
+    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
+    expect(connector.hidden).toBe(false);
+    expect(cardFor('Alpha').querySelectorAll('.card-port-cell').length).toBe(ports);
+    // Folded, the connector hangs below the header rather than below a block of types.
+    expect(parseFloat(connector.style.top)).toBeGreaterThan(parseFloat(cardFor('Alpha').style.height) - 2);
+  });
+
+  it('offers the card actions from its menu button', async () => {
+    await showGrid();
+    (cardFor('Beta').querySelector('.card-more') as HTMLButtonElement).click();
+
+    const menu = el<HTMLDivElement>('node-menu');
+    expect(menu.hidden).toBe(false);
+    expect(menu.textContent).toContain('Show only this card');
+    expect(menu.textContent).toContain('Fold this card');
+
+    click('node-menu');
+    const item = [...menu.querySelectorAll<HTMLButtonElement>('.menu-item')]
+      .find((button) => button.textContent?.includes('Show only this card'));
+    item?.click();
+    await tick(10);
+
+    expect(node('N.Beta.VM').nonempty()).toBe(true);
+    expect(node('N.Alpha.VM').nonempty()).toBe(false);
+  });
+
+  it('moves a card, and its types, when its header is dragged', async () => {
+    await showGrid();
+    const header = cardFor('Beta').querySelector('.card-header') as Element;
+    // cytoscape hands back a live position object, so a snapshot has to be copied to survive the drag.
+    const before = { ...node('N.Beta.VM').position() };
+    const left = cardFor('Beta').style.left;
+
+    press(header, 'pointerdown', 100, 100);
+    press(header, 'pointermove', 140, 130);
+    press(header, 'pointerup', 140, 130);
+    await tick(10);
+
+    const after = node('N.Beta.VM').position();
+    expect(after.x).toBeGreaterThan(before.x);
+    expect(after.y).toBeGreaterThan(before.y);
+    expect(cardFor('Beta').style.left).not.toBe(left);
+    // A drag is not a click: the map is still showing both modules.
+    expect(node('N.Alpha.VM').nonempty()).toBe(true);
+  });
+
+  it('converges crossings onto the connector and draws them as one cable per line type', async () => {
+    await showGrid();
+    const cells = [...document.querySelectorAll('.card-port-cell')];
+    expect(cells.length).toBeGreaterThan(0);
+    // Both crossings in the fixture are type references, so they share one kind and therefore one run.
+    expect(document.querySelectorAll('.card-cable').length).toBe(1);
+    const cables = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    expect(cables[0]?.getAttribute('stroke')).toBeTruthy();
+    // The lines themselves step aside, or they would cut straight across both cards.
+    expect(node('N.Alpha.VM').connectedEdges().filter('.cross-card').length).toBeGreaterThan(0);
+  });
+
+  it('branches each port back to the types inside its card', async () => {
+    await showGrid();
+    expect(document.querySelectorAll('.card-branch').length).toBeGreaterThan(0);
+    // The branch ends on a type, so it draws a ring there.
+    expect(document.querySelectorAll('.card-branch-end').length).toBeGreaterThan(0);
+    // A ring that lands on the connector has nothing to join, so none is drawn below the strip.
+    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
+    expect(connector).not.toBeNull();
+  });
+
+  it('scales the connector with the card instead of outgrowing it', async () => {
+    await showGrid();
+    const connector = cardFor('Alpha').querySelector('.card-connector') as HTMLDivElement;
+    // The chips are laid out in model units and the whole strip is scaled, so a chip cannot wrap into
+    // a column and cover the card's own types at any zoom.
+    expect(connector.style.transform).toContain('scale(');
+    expect(connector.style.transformOrigin).toMatch(/top left|left top/);
+    // Sized in model units, not screen pixels: the scale is what turns it into rendered size.
+    expect(parseFloat(connector.style.width)).toBeLessThan(300);
+  });
+
+  it('toggles a line type off from its port, the same as the Layers and edges filter', async () => {
+    await showGrid();
+    const reference = el<HTMLInputElement>('edge-reference');
+    expect(reference.checked).toBe(true);
+
+    const port = [...document.querySelectorAll<HTMLButtonElement>('.card-port-cell')]
+      .find((cell) => (cell.getAttribute('title') ?? '').startsWith('reference'));
+    expect(port).toBeDefined();
+    port?.click();
+    await tick(10);
+
+    expect(reference.checked).toBe(false);
+
+    // And back on again, because the map depends on module state the next case inherits.
+    const again = [...document.querySelectorAll<HTMLButtonElement>('.card-port-cell')]
+      .find((cell) => (cell.getAttribute('title') ?? '').startsWith('reference'));
+    again?.click();
+    await tick(10);
+    expect(reference.checked).toBe(true);
+  });
+
+  it('brings the plain crossing lines back when card ports are switched off', async () => {
+    await showGrid();
+    const box = el<HTMLInputElement>('card-ports');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    await tick(10);
+
+    expect(document.querySelectorAll('.card-port-cell').length).toBe(0);
+    expect(document.querySelectorAll('.card-cable').length).toBe(0);
+    expect(node('N.Alpha.VM').nonempty()).toBe(true);
+  });
+
+  it('offers the band button only while a band runs out of lanes', async () => {
+    // Three modules in one row, joined every way by several line types: more runs in that band than
+    // its reserved height holds.
+    const crowded = graphModel({
+      nodes: [
+        graphNode({ id: 'N.A.View', label: 'AView', layer: 'view', module: 'Alpha' }),
+        graphNode({ id: 'N.A.VM', label: 'AVM', layer: 'viewmodel', module: 'Alpha' }),
+        graphNode({ id: 'N.B.View', label: 'BView', layer: 'view', module: 'Beta' }),
+        graphNode({ id: 'N.B.VM', label: 'BVM', layer: 'viewmodel', module: 'Beta' }),
+        graphNode({ id: 'N.C.View', label: 'CView', layer: 'view', module: 'Gamma' }),
+        graphNode({ id: 'N.C.VM', label: 'CVM', layer: 'viewmodel', module: 'Gamma' }),
+      ],
+      edges: [
+        graphEdge({ id: 'a1', source: 'N.A.View', target: 'N.A.VM', kind: 'injects' }),
+        graphEdge({ id: 'b1', source: 'N.B.View', target: 'N.B.VM', kind: 'injects' }),
+        graphEdge({ id: 'c1', source: 'N.C.View', target: 'N.C.VM', kind: 'injects' }),
+        ...(['injects', 'binds', 'resolves', 'getservice', 'constructs', 'field'] as const).flatMap((kind, index) => [
+          graphEdge({ id: `ab${index}`, source: 'N.A.VM', target: 'N.B.VM', kind }),
+          graphEdge({ id: `ac${index}`, source: 'N.A.View', target: 'N.C.View', kind }),
+          graphEdge({ id: `bc${index}`, source: 'N.B.View', target: 'N.C.VM', kind }),
+        ]),
+      ],
+    });
+
+    await load(crowded);
+    click('preset-all');
+    // Card ports and band width are module state that outlives a test; a previous case may have left
+    // the ports off or the band wide.
+    const ports = el<HTMLInputElement>('card-ports');
+    if (!ports.checked) {
+      ports.checked = true;
+      ports.dispatchEvent(new Event('change'));
+    }
+    const existing = el<HTMLButtonElement>('expand-bands');
+    if (!existing.hidden && existing.textContent === 'Compact cable bands') {
+      existing.click();
+      await tick(10);
+    }
+    change('layout', 'grid');
+    await tick(10);
+
+    const button = el<HTMLButtonElement>('expand-bands');
+    expect(button.hidden).toBe(false);
+    expect(button.textContent).toBe('Widen cable bands');
+
+    button.click();
+    await tick(10);
+    // Widened, it offers the way back rather than vanishing.
+    expect(el<HTMLButtonElement>('expand-bands').textContent).toBe('Compact cable bands');
+    expect(el<HTMLButtonElement>('expand-bands').hidden).toBe(false);
+
+    el<HTMLButtonElement>('expand-bands').click();
+    await tick(10);
+    // Back to the compact band, the row is short of lanes again, so the offer returns.
+    expect(el<HTMLButtonElement>('expand-bands').textContent).toBe('Widen cable bands');
+    expect(el<HTMLButtonElement>('expand-bands').hidden).toBe(false);
+  });
+
+  it('hides the band button when every row fits', async () => {
+    await showGrid();
+    expect(el<HTMLButtonElement>('expand-bands').hidden).toBe(true);
+  });
+
+  it('stops following the pointer once the button is released away from the header', async () => {
+    await showGrid();
+    const header = cardFor('Beta').querySelector('.card-header') as Element;
+
+    press(header, 'pointerdown', 100, 100);
+    press(header, 'pointermove', 140, 130);
+    // The pointer has outrun the header and the button came up somewhere the header never hears
+    // about, so the next move arrives with nothing held.
+    window.dispatchEvent(new MouseEvent('pointermove', {
+      bubbles: true, cancelable: true, clientX: 400, clientY: 400, buttons: 0,
+    }));
+    await tick(10);
+    const parked = { ...node('N.Beta.VM').position() };
+
+    // Moving over the header afterwards must not move the card again.
+    press(header, 'pointermove', 500, 500);
+    await tick(10);
+    expect(node('N.Beta.VM').position()).toEqual(parked);
+    // And the map is still whole: the stray gesture did not solo a card either.
+    expect(node('N.Alpha.VM').nonempty()).toBe(true);
+  });
+
+  it('does not leave a card glued to the pointer after a release outside the header', async () => {
+    await showGrid();
+    const header = cardFor('Alpha').querySelector('.card-header') as Element;
+
+    press(header, 'pointerdown', 100, 100);
+    press(header, 'pointermove', 120, 120);
+    press(window as unknown as Element, 'pointerup', 120, 120);
+    await tick(10);
+    const parked = { ...node('N.Alpha.VM').position() };
+
+    press(header, 'pointermove', 300, 300);
+    await tick(10);
+    expect(node('N.Alpha.VM').position()).toEqual(parked);
+  });
+
+  it('hides the connector on a card with nothing crossing its border', async () => {
+    const selfContained = graphModel({
+      nodes: [
+        graphNode({ id: 'N.Solo.View', label: 'SoloView', layer: 'view', module: 'Solo' }),
+        graphNode({ id: 'N.Solo.VM', label: 'SoloViewModel', layer: 'viewmodel', module: 'Solo' }),
+      ],
+      edges: [graphEdge({ id: 's1', source: 'N.Solo.View', target: 'N.Solo.VM', kind: 'injects' })],
+    });
+
+    await load(selfContained);
+    click('preset-all');
+    change('layout', 'grid');
+    await tick(10);
+
+    const connector = cardFor('Solo').querySelector('.card-connector') as HTMLDivElement;
+    expect(connector.hidden).toBe(true);
+    expect(document.querySelectorAll('.card-cable').length).toBe(0);
+  });
+
+  it('keeps a card in the picture once the view pans away from it', async () => {
+    await showGrid();
+    expect(document.querySelectorAll('.card').length).toBe(2);
+    expect(document.querySelectorAll('.card-cable').length).toBeGreaterThan(0);
+
+    // The cable lives in model coordinates and is still drawn, so a card dropped from the layer
+    // when it left the viewport left that cable ending in mid-air.
+    core.pan({ x: -4000, y: -4000 });
+    await tick(20);
+
+    expect(document.querySelectorAll('.card').length).toBe(2);
+  });
+
+  it('never draws a cable across a card that is not one of its ends', async () => {
+    const crowded = graphModel({
+      nodes: [
+        graphNode({ id: 'N.A.View', label: 'AView', layer: 'view', module: 'Alpha' }),
+        graphNode({ id: 'N.A.VM', label: 'AViewModel', layer: 'viewmodel', module: 'Alpha' }),
+        graphNode({ id: 'N.B.View', label: 'BView', layer: 'view', module: 'Beta' }),
+        graphNode({ id: 'N.B.VM', label: 'BViewModel', layer: 'viewmodel', module: 'Beta' }),
+        // A tall third card, so a run in the band under the first row has something to go round.
+        graphNode({ id: 'N.C.View', label: 'CView', layer: 'view', module: 'Gamma' }),
+        graphNode({ id: 'N.C.VM', label: 'CViewModel', layer: 'viewmodel', module: 'Gamma' }),
+        graphNode({ id: 'N.C.Srv', label: 'CService', layer: 'service', module: 'Gamma' }),
+        graphNode({ id: 'N.C.Model', label: 'CModel', layer: 'model', module: 'Gamma' }),
+      ],
+      edges: [
+        graphEdge({ id: 'a1', source: 'N.A.View', target: 'N.A.VM', kind: 'injects' }),
+        graphEdge({ id: 'b1', source: 'N.B.View', target: 'N.B.VM', kind: 'injects' }),
+        graphEdge({ id: 'c1', source: 'N.C.View', target: 'N.C.VM', kind: 'injects' }),
+        graphEdge({ id: 'c2', source: 'N.C.VM', target: 'N.C.Srv', kind: 'injects' }),
+        graphEdge({ id: 'c3', source: 'N.C.Srv', target: 'N.C.Model', kind: 'injects' }),
+        graphEdge({ id: 'x1', source: 'N.A.VM', target: 'N.B.VM', kind: 'reference' }),
+        graphEdge({ id: 'x2', source: 'N.B.VM', target: 'N.C.VM', kind: 'reference' }),
+        graphEdge({ id: 'x3', source: 'N.A.View', target: 'N.C.Model', kind: 'reference' }),
+      ],
+    });
+
+    await load(crowded);
+    click('preset-all');
+    change('layout', 'grid');
+    await tick(10);
+
+    // Drag a card down into the cable band — the case that produced the crossing in the first place:
+    // the band is placed by the layout, and a moved card no longer respects it.
+    const target = [...document.querySelectorAll<HTMLDivElement>('.card')]
+      .find((card) => card.querySelector('.card-title')?.textContent === 'Alpha');
+    const header = target?.querySelector('.card-header');
+    expect(header).toBeDefined();
+    press(header!, 'pointerdown', 100, 100);
+    press(header!, 'pointermove', 100, 170);
+    press(header!, 'pointerup', 100, 170);
+    await tick(20);
+
+    // Read the drawn geometry back out of the DOM and check every segment against every card. The
+    // card rects are in rendered pixels and the route in model units, so both are taken to model
+    // units before they are compared.
+    const zoom = core.zoom();
+    const pan = core.pan();
+    const cards = [...document.querySelectorAll<HTMLDivElement>('.card')].map((card) => ({
+      key: card.querySelector('.card-title')?.textContent ?? '',
+      x: (parseFloat(card.style.left) - pan.x) / zoom,
+      y: (parseFloat(card.style.top) - pan.y) / zoom,
+      w: parseFloat(card.style.width) / zoom,
+      h: parseFloat(card.style.height) / zoom,
+    }));
+    expect(cards.length).toBeGreaterThanOrEqual(3);
+
+    const violations: string[] = [];
+    for (const cable of [...document.querySelectorAll<SVGPathElement>('.card-cable')]) {
+      const route = (cable.getAttribute('data-route') ?? '')
+        .split(' ')
+        .filter(Boolean)
+        .map((pair) => {
+          const [x, y] = pair.split(',').map(Number);
+          return { x: x ?? 0, y: y ?? 0 };
+        });
+      expect(route.length).toBeGreaterThan(1);
+
+      for (let index = 0; index + 1 < route.length; index += 1) {
+        const a = route[index]!;
+        const b = route[index + 1]!;
+        // The first and last segment dive into a connector, which lives below its card.
+        if (index === 0 || index + 2 >= route.length) {
+          continue;
+        }
+        for (const card of cards) {
+          const overlaps = Math.max(a.x, b.x) > card.x && Math.min(a.x, b.x) < card.x + card.w
+            && Math.max(a.y, b.y) > card.y && Math.min(a.y, b.y) < card.y + card.h;
+          if (overlaps) {
+            violations.push(`${card.key} (segment ${index})`);
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('keeps dragging when the card repaints and loses pointer capture mid-drag', async () => {
+    await showGrid();
+    const header = cardFor('Beta').querySelector('.card-header') as Element;
+    const before = { ...node('N.Beta.VM').position() };
+
+    press(header, 'pointerdown', 100, 100);
+    press(header, 'pointermove', 120, 110);
+    // Repainting re-orders the card layer, and moving a DOM node ends its pointer capture. That must
+    // not be read as the end of the gesture, or the drag dies on the first pixel moved.
+    header.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
+    press(header, 'pointermove', 220, 210);
+    press(header, 'pointerup', 220, 210);
+    await tick(10);
+
+    const after = node('N.Beta.VM').position();
+    expect(Math.abs(after.x - before.x)).toBeGreaterThan(20);
+    expect(Math.abs(after.y - before.y)).toBeGreaterThan(20);
+  });
+
+  it('does not touch the card layer on a repaint that changes nothing', async () => {
+    await showGrid();
+    const layer = document.querySelector('.card-layer') as HTMLDivElement;
+
+    // A drag repaints. Re-appending a card moves its node, which ends its pointer capture, so the
+    // layer must not be mutated at all when the order is already right.
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(layer, { childList: true });
+
+    const header = cardFor('Alpha').querySelector('.card-header') as Element;
+    press(header, 'pointerdown', 100, 100);
+    press(header, 'pointermove', 130, 130);
+    press(header, 'pointerup', 130, 130);
+    await tick(20);
+    observer.disconnect();
+
+    expect(mutations).toEqual([]);
+  });
+
+  it('re-orders the DOM without reordering the cable and branch layers', async () => {
+    await showGrid();
+    const layer = document.querySelector('.card-layer') as HTMLDivElement;
+    // The two SVG layers are created first and must stay behind every card.
+    expect(layer.children[0]!.classList.contains('card-cable-layer')).toBe(true);
+    expect(layer.children[1]!.classList.contains('card-branch-layer')).toBe(true);
+    const firstCardIndex = [...layer.children].findIndex((child) => child.classList.contains('card'));
+    expect(firstCardIndex).toBeGreaterThan(1);
+  });
+
+  it('re-orders the cards by size and by problem count', async () => {
+    await showGrid();
+
+    change('card-order', 'size');
+    await tick(10);
+    // Alpha holds three types and Beta two, so Alpha is placed first.
+    const first = [...document.querySelectorAll('.card-title')].map((entry) => entry.textContent);
+    expect(first.indexOf('Alpha')).toBeLessThan(first.indexOf('Beta'));
+
+    change('card-order', 'problems');
+    await tick(10);
+    expect(document.querySelectorAll('.card').length).toBe(2);
+  });
+
+  it('keeps a folded card folded when a filter changes', async () => {
+    await showGrid();
+    (cardFor('Alpha').querySelector('.card-chevron') as HTMLButtonElement).click();
+    await tick(10);
+    expect(node('N.Alpha.VM').hasClass('card-hidden')).toBe(true);
+
+    const serviceLayer = el<HTMLInputElement>('layer-service');
+    serviceLayer.checked = true;
+    serviceLayer.dispatchEvent(new Event('change'));
+    await tick(10);
+
+    const alpha = cardFor('Alpha');
+    expect(alpha.classList.contains('card-collapsed')).toBe(true);
+    expect(parseFloat(alpha.style.height)).toBeLessThanOrEqual(40);
   });
 });
 

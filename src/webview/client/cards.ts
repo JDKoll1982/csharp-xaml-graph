@@ -1,0 +1,1099 @@
+import type { EdgeKind } from '../../graph/model';
+import { EDGE_COLOUR } from './tooltip';
+
+/**
+ * The cards a module grid is drawn as, and the cable between them.
+ *
+ * Each card carries one connector, fixed at its bottom centre: a port per line type, each with a
+ * glyph, a count, and — inside the card — up to three branches back to the types on that line type.
+ * Cable leaves the bottom of a port, runs the empty band under its row, and climbs into the far
+ * card's port the same way, so no run is ever drawn over a card.
+ *
+ * Everything is DOM and SVG over the canvas, for the same reason the overlay is: a compound parent
+ * node would change the layout it is meant to annotate, and cytoscape has no text-only element. The
+ * cable and branch geometry is built once in model coordinates inside a transformed group, so a pan
+ * costs a transform rather than a rebuild.
+ */
+
+/** One port: a line type, how many links it carries each way, and where it lands inside the card. */
+export interface CardPortSpec {
+  kind: EdgeKind;
+  out: number;
+  in: number;
+  /** Positions, in model coordinates, of the types this port reaches inside the card. */
+  members: { x: number; y: number }[];
+  /** The line type is filtered out: the port is shown dimmed so it can be switched back on. */
+  hidden?: boolean;
+}
+
+export interface CardSpec {
+  key: string;
+  label: string;
+  /** Rectangle in model coordinates. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  nodeCount: number;
+  problems: number;
+  layers: { layer: string; count: number }[];
+  collapsed: boolean;
+  ports: CardPortSpec[];
+}
+
+/** One counted crossing between two cards. */
+export interface CardFlowSpec {
+  from: string;
+  to: string;
+  kind: EdgeKind;
+  count: number;
+}
+
+export interface CardTransform {
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+export interface CardSize {
+  width: number;
+  height: number;
+}
+
+/** What a paint found: whether the reserved band had room for every lane it needed. */
+export interface CardPaintResult {
+  overflow: boolean;
+  /** The busiest lane count in any one band. */
+  lanes: number;
+  /** Lanes one band holds at the current height. */
+  capacity: number;
+}
+
+export interface CardHooks {
+  onClick(key: string): void;
+  onMenu(key: string, clientX: number, clientY: number): void;
+  onToggleCollapse(key: string): void;
+  /** A header drag, in model units. */
+  onDrag(key: string, dx: number, dy: number): void;
+  onHover(key: string | null): void;
+  /** A port was clicked: toggle that line type in the filter. */
+  onPortClick(kind: EdgeKind): void;
+}
+
+export interface CardLayer {
+  paint(
+    cards: readonly CardSpec[],
+    flows: readonly CardFlowSpec[],
+    band: number,
+    transform: CardTransform,
+    size: CardSize,
+  ): CardPaintResult;
+  clear(): void;
+  cardKeys(): string[];
+}
+
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Point { x: number; y: number }
+
+const HEADER = 20;
+const CELL = 30;
+const CELL_H = 19;
+const PAD = 4;
+/** Distance between two runs sharing a band or a gutter. */
+const LANE_PITCH = 5.5;
+/** Room kept either side of the lanes inside a band. */
+const BAND_PADDING = 14;
+const MIN_BRANCH_WIDTH = 96;
+const MAX_BRANCHES = 3;
+/** Room a run keeps between itself and a card it has to go round. */
+const CARD_CLEARANCE = 8;
+
+/**
+ * The connector: bottom centre, OUTSIDE the card.
+ *
+ * Outside rather than inside because the card is full of types: a strip docked within the card had
+ * to be given a reserved band, and a card that used that band for its last row still put a type
+ * underneath the strip. Docked below the card it covers nothing, and the bottom edge it hangs from
+ * is exactly where the cable already leaves.
+ */
+export function connectorRect(card: Rect, count: number): Rect {
+  const fits = Math.max(1, Math.floor((card.w - 24) / CELL));
+  const columns = Math.min(Math.max(1, count), fits);
+  const rows = Math.ceil(Math.max(1, count) / columns);
+  const w = columns * CELL + PAD * 2;
+  const h = rows * CELL_H + PAD * 2;
+  return { x: card.x + card.w / 2 - w / 2, y: card.y + card.h + CONNECTOR_GAP, w, h };
+}
+
+/** Space between a card's bottom edge and its connector. */
+export const CONNECTOR_GAP = 6;
+
+/** The centre of each port cell, in the order the ports were given. */
+export function portPoints(rect: Rect, count: number): Point[] {
+  const columns = Math.max(1, Math.round((rect.w - PAD * 2) / CELL));
+  return Array.from({ length: count }, (_, index) => ({
+    x: rect.x + PAD + CELL / 2 + (index % columns) * CELL,
+    y: rect.y + PAD + CELL_H / 2 + Math.floor(index / columns) * CELL_H,
+  }));
+}
+
+/** Rows and columns of a laid-out map, and the empty space between them. */
+export interface CardGrid {
+  rowOf: Map<string, number>;
+  columnOf: Map<string, number>;
+  rows: number;
+  /** The centre of the band under a row. */
+  bandOf: (row: number) => number;
+  /** The centre of the gap between two columns, or round the outside of one column. */
+  gutterOf: (from: number, to: number) => number;
+}
+
+/** Cards whose tops are within this distance of each other are in the same row. */
+const ROW_TOLERANCE = 60;
+/** Cards whose lefts are within this distance of each other are in the same column. */
+const COLUMN_TOLERANCE = 48;
+
+/** Groups nearly-equal coordinates, keeping the lowest of each group. */
+function cluster(values: readonly number[], tolerance: number): number[] {
+  const sorted = [...new Set(values)].sort((left, right) => left - right);
+  const groups: number[] = [];
+  for (const value of sorted) {
+    const last = groups[groups.length - 1];
+    if (last === undefined || value - last > tolerance) {
+      groups.push(value);
+    }
+  }
+  return groups;
+}
+
+/** The nearest group to a value: a dragged card still belongs to the row it was dragged from. */
+function nearestGroup(groups: readonly number[], value: number): number {
+  let best = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  groups.forEach((group, index) => {
+    const distance = Math.abs(group - value);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  });
+  return best;
+}
+
+/**
+ * Derives the empty space a map of cards offers, from the rectangles rather than from the layout, so
+ * a dragged or folded card does not need anything recomputed.
+ *
+ * Rows and columns are clustered by proximity rather than by exact coordinate: a card dragged twenty
+ * pixels still belongs to its row, and — the bug this replaced — a card whose top no longer matched
+ * any row produced a `-1` index, an infinite band and a run drawn straight through the picture.
+ */
+export function cardGrid(cards: readonly (Rect & { key: string })[], band: number): CardGrid {
+  const rowGroups = cluster(cards.map((card) => card.y), ROW_TOLERANCE);
+  const columnGroups = cluster(cards.map((card) => card.x), COLUMN_TOLERANCE);
+
+  const rowOf = new Map<string, number>();
+  const columnOf = new Map<string, number>();
+  for (const card of cards) {
+    rowOf.set(card.key, nearestGroup(rowGroups, card.y));
+    columnOf.set(card.key, nearestGroup(columnGroups, card.x));
+  }
+
+  const inRow = (row: number): typeof cards => cards.filter((card) => rowOf.get(card.key) === row);
+  const inColumn = (column: number): typeof cards => cards.filter((card) => columnOf.get(card.key) === column);
+
+  const rowBottom = (row: number): number => {
+    const members = inRow(row);
+    return members.length === 0
+      ? (rowGroups[row] ?? 0) + band
+      : Math.max(...members.map((card) => card.y + card.h));
+  };
+  const columnRight = (column: number): number => {
+    const members = inColumn(column);
+    return members.length === 0
+      ? (columnGroups[column] ?? 0)
+      : Math.max(...members.map((card) => card.x + card.w));
+  };
+
+  return {
+    rowOf,
+    columnOf,
+    rows: rowGroups.length,
+    bandOf: (row) => rowBottom(row) + band / 2,
+    gutterOf: (from, to) => {
+      const left = Math.min(from, to);
+      const right = Math.max(from, to);
+      const rightEdge = columnRight(left);
+      if (left === right) {
+        // A run that stays in one column goes round the outside of it.
+        return right + 1 < columnGroups.length
+          ? (rightEdge + columnGroups[right + 1]!) / 2
+          : (columnGroups[left] ?? rightEdge) - band / 2;
+      }
+      return (rightEdge + (columnGroups[right] ?? rightEdge)) / 2;
+    },
+  };
+}
+
+/** Whether a horizontal span at `y` clears every obstacle. */
+function horizontalFree(
+  minX: number,
+  maxX: number,
+  y: number,
+  obstacles: readonly Rect[],
+  margin: number,
+): boolean {
+  return obstacles.every((obstacle) => !(
+    maxX > obstacle.x - margin && minX < obstacle.x + obstacle.w + margin
+    && y > obstacle.y - margin && y < obstacle.y + obstacle.h + margin
+  ));
+}
+
+/** Whether a vertical span at `x` clears every obstacle. */
+function verticalFree(
+  x: number,
+  minY: number,
+  maxY: number,
+  obstacles: readonly Rect[],
+  margin: number,
+): boolean {
+  return obstacles.every((obstacle) => !(
+    maxY > obstacle.y - margin && minY < obstacle.y + obstacle.h + margin
+    && x > obstacle.x - margin && x < obstacle.x + obstacle.w + margin
+  ));
+}
+
+/**
+ * Nudges a rectilinear run out of every card it would otherwise cross.
+ *
+ * The map already reserves a band under each row, but that is not enough once cards differ in height
+ * or the reader has dragged one: a run that looks like it is in the gap can still be inside a card.
+ *
+ * Each segment moves to the nearest free *channel* rather than to the far side of whichever card
+ * blocked it. Moving past one blocker can land in the next one, and a segment that simply hops to the
+ * far side of each blocker in turn ping-pongs between two neighbours and never settles — the tray has
+ * to be found, not guessed at.
+ */
+export function avoidCards(
+  points: readonly Point[],
+  obstacles: readonly Rect[],
+  margin: number,
+): Point[] {
+  const result = points.map((point) => ({ ...point }));
+  if (result.length < 2 || obstacles.length === 0) {
+    return result;
+  }
+
+  // Escapes that always exist: above everything, below everything, and either side of everything.
+  const top = Math.min(...obstacles.map((obstacle) => obstacle.y)) - margin;
+  const bottom = Math.max(...obstacles.map((obstacle) => obstacle.y + obstacle.h)) + margin;
+  const left = Math.min(...obstacles.map((obstacle) => obstacle.x)) - margin;
+  const right = Math.max(...obstacles.map((obstacle) => obstacle.x + obstacle.w)) + margin;
+
+  for (let pass = 0; pass < 4; pass += 1) {
+    let moved = false;
+
+    for (let index = 0; index < result.length - 1; index += 1) {
+      const start = result[index]!;
+      const end = result[index + 1]!;
+      const horizontal = Math.abs(start.y - end.y) < 0.01 && Math.abs(start.x - end.x) >= 0.01;
+      const vertical = Math.abs(start.x - end.x) < 0.01 && Math.abs(start.y - end.y) >= 0.01;
+      if (!horizontal && !vertical) {
+        continue;
+      }
+
+      if (horizontal) {
+        const minX = Math.min(start.x, end.x);
+        const maxX = Math.max(start.x, end.x);
+        if (horizontalFree(minX, maxX, start.y, obstacles, margin)) {
+          continue;
+        }
+        const candidates = [
+          start.y,
+          ...obstacles.flatMap((obstacle) => [
+            obstacle.y - margin,
+            obstacle.y + obstacle.h + margin,
+          ]),
+          top,
+          bottom,
+        ];
+        const free = candidates
+          .filter((candidate) => horizontalFree(minX, maxX, candidate, obstacles, margin))
+          .sort((first, second) => Math.abs(first - start.y) - Math.abs(second - start.y))[0];
+        if (free !== undefined && Math.abs(free - start.y) > 0.01) {
+          start.y = free;
+          end.y = free;
+          moved = true;
+        }
+      } else {
+        const minY = Math.min(start.y, end.y);
+        const maxY = Math.max(start.y, end.y);
+        if (verticalFree(start.x, minY, maxY, obstacles, margin)) {
+          continue;
+        }
+        const candidates = [
+          start.x,
+          ...obstacles.flatMap((obstacle) => [
+            obstacle.x - margin,
+            obstacle.x + obstacle.w + margin,
+          ]),
+          left,
+          right,
+        ];
+        const free = candidates
+          .filter((candidate) => verticalFree(candidate, minY, maxY, obstacles, margin))
+          .sort((first, second) => Math.abs(first - start.x) - Math.abs(second - start.x))[0];
+        if (free !== undefined && Math.abs(free - start.x) > 0.01) {
+          start.x = free;
+          end.x = free;
+          moved = true;
+        }
+      }
+    }
+
+    if (!moved) {
+      break;
+    }
+  }
+
+  return result;
+}
+
+/** Every segment of a run that passes through any of the given cards. */
+export function collidingCards(
+  points: readonly Point[],
+  cards: readonly (Rect & { key: string })[],
+): string[] {
+  const hits = new Set<string>();
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const start = points[index]!;
+    const end = points[index + 1]!;
+    const minX = Math.min(start.x, end.x);
+    const maxX = Math.max(start.x, end.x);
+    const minY = Math.min(start.y, end.y);
+    const maxY = Math.max(start.y, end.y);
+    for (const card of cards) {
+      if (maxX > card.x && minX < card.x + card.w && maxY > card.y && minY < card.y + card.h) {
+        hits.add(card.key);
+      }
+    }
+  }
+  return [...hits];
+}
+
+/** How many lanes one band holds at a given height. */
+export function bandCapacity(band: number): number {
+  return Math.max(1, Math.floor((band - BAND_PADDING) / LANE_PITCH));
+}
+
+/** Where one lane sits inside a band of `count` lanes. */
+export function laneOffset(index: number, count: number, capacity: number): number {
+  // Overflowing lanes are packed tighter rather than pushed into the next row's cable.
+  const pitch = count > capacity ? Math.max(2, (capacity * LANE_PITCH) / count) : LANE_PITCH;
+  return (index - (count - 1) / 2) * pitch;
+}
+
+/** The polyline a run takes, in model coordinates. */
+export function routeFlow(
+  from: { port: Point; card: Rect; row: number; column: number },
+  to: { port: Point; card: Rect; row: number; column: number },
+  grid: CardGrid,
+  offset: number,
+): Point[] {
+  // A run starts and ends at the underside of its port, which hangs below its card.
+  const start = { x: from.port.x, y: from.port.y + CELL_H / 2 };
+  const end = { x: to.port.x, y: to.port.y + CELL_H / 2 };
+  const bandFrom = Math.max(grid.bandOf(from.row), start.y + LANE_PITCH) + offset;
+
+  if (from.row === to.row) {
+    return [start, { x: start.x, y: bandFrom }, { x: end.x, y: bandFrom }, end];
+  }
+
+  const gutter = grid.gutterOf(from.column, to.column) + offset;
+  const bandTo = Math.max(grid.bandOf(to.row), end.y + LANE_PITCH) + offset;
+  return [
+    start,
+    { x: start.x, y: bandFrom },
+    { x: gutter, y: bandFrom },
+    { x: gutter, y: bandTo },
+    { x: end.x, y: bandTo },
+    end,
+  ];
+}
+
+/** Below this zoom the per-kind split is too small to read, so one run stands for a whole card pair. */
+const MERGE_BELOW_ZOOM = 0.55;
+
+/**
+ * Collapses the flows to one run per card pair when the picture is too small to read a colour.
+ *
+ * At overview zoom a card pair joined by four line types produced four parallel runs through the same
+ * band, which is where the hairball came from. The run keeps the dominant kind's colour and the pair's
+ * total count, so it still says who is coupled to whom.
+ */
+export function mergeFlows(flows: readonly CardFlowSpec[]): CardFlowSpec[] {
+  const merged = new Map<string, CardFlowSpec>();
+  for (const flow of flows) {
+    const key = `${flow.from}>${flow.to}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, { ...flow });
+    } else if (flow.count > existing.count) {
+      // The dominant kind names the run; the count is still the pair's total.
+      merged.set(key, { ...flow, count: existing.count + flow.count });
+    } else {
+      existing.count += flow.count;
+    }
+  }
+  return [...merged.values()];
+}
+export function cablePath(points: readonly Point[], radius: number): string {
+  if (points.length < 2) {
+    return '';
+  }
+  const parts: string[] = [`M ${round(points[0]!.x)} ${round(points[0]!.y)}`];
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const previous = points[index - 1]!;
+    const corner = points[index]!;
+    const next = points[index + 1]!;
+    const inLength = Math.hypot(corner.x - previous.x, corner.y - previous.y) || 1;
+    const outLength = Math.hypot(next.x - corner.x, next.y - corner.y) || 1;
+    const trim = Math.min(radius, inLength / 2, outLength / 2);
+    parts.push(
+      `L ${round(corner.x - ((corner.x - previous.x) / inLength) * trim)} ${round(corner.y - ((corner.y - previous.y) / inLength) * trim)}`,
+      `Q ${round(corner.x)} ${round(corner.y)} ${round(corner.x + ((next.x - corner.x) / outLength) * trim)} ${round(corner.y + ((next.y - corner.y) / outLength) * trim)}`,
+    );
+  }
+  const last = points[points.length - 1]!;
+  parts.push(`L ${round(last.x)} ${round(last.y)}`);
+  return parts.join(' ');
+}
+
+const round = (value: number): number => Math.round(value * 10) / 10;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** The glyph that identifies a line type, so a port is not just a colour. */
+function glyphMarkup(kind: EdgeKind, colour: string, size = 10): string {
+  switch (kind) {
+    case 'getservice':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><rect x="2" y="2" width="6" height="6" rx="1" fill="${colour}"/></svg>`;
+    case 'binds':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><rect x="2.4" y="2.4" width="5.2" height="5.2" rx="0.7" fill="${colour}" transform="rotate(45 5 5)"/></svg>`;
+    case 'injects':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><polygon points="5,1.2 8.4,3.1 8.4,6.9 5,8.8 1.6,6.9 1.6,3.1" fill="${colour}"/></svg>`;
+    case 'constructs':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><polygon points="5,1.4 8.6,7.6 1.4,7.6" fill="${colour}"/></svg>`;
+    case 'composes':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.8" fill="none" stroke="${colour}" stroke-width="1.9"/></svg>`;
+    case 'field':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><rect x="1.2" y="3.6" width="7.6" height="2.8" rx="1.4" fill="${colour}"/></svg>`;
+    case 'reference':
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><path d="M 2.4 2 L 7.4 5 L 2.4 8" fill="none" stroke="${colour}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case 'resolves':
+    default:
+      return `<svg width="${size}" height="${size}" viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.2" fill="${colour}"/></svg>`;
+  }
+}
+
+interface PaintedCard {
+  root: HTMLDivElement;
+  header: HTMLDivElement;
+  title: HTMLSpanElement;
+  count: HTMLSpanElement;
+  problems: HTMLSpanElement;
+  mix: HTMLSpanElement;
+  connector: HTMLDivElement;
+  ports: HTMLButtonElement[];
+  text: { title: string; count: string; problems: string; mix: string };
+  collapsed: boolean;
+  tiny: boolean;
+  titleless: boolean;
+}
+
+interface PaintedCable {
+  path: SVGPathElement;
+  kind: EdgeKind;
+}
+
+/**
+ * Creates the card layer inside `host`.
+ *
+ * The layer never takes a pointer event; the header and the port cells opt back in, because those are
+ * the two parts of a card that are not sitting on a type the reader may want to click.
+ */
+export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
+  const layer = document.createElement('div');
+  layer.className = 'card-layer';
+  layer.style.position = 'absolute';
+  layer.style.inset = '0';
+  layer.style.pointerEvents = 'none';
+  layer.style.overflow = 'hidden';
+  host.appendChild(layer);
+
+  const cableSvg = document.createElementNS(SVG_NS, 'svg');
+  cableSvg.setAttribute('class', 'card-cable-layer');
+  cableSvg.style.position = 'absolute';
+  cableSvg.style.inset = '0';
+  cableSvg.style.width = '100%';
+  cableSvg.style.height = '100%';
+  cableSvg.style.pointerEvents = 'none';
+  cableSvg.style.zIndex = '0';
+  const cableRoot = document.createElementNS(SVG_NS, 'g');
+  cableSvg.appendChild(cableRoot);
+  layer.appendChild(cableSvg);
+
+  // Branches belong to the card's own contents, so they are painted before the cards: a branch that
+  // covered the connector or a name was the worst of both.
+  const branchSvg = document.createElementNS(SVG_NS, 'svg');
+  branchSvg.setAttribute('class', 'card-branch-layer');
+  branchSvg.style.position = 'absolute';
+  branchSvg.style.inset = '0';
+  branchSvg.style.width = '100%';
+  branchSvg.style.height = '100%';
+  branchSvg.style.pointerEvents = 'none';
+  branchSvg.style.zIndex = '0';
+  const branchRoot = document.createElementNS(SVG_NS, 'g');
+  branchSvg.appendChild(branchRoot);
+  layer.appendChild(branchSvg);
+
+  const cards = new Map<string, PaintedCard>();
+  const cables = new Map<string, PaintedCable>();
+  /** Identity of the geometry currently built, so a pan does not rebuild it. */
+  let signature = '';
+  /** What the geometry currently drawn found, so a pan does not report an empty result. */
+  let lastResult: CardPaintResult = { overflow: false, lanes: 0, capacity: 1 };
+  let currentZoom = 1;
+
+  const cardFor = (spec: CardSpec): PaintedCard => {
+    const existing = cards.get(spec.key);
+    if (existing) {
+      return existing;
+    }
+
+    const root = document.createElement('div');
+    root.className = 'card';
+
+    const header = document.createElement('div');
+    header.className = 'card-header';
+    header.style.pointerEvents = 'auto';
+
+    const chevron = document.createElement('button');
+    chevron.type = 'button';
+    chevron.className = 'card-chevron';
+    chevron.title = 'Collapse or expand this card';
+    chevron.textContent = '▾';
+
+    const title = document.createElement('span');
+    title.className = 'card-title';
+
+    const count = document.createElement('span');
+    count.className = 'card-badge';
+
+    const problems = document.createElement('span');
+    problems.className = 'card-badge card-badge-problem';
+    problems.hidden = true;
+
+    const mix = document.createElement('span');
+    mix.className = 'card-mix';
+
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'card-more';
+    more.title = 'Card actions';
+    more.textContent = '⋯';
+
+    header.append(chevron, title, count, problems, more, mix);
+    root.appendChild(header);
+
+    const connector = document.createElement('div');
+    connector.className = 'card-connector';
+    connector.style.pointerEvents = 'none';
+    root.appendChild(connector);
+
+    layer.appendChild(root);
+
+    const key = spec.key;
+    chevron.addEventListener('click', (event) => {
+      event.stopPropagation();
+      hooks.onToggleCollapse(key);
+    });
+    more.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const bounds = more.getBoundingClientRect();
+      hooks.onMenu(key, bounds.left, bounds.bottom + 2);
+    });
+    header.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      hooks.onMenu(key, event.clientX, event.clientY);
+    });
+
+    let press: { x: number; y: number; moved: boolean; zoom: number; pointerId: number } | undefined;
+
+    /**
+     * Ends a press, however it ends.
+     *
+     * A press used to be ended only by a `pointerup` on the header itself. When the pointer outran
+     * the header and capture had not taken, that event went elsewhere and `press` stayed set — so the
+     * card kept following the pointer with no button held, and only a fresh click released it. The
+     * press now listens on the window, gives up when no button is down, and gives up when capture is
+     * lost, so it cannot outlive the gesture.
+     */
+    function finishPress(options: { click: boolean }): void {
+      if (!press) {
+        return;
+      }
+      const wasDrag = press.moved;
+      const pointerId = press.pointerId;
+      press = undefined;
+      window.removeEventListener('pointermove', onWindowMove);
+      window.removeEventListener('pointerup', onWindowUp);
+      window.removeEventListener('pointercancel', onWindowUp);
+      window.removeEventListener('blur', onWindowBlur);
+      try {
+        header.releasePointerCapture?.(pointerId);
+      } catch {
+        // Nothing was captured.
+      }
+      if (options.click && !wasDrag) {
+        hooks.onClick(key);
+      }
+    };
+
+    const onWindowMove = (event: PointerEvent): void => {
+      if (!press) {
+        return;
+      }
+      // No button down means the release happened somewhere this header never heard about.
+      if (event.buttons === 0) {
+        finishPress({ click: true });
+        return;
+      }
+      const dx = event.clientX - press.x;
+      const dy = event.clientY - press.y;
+      if (!press.moved && Math.hypot(dx, dy) < 4) {
+        return;
+      }
+      press.moved = true;
+      press.x = event.clientX;
+      press.y = event.clientY;
+      hooks.onDrag(key, dx / press.zoom, dy / press.zoom);
+    };
+    const onWindowUp = (): void => finishPress({ click: true });
+    const onWindowBlur = (): void => finishPress({ click: false });
+
+    header.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || (event.target as HTMLElement).closest('button')) {
+        return;
+      }
+      press = {
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        zoom: Math.max(0.01, currentZoom),
+        pointerId: event.pointerId,
+      };
+      try {
+        header.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Capture is an optimisation; the window listeners are what make the drag reliable.
+      }
+      window.addEventListener('pointermove', onWindowMove);
+      window.addEventListener('pointerup', onWindowUp);
+      window.addEventListener('pointercancel', onWindowUp);
+      window.addEventListener('blur', onWindowBlur);
+      event.preventDefault();
+    });
+
+    // Loss of capture is deliberately NOT the end of the press. Re-appending a card to the layer
+    // moves that DOM node, and moving a node releases its pointer capture — so during a drag, which
+    // repaints every frame, `lostpointercapture` fired on the first pixel and the card stopped
+    // following the pointer while the button was still down. The window listeners plus the
+    // `buttons === 0` check are the authority on when the gesture is over.
+
+    header.addEventListener('mouseenter', () => hooks.onHover(key));
+    header.addEventListener('mouseleave', () => hooks.onHover(null));
+
+    const entry: PaintedCard = {
+      root,
+      header,
+      title,
+      count,
+      problems,
+      mix,
+      connector,
+      ports: [],
+      text: { title: '', count: '', problems: '', mix: '' },
+      collapsed: false,
+      tiny: false,
+      titleless: false,
+    };
+    cards.set(spec.key, entry);
+    return entry;
+  };
+
+  /** Rebuilds the connector's port cells: colour, glyph, count, hover and the click that filters. */
+  const paintPorts = (spec: CardSpec, card: PaintedCard): void => {
+    const stamp = spec.ports.map((port) => `${port.kind}:${port.out}/${port.in}${port.hidden ? 'h' : ''}`).join('|');
+    if (card.connector.dataset.ports === stamp) {
+      return;
+    }
+    card.connector.dataset.ports = stamp;
+    card.connector.innerHTML = '';
+    card.ports = [];
+
+    for (const port of spec.ports) {
+      const colour = EDGE_COLOUR[port.kind] ?? '#8a8a8a';
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = `card-port-cell${port.hidden ? ' card-port-hidden' : ''}`;
+      cell.style.pointerEvents = 'auto';
+      cell.style.setProperty('--port-colour', colour);
+      const label = port.out > 0 && port.in > 0 ? `${port.out}/${port.in}` : String(port.out > 0 ? port.out : port.in);
+      cell.innerHTML = `<span class="card-port-glyph">${glyphMarkup(port.kind, colour)}</span>`
+        + `<span class="card-port-count">${label}</span>`;
+      cell.title = port.hidden
+        ? `${port.kind} — filtered out: ${port.out} leaving, ${port.in} arriving. Click to show it again.`
+        : `${port.kind} — ${port.out} leaving, ${port.in} arriving. Click to hide this line type.`;
+      cell.addEventListener('click', (event) => {
+        event.stopPropagation();
+        hooks.onPortClick(port.kind);
+      });
+      cell.addEventListener('mouseenter', () => {
+        layer.classList.add('card-kind-focused');
+        for (const cable of cables.values()) {
+          cable.path.classList.toggle('card-cable-active', cable.kind === port.kind);
+        }
+      });
+      cell.addEventListener('mouseleave', () => {
+        layer.classList.remove('card-kind-focused');
+        for (const cable of cables.values()) {
+          cable.path.classList.remove('card-cable-active');
+        }
+      });
+      card.connector.appendChild(cell);
+      card.ports.push(cell);
+    }
+  };
+
+  const applyCard = (spec: CardSpec, card: PaintedCard, box: Rect): void => {
+    card.root.style.left = `${Math.round(box.x)}px`;
+    card.root.style.top = `${Math.round(box.y)}px`;
+    card.root.style.width = `${Math.round(box.w)}px`;
+    card.root.style.height = `${Math.round(box.h)}px`;
+
+    const tiny = box.w < 130;
+    const titleless = box.w < 54;
+    if (tiny !== card.tiny) {
+      card.root.classList.toggle('card-tiny', tiny);
+      card.tiny = tiny;
+    }
+    if (titleless !== card.titleless) {
+      card.root.classList.toggle('card-titleless', titleless);
+      card.titleless = titleless;
+    }
+    if (card.collapsed !== spec.collapsed) {
+      card.root.classList.toggle('card-collapsed', spec.collapsed);
+      card.collapsed = spec.collapsed;
+      (card.header.querySelector('.card-chevron') as HTMLElement | null)?.replaceChildren(
+        document.createTextNode(spec.collapsed ? '▸' : '▾'),
+      );
+      // The mix of layers is a property of the types, which a folded card is not showing.
+      card.mix.hidden = spec.collapsed;
+    }
+
+    if (card.text.title !== spec.label) {
+      card.title.textContent = spec.label;
+      card.title.title = `${spec.label} — click to show only this module`;
+      card.text.title = spec.label;
+    }
+    const countText = String(spec.nodeCount);
+    if (card.text.count !== countText) {
+      card.count.textContent = countText;
+      card.count.title = `${spec.nodeCount} type${spec.nodeCount === 1 ? '' : 's'}`;
+      card.text.count = countText;
+    }
+    const problemText = spec.problems > 0 ? String(spec.problems) : '';
+    if (card.text.problems !== problemText) {
+      card.problems.textContent = problemText;
+      card.problems.hidden = problemText === '';
+      card.text.problems = problemText;
+    }
+    const mixText = spec.layers.map((entry) => `${entry.count} ${entry.layer}`).join(' · ');
+    if (card.text.mix !== mixText) {
+      card.mix.textContent = mixText;
+      card.mix.title = mixText;
+      card.text.mix = mixText;
+    }
+
+    paintPorts(spec, card);
+
+    // No crossing means no connector: a card whose every link stays inside itself has nothing to
+    // report, and an empty strip hanging under it would suggest otherwise.
+    if (spec.ports.length === 0) {
+      card.connector.hidden = true;
+      return;
+    }
+    // A folded card keeps its connector: the header alone would say what the module is but not how
+    // much crosses it, and the connector is one line tall.
+    card.connector.hidden = false;
+
+    // The connector is laid out in model units and then scaled as a whole, so its chips keep their
+    // proportions at every zoom. Sizing the chips in screen pixels instead made them outgrow the
+    // scaled box, wrap into a column and cover the card's own types.
+    const scale = box.w / spec.width;
+    const source = connectorRect({ x: spec.x, y: spec.y, w: spec.width, h: spec.height }, spec.ports.length);
+    card.connector.style.left = `${Math.round((source.x - spec.x) * scale)}px`;
+    card.connector.style.top = `${Math.round((source.y - spec.y) * scale)}px`;
+    card.connector.style.width = `${source.w}px`;
+    card.connector.style.height = `${source.h}px`;
+    card.connector.style.transform = `scale(${scale})`;
+    card.connector.style.transformOrigin = 'top left';
+  };
+
+  /** Rebuilds every cable and branch from the current cards and flows. */
+  const buildGeometry = (
+    specs: readonly CardSpec[],
+    flows: readonly CardFlowSpec[],
+    band: number,
+    zoom: number,
+  ): CardPaintResult => {
+    const drawnFlows = zoom < MERGE_BELOW_ZOOM ? mergeFlows(flows) : flows;
+    const rects = specs.map((spec) => ({ key: spec.key, x: spec.x, y: spec.y, w: spec.width, h: spec.height }));
+    const grid = cardGrid(rects, band);
+    const rectOf = new Map(rects.map((rect) => [rect.key, rect]));
+    const specOf = new Map(specs.map((spec) => [spec.key, spec]));
+
+    const perBand = new Map<number, number>();
+    const perGutter = new Map<number, number>();
+    for (const flow of drawnFlows) {
+      const fromRow = grid.rowOf.get(flow.from) ?? 0;
+      const toRow = grid.rowOf.get(flow.to) ?? 0;
+      const bandKey = Math.min(fromRow, toRow);
+      perBand.set(bandKey, (perBand.get(bandKey) ?? 0) + 1);
+      if (fromRow !== toRow) {
+        const gutterKey = fromRow * 100 + toRow;
+        perGutter.set(gutterKey, (perGutter.get(gutterKey) ?? 0) + 1);
+      }
+    }
+
+    const lanes = Math.max(0, ...perBand.values());
+    const capacity = bandCapacity(band);
+
+    cableRoot.innerHTML = '';
+    branchRoot.innerHTML = '';
+    cables.clear();
+
+    const usedBand = new Map<number, number>();
+    const usedGutter = new Map<number, number>();
+
+    for (const flow of drawnFlows) {
+      const fromSpec = specOf.get(flow.from);
+      const toSpec = specOf.get(flow.to);
+      const fromRect = rectOf.get(flow.from);
+      const toRect = rectOf.get(flow.to);
+      if (!fromSpec || !toSpec || !fromRect || !toRect) {
+        continue;
+      }
+      const fromIndex = fromSpec.ports.findIndex((port) => port.kind === flow.kind);
+      const toIndex = toSpec.ports.findIndex((port) => port.kind === flow.kind);
+      const fromPoint = portPoints(connectorRect(fromRect, fromSpec.ports.length), fromSpec.ports.length)[fromIndex];
+      const toPoint = portPoints(connectorRect(toRect, toSpec.ports.length), toSpec.ports.length)[toIndex];
+      if (!fromPoint || !toPoint) {
+        continue;
+      }
+
+      const fromRow = grid.rowOf.get(flow.from) ?? 0;
+      const toRow = grid.rowOf.get(flow.to) ?? 0;
+      const bandKey = Math.min(fromRow, toRow);
+      const bandIndex = usedBand.get(bandKey) ?? 0;
+      usedBand.set(bandKey, bandIndex + 1);
+      let offset = laneOffset(bandIndex, perBand.get(bandKey) ?? 1, capacity);
+
+      if (fromRow !== toRow) {
+        const gutterKey = fromRow * 100 + toRow;
+        const gutterIndex = usedGutter.get(gutterKey) ?? 0;
+        usedGutter.set(gutterKey, gutterIndex + 1);
+        offset += laneOffset(gutterIndex, perGutter.get(gutterKey) ?? 1, capacity) * 0.4;
+      }
+
+      const routed = routeFlow(
+        {
+          port: fromPoint,
+          card: fromRect,
+          row: fromRow,
+          column: grid.columnOf.get(flow.from) ?? 0,
+        },
+        {
+          port: toPoint,
+          card: toRect,
+          row: toRow,
+          column: grid.columnOf.get(flow.to) ?? 0,
+        },
+        grid,
+        offset,
+      );
+
+      // The band under a row is only a first guess. A card taller than its neighbours, or one the
+      // reader dragged, can sit where the band runs, so the run is pushed round every card it would
+      // otherwise cross — a cable over a card is the one thing this picture must never do.
+      // Every card is an obstacle, including the run's own two: it starts and ends below them, so it
+      // has no business entering their rectangles either.
+      const points = avoidCards(routed, rects, CARD_CLEARANCE);
+
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('class', 'card-cable');
+      path.setAttribute('d', cablePath(points, 9));
+      // The routed polyline, kept on the element so a test (or a debug report) can check the
+      // geometry instead of guessing it back out of the path's curves.
+      path.setAttribute('data-route', points.map((point) => `${round(point.x)},${round(point.y)}`).join(' '));
+      path.setAttribute('stroke', EDGE_COLOUR[flow.kind] ?? '#8a8a8a');
+      path.setAttribute('fill', 'none');
+      cableRoot.appendChild(path);
+      cables.set(`${flow.from}>${flow.to}:${flow.kind}`, { path, kind: flow.kind });
+    }
+
+    // Branches: a port reaches back to the types it touches, capped so a big card stays readable.
+    for (const spec of specs) {
+      const rect = rectOf.get(spec.key);
+      if (!rect || spec.collapsed || spec.ports.length === 0) {
+        continue;
+      }
+      const connector = connectorRect(rect, spec.ports.length);
+      const points = portPoints(connector, spec.ports.length);
+      spec.ports.forEach((port, index) => {
+        const point = points[index];
+        if (!point || port.members.length === 0) {
+          return;
+        }
+        const colour = EDGE_COLOUR[port.kind] ?? '#8a8a8a';
+        // A member on top of the connector has nothing to join: the branch would be a stub inside the
+        // terminal strip, so it is skipped rather than drawn as a meaningless dot.
+        const reachable = port.members
+          .filter((member) => member.y < connector.y - 6)
+          .slice(0, MAX_BRANCHES);
+        for (const member of reachable) {
+          const path = document.createElementNS(SVG_NS, 'path');
+          path.setAttribute('class', 'card-branch');
+          path.setAttribute('stroke', colour);
+          path.setAttribute('fill', 'none');
+          // The connector hangs below the card, so the branch enters through the bottom edge and
+          // stops at the type. It is drawn behind the card, which is what keeps it faint.
+          path.setAttribute(
+            'd',
+            `M ${round(point.x)} ${round(point.y - CELL_H / 2)} L ${round(point.x)} ${round(rect.y + rect.h - 4)}`
+            + ` Q ${round(point.x)} ${round(member.y + 8)} ${round(member.x)} ${round(member.y + 5)}`,
+          );
+          branchRoot.appendChild(path);
+
+          const ring = document.createElementNS(SVG_NS, 'circle');
+          ring.setAttribute('class', 'card-branch-end');
+          ring.setAttribute('cx', String(round(member.x)));
+          ring.setAttribute('cy', String(round(member.y)));
+          ring.setAttribute('r', '3.6');
+          ring.setAttribute('stroke', colour);
+          ring.setAttribute('fill', 'none');
+          branchRoot.appendChild(ring);
+        }
+      });
+    }
+
+    return { overflow: lanes > capacity, lanes, capacity };
+  };
+
+  const clear = (): void => {
+    for (const card of cards.values()) {
+      card.root.remove();
+    }
+    cards.clear();
+    cables.clear();
+    cableRoot.innerHTML = '';
+    branchRoot.innerHTML = '';
+    signature = '';
+    lastResult = { overflow: false, lanes: 0, capacity: 1 };
+  };
+
+  const paint = (
+    specs: readonly CardSpec[],
+    flows: readonly CardFlowSpec[],
+    band: number,
+    transform: CardTransform,
+    size: CardSize,
+  ): CardPaintResult => {
+    currentZoom = transform.zoom;
+    if (specs.length === 0 || !Number.isFinite(transform.zoom) || transform.zoom <= 0
+      || !Number.isFinite(size.width) || size.width <= 0) {
+      clear();
+      return { overflow: false, lanes: 0, capacity: bandCapacity(band) };
+    }
+
+    const next = `${band}|${Math.round(transform.zoom * 100) / 100 >= MERGE_BELOW_ZOOM ? 'k' : 'm'}|`
+      + specs.map((spec) => `${spec.key}:${round(spec.x)},${round(spec.y)},${spec.collapsed},`
+        + `${spec.ports.map((port) => `${port.kind}${port.out}/${port.in}${port.members.length}${port.hidden ? 'h' : ''}`).join(',')}`).join(';')
+      + `|${flows.map((flow) => `${flow.from}>${flow.to}:${flow.kind}:${flow.count}`).join(';')}`;
+
+    let result: CardPaintResult = { overflow: false, lanes: 0, capacity: bandCapacity(band) };
+    if (next !== signature) {
+      signature = next;
+      result = buildGeometry(specs, flows, band, transform.zoom);
+      lastResult = result;
+    } else {
+      // Nothing changed, so the answer is whatever the geometry already on screen found.
+      result = lastResult;
+    }
+
+    // Cable and branch geometry lives in model coordinates, so a pan or zoom is one transform.
+    const matrix = `translate(${round(transform.panX)} ${round(transform.panY)}) scale(${round(transform.zoom * 1000) / 1000})`;
+    cableRoot.setAttribute('transform', matrix);
+    branchRoot.setAttribute('transform', matrix);
+    // A card too small to read anything inside it needs no branches either.
+    branchSvg.style.display = specs.some((spec) => spec.width * transform.zoom >= MIN_BRANCH_WIDTH) ? '' : 'none';
+
+    const drawn = new Set<string>();
+    const order: HTMLDivElement[] = [];
+    for (const spec of specs) {
+      const box: Rect = {
+        x: spec.x * transform.zoom + transform.panX,
+        y: spec.y * transform.zoom + transform.panY,
+        w: spec.width * transform.zoom,
+        h: spec.height * transform.zoom,
+      };
+      // Every card is painted, on screen or not. A card left out of the DOM still has a cable drawn
+      // to it, so skipping the ones outside the viewport left those cables ending in mid-air. A card
+      // is one element per module, which is cheap enough to keep.
+      drawn.add(spec.key);
+      const card = cardFor(spec);
+      applyCard(spec, card, box);
+      order.push(card.root);
+    }
+
+    // Only re-order when the order actually changed. `appendChild` on a node already in the tree
+    // moves it, and moving a node ends any pointer capture it holds — which is exactly what a drag
+    // must not do, since every drag frame repaints.
+    const current = [...layer.children].filter((child): child is HTMLDivElement =>
+      child instanceof HTMLElement && child.classList.contains('card'));
+    const inOrder = current.length === order.length && current.every((child, index) => child === order[index]);
+    if (!inOrder) {
+      for (const root of order) {
+        layer.appendChild(root);
+      }
+    }
+
+    for (const [key, card] of [...cards]) {
+      if (drawn.has(key)) {
+        continue;
+      }
+      card.root.remove();
+      cards.delete(key);
+    }
+
+    return result;
+  };
+
+  return {
+    paint,
+    clear,
+    cardKeys: (): string[] => [...cards.keys()],
+  };
+}

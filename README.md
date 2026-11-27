@@ -83,7 +83,8 @@ and the focus bar sit over the canvas rather than in the toolbar, so the rows ne
 | --- | --- |
 | Search | Narrows to nodes whose name, namespace or module matches. `Esc` clears. |
 | Module | Restricts the graph to one module **plus the partners it connects to**, so a view keeps the view model that lives in another project. |
-| Layout | **Packed (auto)** — each connected piece arranged internally then tiled across the panel — plus Layered →, Layered ↓, Force, Radial, Grid, Circle. |
+| Layout | **Grid (by module)** — the default: each module is a card, the cards tile across the panel — plus Packed (auto), Layered →, Layered ↓, Force, Radial, Circle. |
+| Cards | Where each card sits in the map: **By name** (stable, the default), By size, or By problems. |
 | Density | Compact, Normal, Roomy — node size and spacing. |
 | Labels | When zoomed in (default), Always, On hover, Never. |
 | Hops | How far a focus reaches: 1, 2 or 3. |
@@ -92,6 +93,7 @@ and the focus bar sit over the canvas rather than in the toolbar, so the rows ne
 | Layers &amp; edges | Opens the visibility flyout: every node layer and edge kind with live counts, plus presets (MVVM flow, Structure, Cleanup, Everything). |
 | Legend | Opens the shape/colour/line key. |
 | Fit | Frames whatever is currently drawn. |
+| Profile | In the command panel: **Set up repository profile** the first time, **Update repository profile** once a profile exists, and **Import profile reply** to accept an assistant's answer. Update asks what the repository does that the profile does not record yet, so an existing profile is extended rather than replaced. |
 | Re-pack group | Returns to the whole graph after a shape was unpacked. Only shown while something is unpacked. |
 | Hide details | Gives the graph the full width. |
 | Nodes / Edges rows | Per-layer and per-edge-kind checkboxes. All ten edge kinds are individually switchable. |
@@ -118,14 +120,59 @@ toolbar, or **Re-pack this group** in the same menu, puts it back.
 
 | Unpack this group | Right-click a node | Redraws its packed shape at full size, above the tiles, in the layout chosen for unpacked shapes. |
 
-**Framing.** The default layout is **Packed (auto)**. A dependency graph is not one shape but many
-small ones — a view with its view model, a view model with its services — and a plain layered layout
-stacks those disconnected pieces into a single column 3,796 px tall. Packed arranges each piece
-internally, then tiles the pieces across the panel, so the same 139 nodes occupy a 997 × 661 area
-(aspect 1.51 instead of 0.05).
+**Framing.** A dependency graph is not one shape but many small ones — a view with its view model, a
+view model with its services — and a plain layered layout stacks those disconnected pieces into a
+single column 3,796 px tall. Packed arranges each piece internally, then tiles the pieces across the
+panel, so the same 139 nodes occupy a 997 × 661 area (aspect 1.51 instead of 0.05).
 
 Fitting always runs, then the zoom is clamped at a readable floor: a graph that legitimately fits
 fills the panel, and one that cannot is panned rather than shrunk to a smear.
+
+**Grid (by module), the default.** A plain grid fills row after row in element order, so on a
+repository of a thousand types each module's screens are spread over the whole picture and every edge
+has to cross it. This grid is built the other way round: every module gets a card of its own, each
+card is ordered so a type sits near the types it depends on (Cuthill–McKee, which keeps the edges
+short in a row-major arrangement) with its layers stacked top to bottom — screens, view models,
+services and models — and the cards are then tiled in the order chosen in the **Cards** dropdown, so
+**By name** always puts a module in the same corner of the map.
+
+**Cards.** A card is the unit you think in, so it is interactive rather than an outline:
+
+| Gesture | What it does |
+| --- | --- |
+| Click the header | Shows only that module's types. **Show everything** on the focus bar returns. |
+| Drag the header | Moves the card and everything on it. It stays where you dropped it, and survives a filter change or a re-layout. |
+| Chevron | Folds the card to its header, hiding its types but keeping its rectangle, so the map never re-flows under you. |
+| ⋯ button, or right-click the header | Show only this card, fold/expand it, filter the Module dropdown to it, centre on it, copy its name. |
+| Hover the header | Dims everything outside the card, so one module can be read inside a thousand types. |
+| Widen cable bands | Appears only when a row has more crossings than its band holds; widens the band so every run keeps a lane. |
+
+The header also carries the card's type count, a badge with its problem count, and its layer mix.
+
+**Card ports.** A card with links that leave it carries one connector, fixed just below its **bottom
+centre** and **outside** the card, so it covers nothing. A card whose links all stay inside itself
+carries no connector at all. The connector holds one port per line type crossing that card, each with a
+glyph for the type and the number of links through it (`out/in` when the card both sends and receives).
+
+| Gesture | What it does |
+| --- | --- |
+| Hover a port | Fades every other run, so one line type can be followed across the map. |
+| Click a port | Switches that line type off, exactly like the same name in **Layers & edges**. A filtered type stays on the connector — dimmed, dashed, still counted — so one click brings it back. |
+
+**How the lines run.** A cable never crosses a card. It leaves the underside of its port, runs the
+empty **band** under its row, and climbs into the far card's port from below; a link between two rows
+changes row in the gap between the columns. Where a card is taller than its neighbours, or the reader
+has dragged one into the band, the run moves to the nearest channel that clears it rather than being
+drawn over it. Each run keeps a lane of its own.
+
+The band is a fixed height, because a tray that jogs under every row stops reading as cable. When a row
+has more crossings than its band holds, the toolbar offers **Widen cable bands** — that button appears
+only in that case, and stays as **Compact cable bands** until you put it back. Zoomed out far enough
+that a colour is no longer readable, a card pair's runs collapse into one, so the overview stays a map
+rather than a loom.
+
+**Packed (auto)** remains for following one chain of types: each connected piece is arranged
+internally, then the pieces tile across the panel.
 
 **Focus.** Click a node to inspect it. The details panel offers **Focus here** (1 hop) and
 **Expand 2 hops**, and every neighbour name in its lists is clickable. A focus bar shows what you are
