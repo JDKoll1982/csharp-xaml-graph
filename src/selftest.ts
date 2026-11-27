@@ -5,6 +5,7 @@ import type { GraphModel } from './graph/model';
 import type { Finding } from './graph/model';
 import { EDGE_KINDS, NODE_LAYERS } from './graph/model';
 import { computeVisible, moduleSummary } from './webview/client/view';
+import { buildReport, REPORT_FORMATS, REPORT_KINDS, type VisibleReport } from './webview/client/reports';
 import { componentGroups, groupRootFor, packedGroups, packedLayout } from './webview/client/packing';
 import { gridLayout } from './webview/client/grid';
 import { renderHtml } from './webview/html';
@@ -1544,7 +1545,7 @@ async function main(): Promise<void> {
       && unpackedSource.includes('drawnEdges.has(id)')
       && unpackedSource.includes('edges,')
       && unpackedSource.includes('const findings = allFindings')
-      && unpackedSource.includes('vscode.postMessage({ type: \'export\', payload })'),
+      && unpackedSource.includes("vscode.postMessage({ type: 'export', report: buildReport("),
   });
 
   const panelSource = readFileSync(join(extensionRoot, 'src', 'webview', 'panel.ts'), 'utf8');
@@ -1570,12 +1571,54 @@ async function main(): Promise<void> {
   });
 
   checks.push({
-    name: 'the host writes the payload the panel sent, and asks the panel before exporting',
-    passed: panelSource.includes('private async exportJson(payload?: unknown)')
-      && panelSource.includes('const subject = payload ?? this.model;')
+    name: 'the host writes the report the panel built, and asks the panel before exporting',
+    passed: panelSource.includes('private async exportReport(report?: Partial<ExportReport>)')
+      && panelSource.includes('if (!report?.content || !report.fileName)')
       && panelSource.includes("type: 'requestExport'")
       && activationSource.includes('await panel.requestExport()'),
   });
+
+  /* ---- the export flyout: five reports, three formats, each one a real document ---- */
+
+  {
+    const drawn = computeVisible(model, { ...defaults, layers: [...defaults.layers], edgeKinds: [...defaults.edgeKinds] });
+    const visibleNodes = model.nodes.filter((node) => drawn.nodeIds.has(node.id));
+    const visibleReport: VisibleReport = {
+      exportedAt: new Date().toISOString(),
+      scope: { description: 'whole workspace' },
+      workspace: model.workspace,
+      generatedAt: model.generatedAt,
+      nodes: visibleNodes,
+      edges: drawn.edges,
+      findings: model.findings,
+      cleanup: model.cleanup,
+      modelTotals: model.cleanup,
+      stats: {
+        ...model.stats,
+        visibleNodes: visibleNodes.length,
+        visibleEdges: drawn.edges.length,
+        hiddenUnconnected: drawn.hiddenOrphans,
+        totalNodes: model.nodes.length,
+        totalEdges: model.edges.length,
+      },
+      warnings: model.warnings,
+    };
+    const built = REPORT_KINDS.flatMap((kind) =>
+      REPORT_FORMATS.map((format) => buildReport(kind, format, { model, visible: visibleReport })));
+    const extensions = { json: '.json', csv: '.csv', markdown: '.md' } as const;
+    const wrong = built.filter((entry) =>
+      !entry.fileName.endsWith(extensions[entry.format]) || entry.content.length < 40);
+    checks.push({
+      name: 'every report and format the flyout offers builds a file of its own',
+      passed: html.includes('id="export-flyout"')
+        && REPORT_KINDS.every((kind) => html.includes(`id="report-${kind}"`))
+        && REPORT_FORMATS.every((format) => html.includes(`id="format-${format}"`))
+        && wrong.length === 0,
+      detail: wrong.length === 0
+        ? `${built.length} reports`
+        : `wrong: ${wrong.map((entry) => entry.fileName).join(', ')}`,
+    });
+  }
 
   /* ---- the debug report: one section per subsystem, each naming the files that own it ---- */
 

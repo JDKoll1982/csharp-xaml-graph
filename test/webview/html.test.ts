@@ -47,6 +47,9 @@ describe('renderHtml', () => {
       'visibility', 'visibility-open', 'visibility-close',
       'legend', 'legend-open', 'legend-close',
       'fit', 'repack', 'unpack-status', 'toggle-panel', 'reanalyze', 'export', 'update-profile',
+      'export-flyout', 'export-close', 'export-run', 'export-hint',
+      'report-visible', 'report-workspace', 'report-findings', 'report-modules', 'report-matrix',
+      'format-json', 'format-csv', 'format-markdown',
       'cy', 'view-controls', 'zoom-region', 'zoom-slider', 'view-reset', 'zoom-rect',
       'progress', 'progress-message', 'progress-percent', 'progress-fill',
       'focus-bar', 'stats', 'tooltip', 'details', 'problems', 'repository-notes', 'finding-problems',
@@ -57,7 +60,7 @@ describe('renderHtml', () => {
     }
   });
 
-  it('puts the profile control last in the actions row, after Export JSON', () => {
+  it('puts the profile control last in the actions row, after Export', () => {
     const page = html();
     const start = page.indexOf('<div class="row actions">');
     const row = page.slice(start, page.indexOf('</div>', start));

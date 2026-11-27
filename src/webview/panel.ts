@@ -2,9 +2,17 @@ import * as vscode from 'vscode';
 import type { GraphModel } from '../graph/model';
 import type { GraphRequest } from '../graph/request';
 import { DEFAULT_GRAPH_SETTINGS, toUnpackedLayout, type GraphSettings } from '../graph/settings';
+import type { ExportReport, ReportFormat } from './client/reports';
 import { makeNonce, renderHtml } from './html';
 
 export type ModelLoader = (force?: boolean) => PromiseLike<GraphModel>;
+
+/** The save-dialog filter each report format needs, and the button the dialog shows. */
+const EXPORT_FILTERS: Record<ReportFormat, { label: string; extension: string }> = {
+  json: { label: 'JSON', extension: 'json' },
+  csv: { label: 'CSV', extension: 'csv' },
+  markdown: { label: 'Markdown', extension: 'md' },
+};
 
 /** The settings the panel acts on. Read by the extension, applied by the webview. */
 export function readGraphSettings(): GraphSettings {
@@ -20,8 +28,8 @@ interface PanelMessage {
   line?: number;
   text?: string;
   message?: string;
-  /** Present on `export`: the visible subgraph the webview built, not the whole model. */
-  payload?: unknown;
+  /** Present on `export`: the report the page built, ready to write. */
+  report?: ExportReport;
   /** Present on `diagnostics`: the canvas state the debug report needs. */
   facts?: Record<string, unknown>;
 }
@@ -217,7 +225,7 @@ export class GraphPanel {
         break;
 
       case 'export':
-        await this.exportJson(message.payload);
+        await this.exportReport(message.report);
         break;
 
       case 'reveal':
@@ -247,43 +255,36 @@ export class GraphPanel {
   }
 
   /**
-   * Writes the graph the reader is looking at. `payload` is the visible subgraph built by the
-   * webview; the full model is only written when no payload arrived (an older webview, or a request
-   * made before the graph loaded), which keeps export honest about what is on screen.
+   * Writes the report the page built. The page owns both the data and the file's shape, so the host
+   * never re-derives what is on screen: it only asks where the bytes should land.
    */
-  private async exportJson(payload?: unknown): Promise<void> {
-    const subject = payload ?? this.model;
-    if (!subject) {
+  private async exportReport(report?: Partial<ExportReport>): Promise<void> {
+    if (!report?.content || !report.fileName) {
       void vscode.window.showWarningMessage('Nothing to export yet.');
       return;
     }
 
-    const visible = payload !== undefined;
+    const filter = EXPORT_FILTERS[report.format ?? 'json'] ?? EXPORT_FILTERS.json;
     // Save beside the code, not inside the extensions directory: that directory is read-only in some
     // remote and managed setups and is never where an export is wanted.
     const folder = vscode.workspace.workspaceFolders?.[0];
-    const defaultUri = folder
-      ? vscode.Uri.joinPath(folder.uri, visible ? 'dependency-graph-view.json' : 'dependency-graph.json')
-      : vscode.Uri.joinPath(this.context.extensionUri, visible ? 'dependency-graph-view.json' : 'dependency-graph.json');
-
+    const base = folder?.uri ?? this.context.extensionUri;
     const target = await vscode.window.showSaveDialog({
-      filters: { JSON: ['json'] },
-      saveLabel: visible ? 'Export visible graph' : 'Export graph',
-      defaultUri,
+      filters: { [filter.label]: [filter.extension] },
+      saveLabel: `Export ${filter.label}`,
+      defaultUri: vscode.Uri.joinPath(base, report.fileName),
     });
 
     if (!target) {
       return;
     }
 
-    const bytes = Buffer.from(JSON.stringify(subject, null, 2), 'utf8');
-    await vscode.workspace.fs.writeFile(target, bytes);
+    await vscode.workspace.fs.writeFile(target, Buffer.from(report.content, 'utf8'));
 
-    const counts = payload as { stats?: { visibleNodes?: number; visibleEdges?: number } } | undefined;
-    const summary = counts?.stats
-      ? ` (${counts.stats.visibleNodes ?? 0} nodes, ${counts.stats.visibleEdges ?? 0} edges)`
-      : '';
-    void vscode.window.showInformationMessage(`Visible graph exported to ${target.fsPath}${summary}`);
+    const summary = report.summary ? ` (${report.summary})` : '';
+    void vscode.window.showInformationMessage(
+      `${report.title ?? 'Report'} exported to ${target.fsPath}${summary}`,
+    );
   }
 
   private static async reveal(file: string | undefined, line: number | undefined): Promise<void> {

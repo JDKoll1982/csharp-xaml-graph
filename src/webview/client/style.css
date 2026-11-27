@@ -571,11 +571,13 @@ body {
 
 /* ---------------------------------------------------------------- visibility flyout */
 
-#visibility[hidden] {
+#visibility[hidden],
+#export-flyout[hidden] {
   display: none;
 }
 
-#visibility {
+#visibility,
+#export-flyout {
   position: fixed;
   inset: 0;
   z-index: 25;
@@ -587,7 +589,7 @@ body {
 
 .flyout-card {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(640px, 100%);
   max-height: 100%;
   border: 1px solid var(--vscode-panel-border, #444);
@@ -697,6 +699,43 @@ body {
 .flyout-body code {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 10.5px;
+}
+
+/* One report per line: five names and five descriptions do not fit two abreast. */
+.flyout-body .export-choices {
+  display: grid;
+  gap: 1px;
+}
+
+.flyout-body .export-choices .check {
+  padding: 4px 0;
+}
+
+.flyout-body .export-choices .check + .check {
+  border-top: 1px solid var(--vscode-panel-border, #2a2a2a);
+}
+
+.flyout-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 9px 14px;
+  border-top: 1px solid var(--vscode-panel-border, #333);
+}
+
+.flyout-foot button {
+  padding: 4px 14px;
+  color: var(--vscode-button-foreground, #fff);
+  background: var(--vscode-button-background, #0e639c);
+  border: none;
+  border-radius: 2px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.flyout-foot button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 #toolbar button[aria-expanded="true"] {

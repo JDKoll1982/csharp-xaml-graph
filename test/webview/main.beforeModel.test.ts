@@ -132,6 +132,16 @@ describe('before any model arrives', () => {
     expect(posted).toEqual([]);
   });
 
+  it('opens the flyout but will not run a report with nothing to describe', () => {
+    el<HTMLButtonElement>('export-close').click();
+    el<HTMLButtonElement>('export').click();
+    const run = el<HTMLButtonElement>('export-run');
+    expect(run.disabled).toBe(true);
+    posted.length = 0;
+    run.click();
+    expect(posted).toEqual([]);
+  });
+
   it('holds a request until a model exists, then applies it', async () => {
     send({
       type: 'request',

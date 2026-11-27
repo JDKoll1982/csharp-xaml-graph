@@ -90,6 +90,50 @@ function visibilityFlyout(): string {
 }
 
 /**
+ * The export flyout: one button in the toolbar, five reports and three formats behind it. Every
+ * choice is a radio, so the pick survives the flyout closing and reopening until it is changed.
+ */
+function exportFlyout(): string {
+  const choice = (name: string, value: string, label: string, hint: string, checked = false): string =>
+    `<label class="check"><input type="radio" name="${name}" id="${name}-${value}" value="${value}"`
+    + `${checked ? ' checked' : ''} />${label}<span class="count">${hint}</span></label>`;
+
+  return `
+<div id="export-flyout" hidden>
+  <div class="flyout-card">
+    <div class="flyout-head">
+      <h2>Export a report</h2>
+      <button id="export-close" type="button" title="Close (Esc)">Close</button>
+    </div>
+    <div class="flyout-body">
+      <section>
+        <h3>Report</h3>
+        <div class="export-choices">
+          ${choice('report', 'visible', 'Visible graph', 'on screen now', true)}
+          ${choice('report', 'workspace', 'Whole workspace', 'every analysed type')}
+          ${choice('report', 'findings', 'Cleanup findings', 'problems in view')}
+          ${choice('report', 'modules', 'Module summary', 'counts per module')}
+          ${choice('report', 'matrix', 'Dependency matrix', 'module to module')}
+        </div>
+      </section>
+      <section>
+        <h3>Format</h3>
+        <div class="grid">
+          ${choice('format', 'json', 'JSON', 'complete data', true)}
+          ${choice('format', 'csv', 'CSV', 'spreadsheet rows')}
+          ${choice('format', 'markdown', 'Markdown', 'readable page')}
+        </div>
+      </section>
+      <p class="hint" id="export-hint"></p>
+    </div>
+    <div class="flyout-foot">
+      <button id="export-run" type="button" class="primary">Export</button>
+    </div>
+  </div>
+</div>`;
+}
+
+/**
  * The legend. Rendered as static markup with inline SVG, so each entry shows the same shape, colour
  * and line style the canvas uses, and stays readable in light, dark and high-contrast themes.
  */
@@ -315,13 +359,15 @@ export function renderHtml(context: HtmlContext): string {
       <button id="toggle-panel" type="button" aria-pressed="false" title="Give the graph the full width">Hide details</button>
       <span class="spacer"></span>
       <button id="reanalyze" type="button" class="primary">Re-analyse</button>
-      <button id="export" type="button">Export JSON</button>
+      <button id="export" type="button" aria-expanded="false"
+              title="Save the graph or a report, as JSON, CSV or Markdown">Export</button>
       <button id="update-profile" type="button"
               title="Ask the assistant to find conventions this repository's profile does not cover">Update profile</button>
     </div>
   </div>
 
   ${visibilityFlyout()}
+  ${exportFlyout()}
 
   <div id="main">
     <div id="canvas">

@@ -224,8 +224,23 @@ dependency lines that carry that member are highlighted in white.
 
 ## Export
 
-**Export JSON** in the toolbar — or the same command in the panel tab — writes **the graph you are
-looking at**, not the whole workspace. The file carries:
+**Export** in the toolbar opens a flyout: pick a report and a format, then save it. Every report is
+built from the model the panel already holds, so the file describes what the extension actually
+drew — not what a re-parse might produce later.
+
+| Report | Covers | File |
+| --- | --- | --- |
+| **Visible graph** | the subgraph on screen now, with the filters that produced it | `dependency-graph-view.*` |
+| **Whole workspace** | every analysed type, edge and finding, ignoring the current view | `dependency-graph.*` |
+| **Cleanup findings** | the problems in the current view, with the edges that prove them | `cleanup-findings.*` |
+| **Module summary** | one row per module: types by layer, outgoing and incoming links, findings | `module-summary.*` |
+| **Dependency matrix** | how many links run from each module to each other module | `dependency-matrix.*` |
+
+Each report can be written as **JSON**, **CSV** or **Markdown**. JSON carries the full data, CSV is
+one row per record (a type, a finding, a module or a module pair) so it pivots or imports directly,
+and Markdown is a readable page with the counts as tables.
+
+The **Visible graph** JSON is the shape export has always written:
 
 | Field | Contents |
 | --- | --- |
@@ -236,8 +251,11 @@ looking at**, not the whole workspace. The file carries:
 | `modelTotals` | the same five counts over the whole analysed workspace, so a small export is not mistaken for a quiet codebase |
 | `stats` | the visible counts alongside `totalNodes` and `totalEdges`, so the file still says what it was cut from |
 
-Change a filter and export again and the file changes with it. The save dialog suggests
-`dependency-graph-view.json` so a view export does not overwrite a whole-workspace one.
+Change a filter and export again and the file changes with it. The flyout names the file the current
+pick would write, so a view export never silently overwrites a whole-workspace one.
+
+The **C#/XAML Graph: Export Dependency Graph as JSON** command, and the **Export JSON** button in the
+panel tab, skip the flyout and export the visible graph as JSON — the same default the flyout opens on.
 
 ## Debug report
 

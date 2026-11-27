@@ -18,6 +18,13 @@ import { readTheme, type CanvasTheme } from './theme';
 import { renderMinimap } from './minimap';
 import { createOverlay, type Overlay, type OverlayFrame } from './overlay';
 import { renderRepositoryNotes } from './profileProblems';
+import {
+  buildReport,
+  reportHint,
+  type ReportFormat,
+  type ReportKind,
+  type VisibleReport,
+} from './reports';
 import { DEFAULT_GRAPH_SETTINGS, UNPACKED_LAYOUT_LABEL, toUnpackedLayout, type GraphSettings } from '../../graph/settings';
 
 cytoscape.use(dagre);
@@ -2683,7 +2690,30 @@ function applyPreset(name: keyof typeof PRESETS): void {
   applyView(true);
 }
 
+/* ---------------------------------------------------------------- export flyout */
 
+function setExportOpen(open: boolean): void {
+  element<HTMLDivElement>('export-flyout').hidden = !open;
+  element<HTMLButtonElement>('export').setAttribute('aria-expanded', String(open));
+}
+
+/** The report and format currently picked in the flyout. */
+function selectedReport(): { kind: ReportKind; format: ReportFormat } {
+  const picked = <T extends string>(name: string, fallback: T): T => {
+    const input = document.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null;
+    return (input?.value as T) ?? fallback;
+  };
+  return { kind: picked<ReportKind>('report', 'visible'), format: picked<ReportFormat>('format', 'json') };
+}
+
+/** Names the file the current pick would write, so the choice is not a guess. */
+function updateExportHint(): void {
+  const { kind, format } = selectedReport();
+  const hint = document.getElementById('export-hint');
+  if (hint) {
+    hint.textContent = reportHint(kind, format);
+  }
+}
 
 /* ---------------------------------------------------------------- controls */
 
@@ -2926,7 +2956,24 @@ function wireControls(): void {
   });
 
   element<HTMLButtonElement>('export').addEventListener('click', () => {
-    sendVisibleExport();
+    const open = Boolean(element<HTMLDivElement>('export-flyout').hidden);
+    setExportOpen(open);
+    // A report needs a graph to describe, so the run button says so instead of doing nothing.
+    element<HTMLButtonElement>('export-run').disabled = !model;
+    updateExportHint();
+  });
+  element<HTMLButtonElement>('export-close').addEventListener('click', () => setExportOpen(false));
+
+  for (const name of ['report', 'format']) {
+    for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
+      input.addEventListener('change', updateExportHint);
+    }
+  }
+
+  element<HTMLButtonElement>('export-run').addEventListener('click', () => {
+    const { kind, format } = selectedReport();
+    setExportOpen(false);
+    sendReport(kind, format);
   });
 
   element<HTMLButtonElement>('update-profile').addEventListener('click', () => {
@@ -2954,6 +3001,10 @@ function wireControls(): void {
       closeNodeMenu();
       return;
     }
+    if (!element<HTMLDivElement>('export-flyout').hidden) {
+      setExportOpen(false);
+      return;
+    }
     const visibility = element<HTMLDivElement>('visibility');
     if (!visibility.hidden) {
       setVisibilityOpen(false);
@@ -2977,7 +3028,7 @@ function wireControls(): void {
  * Everything currently drawn, in the same shape as the full model, plus a record of the filters that
  * produced it. Exporting the whole workspace would hand back types the reader is not looking at.
  */
-function visibleExport(): Record<string, unknown> | undefined {
+function visibleExport(): VisibleReport | undefined {
   if (!model) {
     return undefined;
   }
@@ -3066,13 +3117,13 @@ function visibleExport(): Record<string, unknown> | undefined {
   };
 }
 
-/** Asks the host to save what is on screen. Nothing leaves the panel without a visible graph. */
-function sendVisibleExport(): void {
-  const payload = visibleExport();
-  if (!payload) {
+/** Builds the report the reader picked and hands it to the host, which owns the save dialog. */
+function sendReport(kind: ReportKind, format: ReportFormat): void {
+  const visible = visibleExport();
+  if (!visible || !model) {
     return;
   }
-  vscode.postMessage({ type: 'export', payload });
+  vscode.postMessage({ type: 'export', report: buildReport(kind, format, { model, visible }) });
 }
 
 interface GraphRequestMessage {
@@ -3191,7 +3242,7 @@ window.addEventListener('message', (event: MessageEvent) => {
     applyRequest(message.request);
   }
   if (message?.type === 'requestExport') {
-    sendVisibleExport();
+    sendReport('visible', 'json');
   }
   if (message?.type === 'requestDiagnostics') {
     vscode.postMessage({ type: 'diagnostics', facts: diagnosticsFacts() });

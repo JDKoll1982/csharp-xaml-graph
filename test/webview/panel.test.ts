@@ -166,32 +166,59 @@ describe('GraphPanel: ready and analysis', () => {
 });
 
 describe('GraphPanel: export', () => {
-  it('writes the visible payload the page handed back', async () => {
+  const report = (overrides: Record<string, unknown> = {}) => ({
+    kind: 'visible',
+    format: 'json',
+    fileName: 'dependency-graph-view.json',
+    title: 'Visible graph',
+    summary: '4 types, 3 links',
+    content: '{\n  "nodes": []\n}',
+    ...overrides,
+  });
+
+  it('writes the report the page handed back, byte for byte', async () => {
     const panel = open();
     await state.panels[0].send({ type: 'ready' });
     state.saveTarget = Uri.file('/work/dependency-graph-view.json');
 
-    const payload = { nodes: [{ id: 'N.A' }], stats: { visibleNodes: 1, visibleEdges: 0 } };
-    await state.panels[0].send({ type: 'export', payload });
+    await state.panels[0].send({ type: 'export', report: report() });
 
-    expect(state.saveDialogOptions).toMatchObject({ saveLabel: 'Export visible graph' });
+    expect(state.saveDialogOptions).toMatchObject({ saveLabel: 'Export JSON' });
+    expect(state.saveDialogOptions).toMatchObject({ filters: { JSON: ['json'] } });
     expect(state.writtenFiles[0].path).toBe('/work/dependency-graph-view.json');
-    expect(JSON.parse(state.writtenFiles[0].text)).toEqual(payload);
+    expect(state.writtenFiles[0].text).toBe('{\n  "nodes": []\n}');
     expect(state.messages.at(-1)?.message).toBe(
-      'Visible graph exported to /work/dependency-graph-view.json (1 nodes, 0 edges)',
+      'Visible graph exported to /work/dependency-graph-view.json (4 types, 3 links)',
     );
     expect(panel).toBeDefined();
   });
 
-  it('writes the whole model when no payload arrives, naming the file for that', async () => {
+  it('offers the filter the report format needs, so CSV does not land as .json', async () => {
     open();
     await state.panels[0].send({ type: 'ready' });
-    state.saveTarget = Uri.file('/work/dependency-graph.json');
-    await state.panels[0].send({ type: 'export' });
+    state.saveTarget = Uri.file('/work/cleanup-findings.csv');
 
-    expect(state.saveDialogOptions).toMatchObject({ saveLabel: 'Export graph' });
-    expect(JSON.parse(state.writtenFiles[0].text)).toMatchObject({ nodes: expect.any(Array) });
-    expect(state.messages.at(-1)?.message).toBe('Visible graph exported to /work/dependency-graph.json');
+    await state.panels[0].send({
+      type: 'export',
+      report: report({
+        kind: 'findings',
+        format: 'csv',
+        fileName: 'cleanup-findings.csv',
+        title: 'Cleanup findings',
+        summary: '7 findings',
+        content: 'kind,severity\ncycle,high\n',
+      }),
+    });
+
+    expect(state.saveDialogOptions).toMatchObject({
+      saveLabel: 'Export CSV',
+      filters: { CSV: ['csv'] },
+      defaultUri: expect.objectContaining({ path: '/work/cleanup-findings.csv' }),
+    });
+    expect(state.writtenFiles[0].text).toBe('kind,severity\ncycle,high\n');
+    expect(state.messages.at(-1)?.message).toBe(
+      'Cleanup findings exported to /work/cleanup-findings.csv (7 findings)',
+    );
   });
 
   it('warns when there is nothing to export yet', async () => {
@@ -200,11 +227,19 @@ describe('GraphPanel: export', () => {
     expect(state.messages.at(-1)).toMatchObject({ level: 'warning', message: 'Nothing to export yet.' });
   });
 
+  it('treats a report with no content as nothing to export', async () => {
+    open();
+    await state.panels[0].send({ type: 'ready' });
+    await state.panels[0].send({ type: 'export', report: report({ content: '' }) });
+    expect(state.messages.at(-1)).toMatchObject({ level: 'warning', message: 'Nothing to export yet.' });
+    expect(state.writtenFiles).toEqual([]);
+  });
+
   it('does nothing when the save dialog is cancelled', async () => {
     open();
     await state.panels[0].send({ type: 'ready' });
     state.saveTarget = undefined;
-    await state.panels[0].send({ type: 'export', payload: { nodes: [] } });
+    await state.panels[0].send({ type: 'export', report: report() });
     expect(state.writtenFiles).toEqual([]);
   });
 
@@ -212,7 +247,7 @@ describe('GraphPanel: export', () => {
     state.folders = [];
     open();
     await state.panels[0].send({ type: 'ready' });
-    await state.panels[0].send({ type: 'export', payload: { nodes: [] } });
+    await state.panels[0].send({ type: 'export', report: report() });
     expect((state.saveDialogOptions as { defaultUri: Uri }).defaultUri.path).toBe('/ext/dependency-graph-view.json');
   });
 
@@ -384,19 +419,30 @@ describe('GraphPanel: messages from the page', () => {
 });
 
 describe('GraphPanel: export corner cases', () => {
-  it('writes the whole model to the extension folder when no workspace is open', async () => {
-    state.folders = [];
-    open();
-    await state.panels[0].send({ type: 'ready' });
-    await state.panels[0].send({ type: 'export' });
-    expect((state.saveDialogOptions as { defaultUri: Uri }).defaultUri.path).toBe('/ext/dependency-graph.json');
-  });
-
-  it('leaves the summary off when the payload carries no stats', async () => {
+  it('leaves the summary off when the report carries none', async () => {
     open();
     await state.panels[0].send({ type: 'ready' });
     state.saveTarget = Uri.file('/work/graph.json');
-    await state.panels[0].send({ type: 'export', payload: { nodes: [] } });
-    expect(state.messages.at(-1)?.message).toBe('Visible graph exported to /work/graph.json');
+    await state.panels[0].send({
+      type: 'export',
+      report: {
+        kind: 'modules',
+        format: 'json',
+        fileName: 'module-summary.json',
+        title: 'Module summary',
+        summary: '',
+        content: '{}',
+      },
+    });
+    expect(state.messages.at(-1)?.message).toBe('Module summary exported to /work/graph.json');
+  });
+
+  it('falls back to JSON when a report arrives with no format at all', async () => {
+    open();
+    await state.panels[0].send({ type: 'ready' });
+    state.saveTarget = Uri.file('/work/graph.json');
+    await state.panels[0].send({ type: 'export', report: { fileName: 'graph.json', content: '{}' } });
+    expect(state.saveDialogOptions).toMatchObject({ filters: { JSON: ['json'] } });
+    expect(state.writtenFiles[0].text).toBe('{}');
   });
 });

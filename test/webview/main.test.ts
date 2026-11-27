@@ -67,6 +67,29 @@ let core: Core;
 
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const click = (id: string): void => el<HTMLButtonElement>(id).click();
+
+interface SentReport {
+  kind: string;
+  format: string;
+  fileName: string;
+  title: string;
+  summary: string;
+  content: string;
+}
+
+/** Opens the export flyout, picks a report and a format, and presses Export. */
+const exportAs = (kind = 'visible', format = 'json'): SentReport => {
+  click('export');
+  const report = el<HTMLInputElement>(`report-${kind}`);
+  report.checked = true;
+  report.dispatchEvent(new Event('change'));
+  const shape = el<HTMLInputElement>(`format-${format}`);
+  shape.checked = true;
+  shape.dispatchEvent(new Event('change'));
+  click('export-run');
+  return (posted.at(-1) as { report: SentReport }).report;
+};
+
 const change = (id: string, value: string): void => {
   const select = el<HTMLSelectElement>(id);
   select.value = value;
@@ -132,6 +155,7 @@ const reset = async (): Promise<void> => {
   // Every overlay the module can leave open, so Escape reaches the behaviour under test.
   click('visibility-close');
   click('legend-close');
+  click('export-close');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   posted = [];
 };
@@ -991,25 +1015,23 @@ describe('a request from outside the panel', () => {
 });
 
 describe('the export the panel writes', () => {
-  it('posts the visible subgraph, not the whole model', () => {
-    click('export');
-    const message = posted.at(-1) as { type: string; payload: Record<string, unknown> };
-    expect(message.type).toBe('export');
+  // The report is JSON the tests read field by field, so a loose shape keeps each assertion focused
+  // on the one field it is about.
+  const visibleContent = (): Record<string, any> => JSON.parse(exportAs().content);
 
-    const payload = message.payload as {
-      scope: Record<string, unknown>;
-      nodes: { id: string }[];
-      edges: unknown[];
-      findings: { id: string }[];
-      cleanup: Record<string, number>;
-      stats: Record<string, unknown>;
-    };
-    expect(payload.nodes.map((entry) => entry.id).sort()).toEqual([
+  it('posts the visible subgraph, not the whole model', () => {
+    const report = exportAs();
+    expect(report.kind).toBe('visible');
+    expect(report.format).toBe('json');
+    expect(report.fileName).toBe('dependency-graph-view.json');
+
+    const payload = visibleContent();
+    expect(payload.nodes.map((entry: { id: string }) => entry.id).sort()).toEqual([
       'N.ViewModels.SampleViewModel',
       'N.Views.SamplePage',
     ]);
     expect(payload.edges).toHaveLength(2);
-    expect(payload.findings.map((entry) => entry.id)).toEqual(['f1']);
+    expect(payload.findings.map((entry: { id: string }) => entry.id)).toEqual(['f1']);
     expect(payload.cleanup).toEqual({ cycles: 1, deadBindings: 0, unboundViews: 0, unusedTypes: 0, unusedMembers: 0 });
     expect(payload.scope).toMatchObject({
       description: 'whole workspace',
@@ -1033,34 +1055,30 @@ describe('the export the panel writes', () => {
 
   it('names the scope in the export when one is in force', () => {
     send({ type: 'request', request: { title: 'SamplePage.', nodeIds: ['N.Views.SamplePage'], focus: 'N.Views.SamplePage' } });
-    click('export');
-    const payload = (posted.at(-1) as { payload: { scope: { description: string; scope: string[] } } }).payload;
-    expect(payload.scope.description).toBe('SamplePage.');
+    const payload = visibleContent() as { scope: { description: string; scope: string[] } };    expect(payload.scope.description).toBe('SamplePage.');
     expect(payload.scope.scope).toEqual(['N.Views.SamplePage']);
   });
 
   it('marks an exact scope and an unpacked group in the export', () => {
     openMenuFor('N.Views.SamplePage');
     menuButton('Unpack this group').click();
-    click('export');
-    const payload = (posted.at(-1) as {
-      payload: { scope: { scopeExact: boolean; unpackedGroups: string[] } };
-    }).payload;
+    const payload = visibleContent() as { scope: { scopeExact: boolean; unpackedGroups: string[] } };
     expect(payload.scope.scopeExact).toBe(true);
     expect(payload.scope.unpackedGroups).toEqual(['N.Views.SamplePage']);
   });
 
   it('exports a description based on the scope length when no title was given', () => {
     send({ type: 'request', request: { title: '', nodeIds: ['N.Views.SamplePage'], focus: 'N.Views.SamplePage' } });
-    click('export');
-    const payload = (posted.at(-1) as { payload: { scope: { description: string } } }).payload;
+    const payload = visibleContent() as { scope: { description: string } };
     expect(payload.scope.description).toBe('1 types');
   });
 
 
-  it('answers a requestExport with the same visible payload', () => {
+  it('answers a requestExport with the default visible JSON report', () => {
     send({ type: 'requestExport' });
-    expect((posted.at(-1) as { type: string }).type).toBe('export');
+    const message = posted.at(-1) as { type: string; report: SentReport };
+    expect(message.type).toBe('export');
+    expect(message.report).toMatchObject({ kind: 'visible', format: 'json' });
   });
 });
 
@@ -2135,6 +2153,90 @@ describe('main: the overview picture', () => {
 
 /* --------------------------------------------------------------- export integrity */
 
+describe('main: the export flyout', () => {
+  it('opens from the toolbar, names the file it would write, and closes again', () => {
+    posted.length = 0;
+    click('export');
+    const flyout = el<HTMLDivElement>('export-flyout');
+    expect(flyout.hidden).toBe(false);
+    expect(el('export').getAttribute('aria-expanded')).toBe('true');
+    expect(el('export-hint').textContent).toBe('dependency-graph-view.json · what is on screen now');
+
+    el<HTMLInputElement>('format-csv').checked = true;
+    el<HTMLInputElement>('format-csv').dispatchEvent(new Event('change'));
+    expect(el('export-hint').textContent).toBe('dependency-graph-view.csv · what is on screen now');
+    // Picking a report is not exporting one.
+    expect(posted).toEqual([]);
+
+    click('export-close');
+    expect(flyout.hidden).toBe(true);
+    expect(el('export').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('closes on Escape before anything underneath it', () => {
+    click('export');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(el<HTMLDivElement>('export-flyout').hidden).toBe(true);
+  });
+
+  it('writes each report under its own name', () => {
+    expect(exportAs('visible').fileName).toBe('dependency-graph-view.json');
+    expect(exportAs('workspace').fileName).toBe('dependency-graph.json');
+    expect(exportAs('findings', 'csv').fileName).toBe('cleanup-findings.csv');
+    expect(exportAs('modules', 'markdown').fileName).toBe('module-summary.md');
+    expect(exportAs('matrix').fileName).toBe('dependency-matrix.json');
+  });
+
+  it('widens only for the whole-workspace report', () => {
+    const visible = JSON.parse(exportAs('visible').content) as { nodes: unknown[] };
+    const whole = JSON.parse(exportAs('workspace').content) as { nodes: unknown[]; report: string };
+    // The default view hides the module layer, so fewer types are drawn than exist.
+    expect(visible.nodes.length).toBeLessThan(whole.nodes.length);
+    expect(whole.report).toBe('workspace');
+  });
+
+  it('gives the findings report one CSV row per finding and keeps the evidence edges in JSON', () => {
+    click('preset-all');
+    const csv = exportAs('findings', 'csv');
+    const rows = csv.content.trim().split('\n');
+    expect(rows[0].startsWith('kind,severity,title')).toBe(true);
+    expect(rows.length - 1).toBe(2);
+
+    const json = JSON.parse(exportAs('findings').content) as {
+      findings: unknown[];
+      edges: unknown[];
+      counts: Record<string, number>;
+    };
+    expect(json.findings).toHaveLength(2);
+    // Only the edges the findings cite travel with them, so every edge here proves something.
+    expect(json.edges.map((edge) => (edge as { id: string }).id)).toEqual(['e1', 'e2']);
+    expect(json.counts.cycles).toBe(1);
+  });
+
+  it('summarises each module once, with its own counts', () => {
+    click('preset-all');
+    const modules = JSON.parse(exportAs('modules').content) as {
+      modules: { module: string; nodes: number; findings: number }[];
+    };
+    const core = modules.modules.find((row) => row.module === 'Core');
+    expect(core).toMatchObject({ nodes: 3, findings: 2 });
+    expect(modules.modules.map((row) => row.module)).toEqual(['Core', 'Module_A']);
+  });
+
+  it('counts the links between modules for the matrix', () => {
+    click('preset-all');
+    const matrix = JSON.parse(exportAs('matrix').content) as {
+      modules: string[];
+      links: { from: string; to: string; links: number }[];
+    };
+    expect(matrix.modules).toEqual(['Core', 'Module_A']);
+    expect(matrix.links).toEqual([
+      { from: 'Core', to: 'Core', links: 1 },
+      { from: 'Module_A', to: 'Core', links: 2 },
+    ]);
+  });
+});
+
 describe('main: the exported file proves what it claims', () => {
   /** A model whose only cycle is built from type references, which the default view filters out. */
   const referenceCycle = graphModel({
@@ -2166,11 +2268,7 @@ describe('main: the exported file proves what it claims', () => {
     cleanup: Record<string, number>;
     modelTotals: Record<string, number>;
     stats: Record<string, unknown>;
-  } => {
-    click('export');
-    const message = posted.at(-1) as { payload: Record<string, unknown> };
-    return message.payload as never;
-  };
+  } => JSON.parse(exportAs('visible').content) as never;
 
   it('includes the edges a finding cites even when their kind is filtered out', async () => {
     await load(referenceCycle);
