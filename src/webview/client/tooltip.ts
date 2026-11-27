@@ -1,19 +1,53 @@
 import type { EdgeKind, Finding, GraphEdge } from '../../graph/model';
 import { EDGE_KIND_LABEL, FINDING_LABEL } from '../../graph/model';
 
+/**
+ * The stroke each line kind is drawn with.
+ *
+ * One table, read by the canvas, by the cables that run between cards and by the branches inside them,
+ * so a dashed aqua line means a XAML binding everywhere it appears. The legend is built from it too: a
+ * legend that drew a shape the picture does not is worse than no legend at all.
+ */
+export interface EdgeStroke {
+  colour: string;
+  /** `stroke-dasharray` for a broken line, or undefined for a solid one. */
+  dash?: string;
+  /** Width of a single line, in canvas units. A cable is a trunk and keeps its own width. */
+  width: number;
+}
+
+export const EDGE_STROKE: Record<EdgeKind, EdgeStroke> = {
+  resolves: { colour: '#2fbf71', width: 2.2 },
+  getservice: { colour: '#4a9eff', width: 2.2 },
+  binds: { colour: '#38bdf8', dash: '5 3', width: 1.8 },
+  injects: { colour: '#f0a030', width: 1.6 },
+  field: { colour: '#4a9eff', dash: '5 3', width: 1.6 },
+  constructs: { colour: '#c084fc', width: 1.6 },
+  composes: { colour: '#c084fc', dash: '2 3', width: 1.6 },
+  implements: { colour: '#8a8a8a', dash: '4 3', width: 1.6 },
+  inherits: { colour: '#8a8a8a', width: 1.6 },
+  reference: { colour: '#6b6b6b', width: 1.4 },
+  template: { colour: '#555555', dash: '2 3', width: 1 },
+};
+
+/** The stroke for one kind, with the neutral fallback a saved model can still ask for. */
+export function edgeStroke(kind: EdgeKind): EdgeStroke {
+  return EDGE_STROKE[kind] ?? { colour: '#6b6b6b', width: 1.4 };
+}
+
 /** Swatch colour per edge kind, matching the canvas style so the tooltip agrees with the line. */
 export const EDGE_COLOUR: Record<EdgeKind, string> = {
-  resolves: '#2fbf71',
-  getservice: '#4a9eff',
-  binds: '#38bdf8',
-  injects: '#f0a030',
-  field: '#4a9eff',
-  constructs: '#c084fc',
-  composes: '#c084fc',
-  implements: '#8a8a8a',
-  inherits: '#8a8a8a',
-  reference: '#6b6b6b',
-  template: '#555555',
+  resolves: EDGE_STROKE.resolves.colour,
+  getservice: EDGE_STROKE.getservice.colour,
+  binds: EDGE_STROKE.binds.colour,
+  injects: EDGE_STROKE.injects.colour,
+  field: EDGE_STROKE.field.colour,
+  constructs: EDGE_STROKE.constructs.colour,
+  composes: EDGE_STROKE.composes.colour,
+  implements: EDGE_STROKE.implements.colour,
+  inherits: EDGE_STROKE.inherits.colour,
+  reference: EDGE_STROKE.reference.colour,
+  template: EDGE_STROKE.template.colour,
 };
 
 /** What each confidence means in the reader's terms, not in the analyzer's. */
@@ -38,6 +72,14 @@ export interface EdgeSummary {
   member?: string;
   file?: string;
   line?: number;
+  /**
+   * How many further links the drawn line stands for.
+   *
+   * A line between two types is one link. The cable between two cards is a counted trunk, and the
+   * branch inside a card carries every link of its kind that reaches that type — so the tooltip says
+   * how many it is speaking for instead of pretending the first one is the whole story.
+   */
+  also?: number;
 }
 
 export interface EdgeSummaryInput {
@@ -50,6 +92,7 @@ export interface EdgeSummaryInput {
   member?: string;
   file?: string;
   line?: number;
+  also?: number;
 }
 
 export function summariseEdge(input: EdgeSummaryInput): EdgeSummary {
@@ -66,6 +109,7 @@ export function summariseEdge(input: EdgeSummaryInput): EdgeSummary {
     member: input.member,
     file: input.file,
     line: input.line,
+    also: input.also,
   };
 }
 
@@ -84,6 +128,11 @@ export function renderEdgeTooltip(summary: EdgeSummary): string {
     ? `<div class="tip-meta"><span class="muted">${escapeHtml(summary.member)}</span></div>`
     : '';
 
+  const also = summary.also && summary.also > 0
+    ? `<div class="tip-meta"><span class="muted">${summary.also} more `
+      + `${summary.also === 1 ? 'link runs' : 'links run'} on this line</span></div>`
+    : '';
+
   return `<div class="tip-edge-head">`
     + `<span class="tip-swatch" style="background:${escapeHtml(summary.colour)}"></span>`
     + `<span class="tip-edge-kind">${escapeHtml(summary.kindLabel)}</span>`
@@ -91,6 +140,7 @@ export function renderEdgeTooltip(summary: EdgeSummary): string {
     + `<div class="tip-edge-pair">${source} <span class="muted">→</span> ${target}</div>`
     + `<div class="tip-full">${escapeHtml(summary.sourceFullName)} → ${escapeHtml(summary.targetFullName)}</div>`
     + member
+    + also
     + evidence
     + `<div class="tip-meta"><span class="muted">Confidence: ${escapeHtml(summary.confidence)} — `
     + `${escapeHtml(summary.confidenceLabel)}</span></div>`

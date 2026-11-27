@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeNonce, renderHtml } from '../../src/webview/html';
+import { edgeStroke } from '../../src/webview/client/tooltip';
 import { Uri } from '../support/vscode';
 
 const context = () => ({
@@ -120,6 +121,28 @@ describe('renderHtml', () => {
     expect(page).toContain('<svg width="26" height="18"');
     expect(page).toContain('<svg width="34" height="12"');
     expect(page).toContain('<polygon'); // the service hexagon
+  });
+
+  it('draws each legend line from the same stroke table the canvas uses', () => {
+    const page = html();
+    // A binding and a composes link are broken lines on the canvas, so the legend shows them broken
+    // too, in the same colour and with the same dash. Both come from one table, so this is a check
+    // that the legend reads it rather than restating it.
+    for (const kind of ['binds', 'composes', 'implements', 'template'] as const) {
+      const stroke = edgeStroke(kind);
+      expect(stroke.dash, kind).toBeTruthy();
+      expect(page).toContain(`stroke="${stroke.colour}" stroke-width="${stroke.width}" stroke-dasharray="${stroke.dash}"`);
+    }
+    for (const kind of ['resolves', 'injects', 'inherits'] as const) {
+      const stroke = edgeStroke(kind);
+      expect(page).toContain(`stroke="${stroke.colour}" stroke-width="${stroke.width}"`);
+    }
+  });
+
+  it('says the cables and branches answer the pointer like the lines inside a card', () => {
+    const page = html();
+    expect(page).toContain('same shape as the line');
+    expect(page).toContain('double-click');
   });
 
   it('provides the overview, the region layer and the new visibility toggles', () => {

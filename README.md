@@ -160,6 +160,14 @@ means one thing, and a pair of modules that depend on each other draws two runs 
 | --- | --- |
 | Hover a chip | Fades every other run, so one line type can be followed across the map. |
 | Click a chip | Switches that line type off, exactly like the same name in **Layers & edges**. A filtered type stays on its strip — dimmed, dashed, still counted — so one click brings it back. |
+| Hover a cable or a branch | The same tooltip a line inside a card gives: both types, the kind, the confidence and the line of code that creates it. A cable is a counted trunk, so it names the first link it carries and says how many others run on the same line. |
+| Double-click a cable or a branch | Opens the code that creates it, as double-clicking a line inside a card does. |
+
+A cable and the branches inside a card are drawn in **the shape of the line they stand for** — the same
+colour and the same dash the legend shows for that kind — so a dashed aqua line means a XAML binding
+wherever it appears: inside a card, along a cable, or in the strip a crossing leaves from. One table
+supplies the shape to the canvas, the cables and the legend, so the picture and the legend cannot drift
+apart.
 
 **How the lines run.** A cable never crosses a card. It leaves the underside of an **Out** chip, runs the
 empty **band** under its row, and climbs into the far card's **In** chip from below; a link between two

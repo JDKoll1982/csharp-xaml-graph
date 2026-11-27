@@ -1,6 +1,6 @@
 import cytoscape, { type Core, type ElementDefinition, type LayoutOptions, type NodeSingular } from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import type { EdgeKind, Finding, GraphModel, NodeLayer } from '../../graph/model';
+import type { EdgeKind, Finding, GraphEdge, GraphModel, NodeLayer } from '../../graph/model';
 import { EDGE_KIND_LABEL, EDGE_KINDS, FINDING_LABEL, NODE_LAYERS } from '../../graph/model';
 import { computeVisible, moduleSummary, type ViewOptions } from './view';
 import { componentGroups, groupRootFor, packedGroups, packedLayout, type GroupBox } from './packing';
@@ -13,6 +13,7 @@ import {
   type CardPaintResult,
   type CardPortSpec,
   type CardSpec,
+  type CardLineTarget,
 } from './cards';
 import { renderEdgeTooltip, renderTooltip, summariseEdge, summariseNode } from './tooltip';
 import { readTheme, type CanvasTheme } from './theme';
@@ -868,7 +869,9 @@ function cardTerminals(core: Core, cell: GridCell): { inputs: CardPortSpec[]; ou
         members: [...entry.members].slice(0, 8).map((id) => {
           const node = core.getElementById(id);
           const at = node.nonempty() ? node.position() : { x: 0, y: 0 };
-          return { x: at.x, y: at.y };
+          // The id travels with the position: a branch is hoverable, and its tooltip has to name the
+          // type it reaches rather than guess from a pair of coordinates.
+          return { id, x: at.x, y: at.y };
         }),
       }));
 
@@ -1076,6 +1079,118 @@ function buildCards(core: Core): { cards: CardSpec[]; flows: CardFlowSpec[] } {
   return { cards, flows };
 }
 
+/**
+ * The model edges each drawn cable and branch stands for.
+ *
+ * A cable is a counted trunk and a branch is a capped reach, so neither carries one edge. Hovering one
+ * still has to answer the same question a line inside a card answers — which two types, what kind,
+ * where the code says so — so the edges behind each drawn line are indexed while the cards are built.
+ */
+interface CardLineIndex {
+  /** `from\0to\0kind` → the edge ids that cable counts. */
+  cables: Map<string, string[]>;
+  /** `card\0side\0kind\0memberId` → the edge ids that branch reaches. */
+  branches: Map<string, string[]>;
+}
+
+const EMPTY_LINE_INDEX: CardLineIndex = { cables: new Map(), branches: new Map() };
+
+let cardLines: CardLineIndex = EMPTY_LINE_INDEX;
+
+const lineKey = (...parts: string[]): string => parts.join('\u0000');
+
+/** Indexes the drawn lines, from the same visible edges the cables and terminals are built from. */
+function indexCardLines(core: Core): CardLineIndex {
+  const cardOf = new Map<string, string>();
+  for (const cell of gridCells) {
+    for (const id of cell.nodeIds) {
+      cardOf.set(id, cell.key);
+    }
+  }
+
+  const cables = new Map<string, string[]>();
+  const branches = new Map<string, string[]>();
+  const push = (index: Map<string, string[]>, key: string, id: string): void => {
+    const list = index.get(key);
+    if (list) {
+      list.push(id);
+    } else {
+      index.set(key, [id]);
+    }
+  };
+
+  core.edges().forEach((edge) => {
+    const source = edge.source().id();
+    const target = edge.target().id();
+    const fromCard = cardOf.get(source);
+    const toCard = cardOf.get(target);
+    if (!fromCard || !toCard || fromCard === toCard) {
+      return;
+    }
+    const kind = String(edge.data('kind') ?? 'reference');
+    push(cables, lineKey(fromCard, toCard, kind), edge.id());
+    // The branch lives on the card whose terminal it starts at: the source's Out strip, and the
+    // target's In strip. Both are drawn, so both have to answer.
+    push(branches, lineKey(fromCard, 'out', kind, source), edge.id());
+    push(branches, lineKey(toCard, 'in', kind, target), edge.id());
+  });
+
+  return { cables, branches };
+}
+
+/** The edges a drawn line stands for, in the order the model lists them. */
+function edgesForLine(target: CardLineTarget): GraphEdge[] {
+  const ids = target.line === 'cable'
+    ? cardLines.cables.get(lineKey(target.card, target.other, target.kind))
+    : cardLines.branches.get(lineKey(target.card, target.side ?? 'in', target.kind, target.other));
+  if (!ids || !model) {
+    return [];
+  }
+  const byId = new Map(model.edges.map((edge) => [edge.id, edge]));
+  return ids.map((id) => byId.get(id)).filter((edge): edge is GraphEdge => edge !== undefined);
+}
+
+/** The tooltip for a cable or branch: the same one a line inside a card gives, plus what it stands for. */
+function lineTooltipMarkup(target: CardLineTarget): string {
+  const [edge, ...rest] = edgesForLine(target);
+  if (!edge || !model) {
+    return '';
+  }
+  const source = model.nodes.find((node) => node.id === edge.source);
+  const destination = model.nodes.find((node) => node.id === edge.target);
+  return renderEdgeTooltip(summariseEdge({
+    kind: edge.kind,
+    sourceLabel: source?.label ?? edge.source,
+    sourceFullName: source?.fullName ?? edge.source,
+    targetLabel: destination?.label ?? edge.target,
+    targetFullName: destination?.fullName ?? edge.target,
+    confidence: edge.confidence,
+    member: edge.label,
+    file: edge.evidence?.file,
+    line: edge.evidence?.line,
+    also: rest.length,
+  }));
+}
+
+/** Opens the code behind a drawn line, which is what double-clicking a line inside a card does. */
+function openLineSource(target: CardLineTarget): void {
+  const evidence = edgesForLine(target)[0]?.evidence;
+  if (!evidence) {
+    return;
+  }
+  hideTooltip();
+  vscode.postMessage({ type: 'reveal', file: evidence.file, line: evidence.line });
+}
+
+/** Moves an open tooltip to the pointer, so it follows a line the pointer is travelling along. */
+function moveTooltipTo(x: number, y: number): void {
+  lastPointer = { x, y };
+  const tooltip = document.getElementById('tooltip') as HTMLDivElement | null;
+  if (tooltip && !tooltip.hidden) {
+    placeTooltip(tooltip, x, y);
+  }
+}
+
 /** Paints the card layer for the current viewport, or clears it when the layout has no cards. */
 function paintCards(): void {
   const core = liveCanvas();
@@ -1084,11 +1199,13 @@ function paintCards(): void {
   }
   if (!core || ui.layout !== 'grid' || gridCells.length === 0) {
     cardLayer.clear();
+    cardLines = EMPTY_LINE_INDEX;
     syncBandButton(null);
     return;
   }
 
   const { cards, flows } = buildCards(core);
+  cardLines = indexCardLines(core);
   const pan = core.pan();
   const result = cardLayer.paint(cards, flows, bandFor(), {
     zoom: core.zoom(),
@@ -2085,6 +2202,20 @@ function mount(): void {
         applyDimming();
       },
       onPortClick: (kind) => toggleEdgeKind(kind),
+      // A cable and a branch answer the pointer exactly as a line inside a card does: the same
+      // tooltip, the same double-click to the code that creates the link.
+      onLineHover: (target, x, y) => {
+        const markup = lineTooltipMarkup(target);
+        if (markup) {
+          lastPointer = { x, y };
+          scheduleTooltip(() => markup, x, y);
+        }
+      },
+      onLineMove: (target, x, y) => {
+        moveTooltipTo(x, y);
+      },
+      onLineLeave: () => hideTooltip(),
+      onLineOpen: (target) => openLineSource(target),
     });
   }
 }

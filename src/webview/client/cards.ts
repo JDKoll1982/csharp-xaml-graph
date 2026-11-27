@@ -1,5 +1,5 @@
 import type { EdgeKind } from '../../graph/model';
-import { EDGE_COLOUR } from './tooltip';
+import { EDGE_COLOUR, edgeStroke } from './tooltip';
 
 /**
  * The cards a module grid is drawn as, and the cable between them.
@@ -21,7 +21,7 @@ export interface CardPortSpec {
   /** Links crossing the card on this line type, through this terminal. */
   count: number;
   /** Positions, in model coordinates, of the types this port reaches inside the card. */
-  members: { x: number; y: number }[];
+  members: { id: string; x: number; y: number }[];
   /** The line type is filtered out: the port is shown dimmed so it can be switched back on. */
   hidden?: boolean;
 }
@@ -88,6 +88,31 @@ export interface CardHooks {
   onHover(key: string | null): void;
   /** A port was clicked: toggle that line type in the filter. */
   onPortClick(kind: EdgeKind): void;
+  /** The pointer reached a cable or a branch. */
+  onLineHover?(target: CardLineTarget, clientX: number, clientY: number): void;
+  /** The pointer moved along that line, so its tooltip can follow. */
+  onLineMove?(target: CardLineTarget, clientX: number, clientY: number): void;
+  onLineLeave?(): void;
+  /** A cable or branch was double-clicked, which opens the code that creates it. */
+  onLineOpen?(target: CardLineTarget): void;
+}
+
+/**
+ * A line the cards drew, named by what it joins rather than by where it was routed.
+ *
+ * A `cable` runs between two cards; a `branch` runs from a terminal into the card, and reaches one
+ * type. Both are the same information the line tooltip gives for a line inside a card, so the reader
+ * gets the same answer wherever the pointer lands.
+ */
+export interface CardLineTarget {
+  line: 'cable' | 'branch';
+  kind: EdgeKind;
+  /** The card the line belongs to: the one it leaves, or the one whose terminal it starts at. */
+  card: string;
+  /** A cable's far card, or the type a branch reaches. */
+  other: string;
+  /** Which terminal the branch starts at, so a two-way pair can be told apart. */
+  side?: PortSide;
 }
 
 export interface CardLayer {
@@ -560,6 +585,52 @@ export function cablePath(points: readonly Point[], radius: number): string {
 const round = (value: number): number => Math.round(value * 10) / 10;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Gives a drawn line the shape its kind is drawn with everywhere else.
+ *
+ * The colour was already here; the dash was not, so a cable on a XAML binding was solid while the same
+ * binding inside a card was dashed and the legend promised dashes. Width stays the element's own: a
+ * cable is a counted trunk, and its weight is what says so.
+ */
+function applyStroke(path: SVGPathElement, kind: EdgeKind): void {
+  const stroke = edgeStroke(kind);
+  path.setAttribute('stroke', stroke.colour);
+  path.setAttribute('fill', 'none');
+  if (stroke.dash) {
+    path.setAttribute('stroke-dasharray', stroke.dash);
+  }
+}
+
+/**
+ * Makes a drawn line answer the pointer, and reports it in the terms the tooltip speaks.
+ *
+ * `pointer-events` is set on the element rather than the layer because the layer is transparent to the
+ * pointer: a thin line would otherwise only be reachable on its fill, which it does not have.
+ */
+function makeLineInteractive(
+  path: SVGPathElement,
+  hooks: CardHooks,
+  target: CardLineTarget,
+  hoverClass: string,
+): void {
+  path.style.pointerEvents = 'stroke';
+  path.addEventListener('mouseenter', (event) => {
+    path.classList.add(hoverClass);
+    hooks.onLineHover?.(target, event.clientX, event.clientY);
+  });
+  path.addEventListener('mousemove', (event) => {
+    hooks.onLineMove?.(target, event.clientX, event.clientY);
+  });
+  path.addEventListener('mouseleave', () => {
+    path.classList.remove(hoverClass);
+    hooks.onLineLeave?.();
+  });
+  path.addEventListener('dblclick', (event) => {
+    event.stopPropagation();
+    hooks.onLineOpen?.(target);
+  });
+}
 
 /** The glyph that identifies a line type, so a port is not just a colour. */
 function glyphMarkup(kind: EdgeKind, colour: string, size = 10): string {
@@ -1086,8 +1157,13 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
       // The routed polyline, kept on the element so a test (or a debug report) can check the
       // geometry instead of guessing it back out of the path's curves.
       path.setAttribute('data-route', points.map((point) => `${round(point.x)},${round(point.y)}`).join(' '));
-      path.setAttribute('stroke', EDGE_COLOUR[flow.kind] ?? '#8a8a8a');
-      path.setAttribute('fill', 'none');
+      applyStroke(path, flow.kind);
+      makeLineInteractive(path, hooks, {
+        line: 'cable',
+        kind: flow.kind,
+        card: flow.from,
+        other: flow.to,
+      }, 'card-cable-hover');
       cableRoot.appendChild(path);
       cables.set(`${flow.from}>${flow.to}:${flow.kind}`, { path, kind: flow.kind });
     }
@@ -1117,8 +1193,14 @@ export function createCards(host: HTMLElement, hooks: CardHooks): CardLayer {
           for (const member of reachable) {
             const path = document.createElementNS(SVG_NS, 'path');
             path.setAttribute('class', spec.dimmed ? 'card-branch card-branch-dimmed' : 'card-branch');
-            path.setAttribute('stroke', colour);
-            path.setAttribute('fill', 'none');
+            applyStroke(path, port.kind);
+            makeLineInteractive(path, hooks, {
+              line: 'branch',
+              kind: port.kind,
+              card: spec.key,
+              other: member.id,
+              side,
+            }, 'card-branch-hover');
             // The terminal hangs below the card, so the branch enters through the bottom edge and
             // stops at the type. It is drawn behind the card, which is what keeps it faint. It is not
             // inside the card element, so it has to be dimmed on its own when the card fades.

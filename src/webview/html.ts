@@ -1,4 +1,6 @@
 import type { Uri, Webview } from 'vscode';
+import type { EdgeKind } from '../graph/model';
+import { edgeStroke } from './client/tooltip';
 
 export interface HtmlContext {
   webview: Webview;
@@ -164,6 +166,33 @@ function legendMarkup(): string {
         + `<rect x="18" y="5" width="9" height="6" rx="1.5" fill="none" stroke="#f0a030"/>`)
     + `</svg>`;
 
+  /**
+   * The dependency rows.
+   *
+   * The name and the sentence are written here; the shape is not. Colour, dash and width come from the
+   * one stroke table the canvas, the cables and the branches read, so the legend cannot promise a
+   * dashed line the picture draws solid.
+   */
+  const lineLegend = (): string => {
+    const rows: { kind: EdgeKind; name: string; text: string }[] = [
+      { kind: 'resolves', name: 'DI registration', text: '<code>pageService.Configure&lt;TViewModel, TPage&gt;()</code>. Points from the page to its view model.' },
+      { kind: 'getservice', name: 'Service locator', text: '<code>App.GetService&lt;T&gt;()</code> or <code>GetRequiredService&lt;T&gt;()</code>.' },
+      { kind: 'binds', name: 'XAML binding', text: 'an <code>x:Bind</code> path that resolves to this type.' },
+      { kind: 'injects', name: 'Constructor injection', text: 'a parameter of this type.' },
+      { kind: 'field', name: 'Field-backed', text: '<code>_viewModel = viewModel ?? throw …</code>.' },
+      { kind: 'constructs', name: 'Constructed', text: 'assigned from a <code>new</code> expression.' },
+      { kind: 'composes', name: 'Composes', text: 'a view model or service creates another.' },
+      { kind: 'inherits', name: 'Inherits', text: 'a base class.' },
+      { kind: 'implements', name: 'Implements', text: 'an interface, including a container registration pairing.' },
+      { kind: 'template', name: 'Template row', text: 'a <code>DataTemplate x:DataType</code> row model. Hidden unless switched on.' },
+    ];
+    return rows.map(({ kind, name, text }) => {
+      const stroke = edgeStroke(kind);
+      return `          <dt>${line(stroke.colour, stroke.dash ?? '', stroke.width)}</dt>`
+        + `<dd><b>${name}</b> — ${text}</dd>`;
+    }).join('\n');
+  };
+
   return `
 <div id="legend" hidden>
   <div class="legend-card">
@@ -205,17 +234,11 @@ function legendMarkup(): string {
 
       <section>
         <h3>Lines are the kinds of dependency</h3>
+        <p class="hint">The same shape on every line that kind is drawn on: inside a card, along a
+        cable between two cards, and in the strip a crossing leaves from. Colour and dash together
+        name the kind, so a line is readable when colour alone is not.</p>
         <dl>
-          <dt>${line('#2fbf71')}</dt><dd><b>DI registration</b> — <code>pageService.Configure&lt;TViewModel, TPage&gt;()</code>. Points from the page to its view model.</dd>
-          <dt>${line('#4a9eff')}</dt><dd><b>Service locator</b> — <code>App.GetService&lt;T&gt;()</code> or <code>GetRequiredService&lt;T&gt;()</code>.</dd>
-          <dt>${line('#38bdf8', '5 3')}</dt><dd><b>XAML binding</b> — an <code>x:Bind</code> path that resolves to this type.</dd>
-          <dt>${line('#f0a030')}</dt><dd><b>Constructor injection</b> — a parameter of this type.</dd>
-          <dt>${line('#4a9eff', '5 3')}</dt><dd><b>Field-backed</b> — <code>_viewModel = viewModel ?? throw …</code>.</dd>
-          <dt>${line('#c084fc')}</dt><dd><b>Constructed</b> — assigned from a <code>new</code> expression.</dd>
-          <dt>${line('#c084fc', '2 3')}</dt><dd><b>Composes</b> — a view model or service creates another.</dd>
-          <dt>${line('#8a8a8a')}</dt><dd><b>Inherits</b> — a base class.</dd>
-          <dt>${line('#8a8a8a', '4 3')}</dt><dd><b>Implements</b> — an interface, including a container registration pairing.</dd>
-          <dt>${line('#555555', '2 3', 1)}</dt><dd><b>Template row</b> — a <code>DataTemplate x:DataType</code> row model. Hidden unless switched on.</dd>
+${lineLegend()}
         </dl>
       </section>
 
@@ -233,6 +256,11 @@ function legendMarkup(): string {
         so a run always leaves an <b>Out</b> strip and arrives at an <b>In</b> strip. Two modules that
         depend on each other in both directions therefore draw two runs, one into each one's
         <b>In</b> strip, and each count means exactly one thing.</p>
+        <p class="hint">A cable and the branches inside a card are drawn in the same shape as the line
+        they stand for — same colour, same dash — and answer the pointer the same way: <b>hover</b> one
+        for the dependency it draws, both types, the kind and the line of code that creates it, and
+        <b>double-click</b> to open that code. A cable is a counted trunk, so its tooltip names the
+        first link it carries and says how many others run on the same line.</p>
       </section>
 
       <section>

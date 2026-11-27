@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EDGE_COLOUR,
+  edgeStroke,
   renderEdgeTooltip,
   renderTooltip,
   summariseEdge,
@@ -110,6 +111,27 @@ describe('renderEdgeTooltip', () => {
     expect(html).toContain('&lt;img');
     expect(html).toContain('&lt;b&gt;');
     expect(html).toContain('a&amp;b.cs');
+  });
+
+  it('counts the links a drawn line stands for, and says nothing when it stands for one', () => {
+    // A cable is a counted trunk: it names the link it shows and says how many others run with it,
+    // rather than passing one arbitrary link off as the whole story.
+    expect(renderEdgeTooltip({ ...summary, also: 3 })).toContain('3 more links run on this line');
+    expect(renderEdgeTooltip({ ...summary, also: 1 })).toContain('1 more link runs on this line');
+    expect(renderEdgeTooltip({ ...summary, also: 0 })).not.toContain('more link');
+    expect(renderEdgeTooltip(summary)).not.toContain('more link');
+  });
+
+  it('describes a line the same way wherever it is drawn', () => {
+    // The shape the tooltip shows is the one the stroke table gives, which is also what the canvas,
+    // the cables and the legend draw.
+    const html = renderEdgeTooltip(summariseEdge({
+      kind: 'binds',
+      sourceLabel: 'a', sourceFullName: 'A', targetLabel: 'b', targetFullName: 'B',
+      confidence: 'high',
+    }));
+    expect(html).toContain(`background:${edgeStroke('binds').colour}`);
+    expect(edgeStroke('binds').dash).toBeTruthy();
   });
 });
 

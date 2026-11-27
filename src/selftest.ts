@@ -20,7 +20,7 @@ import { renderMenuHtml } from './menu/menuHtml';
 import { DEFAULT_GRAPH_SETTINGS } from './graph/settings';
 import { buildSections } from './debug/report';
 import { renderDebugHtml, sectionText } from './debug/reportHtml';
-import { renderEdgeTooltip, renderTooltip, summariseEdge, summariseNode } from './webview/client/tooltip';
+import { renderEdgeTooltip, renderTooltip, summariseEdge, summariseNode, edgeStroke } from './webview/client/tooltip';
 import { existsSync } from 'node:fs';
 
 /** The tooltip escapes the text it renders, so a comparison has to escape the same way. */
@@ -1636,6 +1636,47 @@ async function main(): Promise<void> {
         && overlaySource.includes('${FRAME_CLASS}-dimmed')
         && styleSource.includes('.card-cable-dimmed')
         && styleSource.includes('.card-dimmed'),
+    });
+  }
+
+  /* ---- the In and Out lines answer like the lines inside the cards ---- */
+
+  {
+    const cardsSource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'cards.ts'), 'utf8');
+    const styleSource = readFileSync(join(extensionRoot, 'src', 'webview', 'client', 'style.css'), 'utf8');
+    // A cable used to be drawn solid whatever kind it was, while the same kind inside a card was
+    // broken and the legend promised a break. The shape and the tooltip are the same thing now, and
+    // both come from one table.
+    const dashed = EDGE_KINDS.filter((kind) => Boolean(edgeStroke(kind).dash));
+    const legendMatches = dashed.every((kind) =>
+      html.includes(`stroke="${edgeStroke(kind).colour}" stroke-width="${edgeStroke(kind).width}"`
+        + ` stroke-dasharray="${edgeStroke(kind).dash}"`));
+    const tooltip = renderEdgeTooltip(summariseEdge({
+      kind: 'binds',
+      sourceLabel: 'AlphaView',
+      sourceFullName: 'Alpha.AlphaView',
+      targetLabel: 'BetaViewModel',
+      targetFullName: 'Beta.BetaViewModel',
+      confidence: 'high',
+      also: 2,
+    }));
+
+    checks.push({
+      name: 'the In and Out lines are drawn in the same shape and answered with the same tooltip as a card line',
+      passed: legendMatches
+        && dashed.length >= 3
+        && cardsSource.includes('function applyStroke(')
+        && cardsSource.includes('stroke-dasharray')
+        && cardsSource.includes('function makeLineInteractive(')
+        && cardsSource.includes("line: 'cable'")
+        && cardsSource.includes("line: 'branch'")
+        && unpackedSource.includes('function indexCardLines(')
+        && unpackedSource.includes('onLineHover')
+        && styleSource.includes('.card-cable-hover')
+        && styleSource.includes('.card-branch-hover')
+        && tooltip.includes('XAML binding')
+        && tooltip.includes('2 more links run on this line'),
+      detail: `${dashed.length} broken shapes, drawn and documented from one table`,
     });
   }
 

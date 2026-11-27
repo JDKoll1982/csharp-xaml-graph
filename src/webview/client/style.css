@@ -1823,3 +1823,15 @@ body {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--vscode-panel-border, #333);
 }
+/* Hovering a cable or a branch answers exactly as hovering a line inside a card does: the line comes
+   forward, and the tooltip says what it joins. Kept apart from -active, which is the chip's own
+   highlight of every cable on its line type, so the two never clear each other. */
+.card-cable-hover {
+  stroke-width: 2.6;
+  stroke-opacity: 1;
+}
+
+.card-branch-hover {
+  stroke-width: 1.7;
+  stroke-opacity: 0.95;
+}

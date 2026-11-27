@@ -1794,6 +1794,24 @@ describe('module cards', () => {
         return { x: x ?? 0, y: y ?? 0 };
       });
 
+  /** Two modules joined by a binding, which is a dashed line type, and by a reference, which is solid. */
+  const bound = (): GraphModel => graphModel({
+    nodes: [
+      graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+      graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+    ],
+    edges: [
+      graphEdge({
+        id: 'bind1',
+        source: 'N.Alpha.View',
+        target: 'N.Beta.VM',
+        kind: 'binds',
+        label: 'ViewModel.Status',
+        evidence: { file: 'Alpha/Views/AlphaView.xaml', line: 42 },
+      }),
+    ],
+  });
+
   const chipCounts = (title: string, side: 'inputs' | 'outputs'): string[] =>
     [...cardFor(title).querySelectorAll<HTMLDivElement>(`.card-${side} .card-port-cell`)]
       .map((cell) => cell.querySelector('.card-port-count')?.textContent ?? '');
@@ -1950,6 +1968,99 @@ describe('module cards', () => {
     // A ring that lands on a terminal has nothing to join, so none is drawn below the strips.
     const strips = [...cardFor('Alpha').querySelectorAll<HTMLDivElement>('.card-connector')];
     expect(strips.some((strip) => strip.querySelector('.card-port-cell'))).toBe(true);
+  });
+
+  it('draws a cable and a branch in the shape its line type is drawn with', async () => {
+    await showGrid(bound());
+
+    const cable = document.querySelector<SVGPathElement>('.card-cable');
+    // A binding is dashed aqua everywhere it is drawn, which is what the legend promises.
+    expect(cable?.getAttribute('stroke-dasharray')).toBe('5 3');
+    expect(cable?.getAttribute('stroke')).toBe('#38bdf8');
+    // Thin lines are only reachable on their stroke, and a path with no fill has nothing else.
+    expect(cable?.style.pointerEvents).toBe('stroke');
+
+    const branches = [...document.querySelectorAll<SVGPathElement>('.card-branch')];
+    expect(branches.length).toBeGreaterThan(0);
+    expect(branches.every((branch) => branch.getAttribute('stroke-dasharray') === '5 3')).toBe(true);
+  });
+
+  it('leaves a solid line type solid on the cable too', async () => {
+    await showGrid(twoWay());
+
+    const cables = [...document.querySelectorAll<SVGPathElement>('.card-cable')];
+    expect(cables.length).toBeGreaterThan(0);
+    expect(cables.every((cable) => cable.getAttribute('stroke-dasharray') === null)).toBe(true);
+  });
+
+  it('gives a cable the same tooltip a line inside a card gives', async () => {
+    await showGrid(bound());
+
+    const cable = document.querySelector<SVGPathElement>('.card-cable')!;
+    cable.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true, clientX: 120, clientY: 140 }));
+    await tick(260);
+
+    const tooltip = el<HTMLDivElement>('tooltip');
+    expect(tooltip.hidden).toBe(false);
+    expect(tooltip.textContent).toContain('XAML binding');
+    expect(tooltip.textContent).toContain('AlphaView');
+    expect(tooltip.textContent).toContain('BetaViewModel');
+    expect(tooltip.textContent).toContain('Alpha/Views/AlphaView.xaml:42');
+    // The line comes forward while it is hovered, as a line inside a card does.
+    expect(cable.classList.contains('card-cable-hover')).toBe(true);
+
+    cable.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+    expect(cable.classList.contains('card-cable-hover')).toBe(false);
+    expect(tooltip.hidden).toBe(true);
+  });
+
+  it('says how many links a cable stands for when it counts more than one', async () => {
+    await showGrid(graphModel({
+      nodes: [
+        graphNode({ id: 'N.Alpha.View', label: 'AlphaView', layer: 'view', module: 'Alpha' }),
+        graphNode({ id: 'N.Alpha.VM', label: 'AlphaViewModel', layer: 'viewmodel', module: 'Alpha' }),
+        graphNode({ id: 'N.Beta.VM', label: 'BetaViewModel', layer: 'viewmodel', module: 'Beta' }),
+      ],
+      edges: [
+        graphEdge({ id: 'bind1', source: 'N.Alpha.View', target: 'N.Beta.VM', kind: 'binds' }),
+        graphEdge({ id: 'bind2', source: 'N.Alpha.VM', target: 'N.Beta.VM', kind: 'binds' }),
+      ],
+    }));
+
+    const cable = document.querySelector<SVGPathElement>('.card-cable')!;
+    cable.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true, clientX: 100, clientY: 120 }));
+    await tick(260);
+
+    const text = el('tooltip').textContent ?? '';
+    expect(text).toContain('XAML binding');
+    // One link is named, the other is counted: claiming either one is the whole trunk would be a lie.
+    expect(text).toContain('1 more link runs on this line');
+  });
+
+  it('opens the code behind a cable on double-click', async () => {
+    await showGrid(bound());
+    posted.length = 0;
+
+    const cable = document.querySelector<SVGPathElement>('.card-cable')!;
+    cable.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+
+    expect(posted).toEqual([
+      { type: 'reveal', file: 'Alpha/Views/AlphaView.xaml', line: 42 },
+    ]);
+  });
+
+  it('gives a branch the tooltip of the link it reaches inside the card', async () => {
+    await showGrid(bound());
+
+    const branch = document.querySelector<SVGPathElement>('.card-branch')!;
+    branch.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true, clientX: 80, clientY: 90 }));
+    await tick(260);
+
+    const text = el('tooltip').textContent ?? '';
+    expect(text).toContain('XAML binding');
+    expect(text).toContain('AlphaView');
+    expect(text).toContain('BetaViewModel');
+    expect(branch.classList.contains('card-branch-hover')).toBe(true);
   });
 
   it('scales the terminals with the card instead of outgrowing it', async () => {
