@@ -363,30 +363,31 @@ XAML literals, code-behind, DI wiring, SQL and project files. They are kept apar
 finding says "these types depend on each other in a loop", a convention says "this field should be
 called `_orders`" — so neither list's counts are diluted by the other.
 
-The catalogue is built from what four repositories write down. A rule is only in it when **at least
-two of them** document it, and where two disagree **MTM_Waitlist wins** and the others are expected to
-fail — that is the point of the scan, not a defect in it. Each rule records the repositories that
-state it, the file and line the wording came from, and, where the repositories differ, which one
-decided.
+The catalogue is **Microsoft's own published guidance**, not a team's house style. Every rule cites
+a first-party page — the C# and .NET style canon, the asynchronous-programming guidance, the WinUI
+and Windows App SDK documentation, the .NET architecture guidance, or the NuGet docs — and the
+extension carries the words the detector was written against. A practice Microsoft does not state is
+not in the catalogue, however common it is elsewhere: where the platform owner says nothing, there is
+no convention to report.
 
-Twenty-six rules, in eight categories:
+Twenty-three rules, in eight categories:
 
 | Category | Rules |
 | --- | --- |
-| **Naming** | interface names begin with `I`; type names PascalCase; private fields `_camelCase`; private static fields `s_camelCase`; constants PascalCase; async methods end with `Async`; no banned abbreviations (`cfg`, `usr`, `msg`, `auth`, `sess`, `rpt`, `ws`); test methods `Category_File_Method_TestName`; `x:Name` PascalCase |
-| **File layout** | one public type per file, named after the file; every `x:Class` view has its code-behind beside it |
-| **Async** | never `ConfigureAwait` on `ShowAsync()` |
-| **XAML** | only `Microsoft.UI.Xaml`; colours from `{ThemeResource}`; no raw `FontSize` in a page; spacing on the 4 epx scale; `PaneDisplayMode="Auto"` |
+| **Naming** | interface names begin with `I`; type names PascalCase; private fields `_camelCase`; private static fields `s_camelCase`; constants PascalCase; async methods end with `Async`; abbreviations avoided; test names state method, scenario and expectation; acronyms over two letters written as words |
+| **File layout** | namespaces are file-scoped; `using` directives sit outside the namespace |
+| **Async** | `async void` only for event handlers |
+| **XAML** | only `Microsoft.UI.Xaml`; colours from `{ThemeResource}`; no raw `FontSize` in a page; spacing on the 4 epx scale; `PaneDisplayMode` stays `Auto` |
 | **MVVM** | a page's code-behind is UI lifecycle only; a class using a source generator is `partial` |
-| **Dependency injection** | service registration lives in the dependency-injection files |
-| **Data access** | no SQL text in C#; no credentials or connection strings in source; tables snake_case in `{category}_{table}_{purpose}`; every schema folder has a rollback |
+| **Dependency injection** | services are registered where the host is composed |
+| **Data access** | no credentials or connection strings in source |
 | **Project files** | package versions central; nullable reference types enabled |
 
 The catalogue is **fixed in the extension**. It is not a setting and no repository can switch a rule
 off: a rule that can be switched off stops being a convention and becomes a preference. Where a
 repository disagrees with a rule it has to change the code or change its own documentation.
 
-Each rule is matched by its **meaning, not by a literal pattern**. Four of them are the reason that
+Each rule is matched by its **meaning, not by a literal pattern**. A few are the reason that
 distinction is written down:
 
 - A colour **definition** is not a colour **use**. A keyed `SolidColorBrush` exists to hold the
@@ -395,15 +396,15 @@ distinction is written down:
   string being *displayed* (`Text="#FF4682B4"` in a colour-picker demo) is neither.
 - A `FontSize` that names a resource or a binding is not **raw**, which is the rule's own word, and a
   glyph size is still a size a page set.
-- A table name follows `{category}_{table}_{action_or_purpose}`, so the plural belongs to the **table**
-  segment and a purpose noun may close the name: `core_buildings_catalog` is one catalogue of
-  buildings, and it satisfies the rule. A table is judged once, at the script that creates it, not
-  again in the bundle that repeats it.
+- `async void` is allowed where the method is shaped like an event handler, not banned wherever the
+  two words appear.
+- A test name is read the way Microsoft states it — method, scenario and expected behaviour, in
+  underscore-separated parts — rather than against one team's vocabulary of categories.
 - A page's `.xaml.cs` is scanned; the application and the shell window are the composition root, not a
   page behind markup, and are out of scope.
 
-Where a row can be reported twice on one line — two spacing attributes, one table created in two
-scripts — both are reported, because fixing one and leaving the row would be a puzzle.
+Where a row can be reported twice on one line — two spacing attributes, two colour literals — both are
+reported, because fixing one and leaving the row would be a puzzle.
 
 ### Where the results appear
 
@@ -425,10 +426,10 @@ scripts — both are reported, because fixing one and leaving the row would be a
 
 ### What the scan reads
 
-C# and XAML are the files the analysis already parses. `*.csproj`, `*.props` and `*.sql` carry no
-types, so a second bounded walk collects them for the four rules that are about them — it skips
-`bin`, `obj`, `node_modules`, `.git`, `.vs`, `out` and `TestResults`, and an unreadable file is left
-out rather than failing the run.
+C# and XAML are the files the analysis already parses. `*.csproj` and `*.props` carry no types, so a
+second bounded walk collects them for the two project rules about them — it skips `bin`, `obj`,
+`node_modules`, `.git`, `.vs`, `out` and `TestResults`, and an unreadable file is left out rather than
+failing the run.
 
 Two limits worth knowing:
 - **Test projects are outside the default file selection** (`**/*.Tests/**` is excluded), so the

@@ -39,30 +39,22 @@ const rulesFound = (violations: ConventionViolation[]): string[] =>
   [...new Set(violations.map((violation) => violation.rule))].sort();
 
 describe('convention catalogue', () => {
-  it('gives every rule an identity, a measure and at least two sources', () => {
+  it('cites Microsoft for every rule, and states what each one measures', () => {
     const ids = CONVENTION_RULES.map((rule) => rule.id);
     expect(new Set(ids).size).toBe(ids.length);
 
     for (const rule of CONVENTION_RULES) {
       expect(rule.measure.length, rule.id).toBeGreaterThan(0);
       expect(rule.statement.length, rule.id).toBeGreaterThan(0);
-      expect(rule.sources.length, rule.id).toBeGreaterThanOrEqual(2);
+      expect(rule.sources.length, rule.id).toBeGreaterThan(0);
 
-      // A rule is only in the catalogue because two repositories document it, and the agreement it
-      // claims has to match the repositories it actually cites.
-      const repositories = new Set(rule.sources.map((source) => source.repository));
-      if (rule.agreement === 'all') {
-        expect(repositories.size, rule.id).toBe(4);
-      } else if (rule.agreement === 'most') {
-        expect(repositories.size, rule.id).toBe(3);
-      } else {
-        expect(repositories.size, rule.id).toBe(2);
-      }
-
-      // A rule whose repositories disagree names the one whose wording was taken.
-      if (rule.decisive) {
-        expect(repositories.has(rule.decisive), rule.id).toBe(true);
-        expect(new Set(rule.sources.map((source) => source.quote)).size, rule.id).toBeGreaterThan(1);
+      // A rule is only in the catalogue because Microsoft states it, so every citation has to be a
+      // first-party page and carry the words the detector was written against.
+      for (const source of rule.sources) {
+        expect(source.publisher.length, rule.id).toBeGreaterThan(0);
+        expect(source.title.length, rule.id).toBeGreaterThan(0);
+        expect(source.quote.length, rule.id).toBeGreaterThan(0);
+        expect(source.url, rule.id).toMatch(/^https:\/\/(?:learn\.microsoft\.com|github\.com\/dotnet)\//);
       }
     }
   });
@@ -73,33 +65,31 @@ describe('conventions: a clean project', () => {
     const violations = await scan(
       {
         'Module_Orders/ViewModels/OrderListViewModel.cs': [
-          'namespace Module_Orders.ViewModels',
+          'namespace Module_Orders.ViewModels;',
+          '',
+          'public partial class OrderListViewModel',
           '{',
-          '    public partial class OrderListViewModel',
+          '    private const int PageSize = 20;',
+          '    private static readonly string s_cacheKey = "orders";',
+          '    private int _page;',
+          '',
+          '    [ObservableProperty]',
+          '    private string _title = string.Empty;',
+          '',
+          '    public async Task LoadAsync()',
           '    {',
-          '        private const int PageSize = 20;',
-          '        private static readonly string s_cacheKey = "orders";',
-          '        private int _page;',
-          '',
-          '        [ObservableProperty]',
-          '        private string _title = string.Empty;',
-          '',
-          '        public async Task LoadAsync()',
-          '        {',
-          '            await Task.Delay(1);',
-          '        }',
+          '        await Task.Delay(1);',
           '    }',
           '}',
         ].join('\n'),
         'Module_Orders/Views/OrderPage.xaml.cs': [
-          'namespace Module_Orders.Views',
+          'namespace Module_Orders.Views;',
+          '',
+          'public sealed partial class OrderPage',
           '{',
-          '    public sealed partial class OrderPage',
+          '    public OrderPage()',
           '    {',
-          '        public OrderPage()',
-          '        {',
-          '            InitializeComponent();',
-          '        }',
+          '        InitializeComponent();',
           '    }',
           '}',
         ].join('\n'),
@@ -181,7 +171,7 @@ describe('conventions: naming', () => {
     expect(only(violations, 'naming.banned-abbreviation')[0].detail).toContain('usr');
   });
 
-  it('flags a test method that is not Category_File_Method_TestName', async () => {
+  it('flags a test whose name does not state the method, the scenario and the expectation', async () => {
     const violations = await scan({
       'Tests/OrderTests.cs': [
         'public class OrderTests',
@@ -189,71 +179,91 @@ describe('conventions: naming', () => {
         '    [TestMethod]',
         '    public void LoadsOrders_WhenEmpty_ReturnsNothing() { }',
         '    [TestMethod]',
-        '    public void Service_OrderService_Load_Runs() { }',
+        '    public void Runs() { }',
         '}',
       ].join('\n'),
     });
 
+    // Microsoft's three parts are the method, the scenario and the expected behaviour; a name with
+    // fewer than three underscore-separated parts states fewer than three of them.
     const found = only(violations, 'naming.test-method');
     expect(found).toHaveLength(1);
-    expect(found[0].detail).toContain('LoadsOrders_WhenEmpty_ReturnsNothing');
+    expect(found[0].detail).toContain('Runs');
   });
 
-  it('flags an x:Name that is not PascalCase', async () => {
-    const violations = await scan({}, {
-      'Src/Page.xaml': '<Page><TextBlock x:Name="statusText" /></Page>',
+  it('flags an acronym written in full capitals, but not a two-letter one', async () => {
+    const violations = await scan({
+      'Src/Tags.cs': [
+        'namespace Shop;',
+        'public class HTTPServer {}',
+        'public class IOTarget {}',
+      ].join('\n'),
     });
 
-    expect(only(violations, 'naming.xname-pascal')[0].detail).toContain('statusText');
+    // Two-letter acronyms keep both capitals; three or more are written as a word.
+    const found = only(violations, 'naming.acronym-casing');
+    expect(found).toHaveLength(1);
+    expect(found[0].detail).toContain('HTTP');
   });
 });
 
 describe('conventions: file layout', () => {
-  it('flags a file that declares more than one public type', async () => {
-    const violations = await scan({
-      'Src/Order.cs': 'public class Order {}\npublic class OrderLine {}',
-    });
+  it('flags a block-scoped namespace, and accepts the file-scoped form', async () => {
+    const scoped = await scan({ 'Src/Order.cs': 'namespace Shop;\npublic class Order {}' });
+    expect(only(scoped, 'layout.file-scoped-namespace')).toEqual([]);
 
-    const found = only(violations, 'layout.one-public-type-per-file');
+    const block = await scan({
+      'Src/Order.cs': ['namespace Shop', '{', 'public class Order {}', '}'].join('\n'),
+    });
+    const found = only(block, 'layout.file-scoped-namespace');
     expect(found).toHaveLength(1);
-    expect(found[0].detail).toContain('2 public types');
+    expect(found[0].line).toBe(1);
   });
 
-  it('flags a public type the file is not named after', async () => {
-    const violations = await scan({ 'Src/Cart.cs': 'public class Basket {}' });
+  it('flags a using directive inside the namespace', async () => {
+    const outside = await scan({
+      'Src/Order.cs': ['using System.Text;', '', 'namespace Shop;', 'public class Order {}'].join('\n'),
+    });
+    expect(only(outside, 'layout.usings-outside-namespace')).toEqual([]);
 
-    expect(only(violations, 'layout.one-public-type-per-file')[0].detail).toContain('Basket');
-  });
-
-  it('accepts a code-behind named after the view, and a partial split across files', async () => {
-    const violations = await scan({
-      'Src/OrderPage.xaml.cs': 'public partial class OrderPage {}',
-      'Src/OrderPage.Properties.cs': 'public partial class OrderPage {}',
-    }, {
-      'Src/OrderPage.xaml': '<Page x:Class="OrderPage"></Page>',
+    const inside = await scan({
+      'Src/Order.cs': [
+        'namespace Shop',
+        '{',
+        '    using System.Text;',
+        '    public class Order {}',
+        '}',
+      ].join('\n'),
     });
 
-    expect(only(violations, 'layout.one-public-type-per-file')).toEqual([]);
-  });
-
-  it('flags a view whose code-behind is missing', async () => {
-    const violations = await scan({}, {
-      'Src/OrderPage.xaml': '<Page x:Class="Src.OrderPage"></Page>',
-    });
-
-    expect(only(violations, 'layout.codebehind-pair')[0].detail).toContain('OrderPage.xaml.cs');
+    const found = only(inside, 'layout.usings-outside-namespace');
+    expect(found).toHaveLength(1);
+    expect(found[0].line).toBe(3);
   });
 });
 
-describe('conventions: async and XAML', () => {
-  it('flags ConfigureAwait on ShowAsync', async () => {
+describe('conventions: async', () => {
+  it('flags async void that is not an event handler', async () => {
     const violations = await scan({
-      'Src/Dialog.cs': 'public class D { void M() { var x = dialog.ShowAsync().ConfigureAwait(false); } }',
+      'Src/OrderPage.xaml.cs': [
+        'namespace Shop;',
+        '',
+        'public partial class OrderPage',
+        '{',
+        '    private async void FireAndForget() { await Task.Delay(1); }',
+        '    private async void OnSave(object sender, RoutedEventArgs e) { await Task.Delay(1); }',
+        '}',
+      ].join('\n'),
     });
 
-    expect(only(violations, 'async.configureawait-dialog')).toHaveLength(1);
+    // The handler's signature is the one shape the guidance allows `async void` to take.
+    const found = only(violations, 'async.no-async-void');
+    expect(found).toHaveLength(1);
+    expect(found[0].detail).toContain('FireAndForget');
   });
+});
 
+describe('conventions: XAML', () => {
   it('flags the legacy Windows.UI.Xaml namespace', async () => {
     const violations = await scan({ 'Src/Page.cs': 'using Windows.UI.Xaml;\npublic class Page {}' });
 
@@ -314,6 +324,49 @@ describe('conventions: async and XAML', () => {
     expect(only(violations, 'xaml.themeresource-colours')).toHaveLength(3);
   });
 
+  it('does not report a named colour that is only being displayed', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': [
+        '<Page>',
+        '    <TextBlock Text="Colors.Red" />',
+        '    <Border Background="{x:Static Colors.Red}" />',
+        '</Page>',
+      ].join('\n'),
+    });
+
+    // As with a hex string, a name in a `Text` attribute is being shown, not used as a brush.
+    const found = only(violations, 'xaml.themeresource-colours');
+    expect(found).toHaveLength(1);
+    expect(found[0].line).toBe(3);
+  });
+
+  it('flags every literal colour on a line, not the first', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><Border Background="#FF000000" Foreground="#FFFFFFFF" /></Page>',
+    });
+
+    const found = only(violations, 'xaml.themeresource-colours');
+    expect(found).toHaveLength(2);
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('#FF000000');
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('#FFFFFFFF');
+  });
+
+  it('does not report a keyed brush whose Color sits on the next line', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': [
+        '<Page.Resources>',
+        '    <SolidColorBrush',
+        '        x:Key="HeaderStepCurrentBrush"',
+        '        Color="#FFF7630C" />',
+        '</Page.Resources>',
+        '<Page>',
+        '</Page>',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'xaml.themeresource-colours')).toEqual([]);
+  });
+
   it('does not report colours inside a resource dictionary, which is the theme itself', async () => {
     const violations = await scan({}, {
       'Src/Themes/Tooltip.xaml': [
@@ -357,6 +410,17 @@ describe('conventions: async and XAML', () => {
     });
 
     expect(only(violations, 'xaml.no-raw-fontsize')).toHaveLength(1);
+  });
+
+  it('flags every raw FontSize on a line, not the first', async () => {
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><TextBlock FontSize="12" /><TextBlock FontSize="14" /></Page>',
+    });
+
+    const found = only(violations, 'xaml.no-raw-fontsize');
+    expect(found).toHaveLength(2);
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('12');
+    expect(found.map((entry) => entry.detail).join(' ')).toContain('14');
   });
 
   it('flags spacing off the 4 epx scale, and leaves the scale alone', async () => {
@@ -445,6 +509,23 @@ describe('conventions: MVVM and dependency injection', () => {
     expect(only(violations, 'mvvm.thin-codebehind')).toHaveLength(1);
   });
 
+  it('flags a try block that shares its line with its body', async () => {
+    const violations = await scan({
+      'Src/OrderPage.xaml.cs': [
+        'public partial class OrderPage',
+        '{',
+        '    private void OnSave()',
+        '    {',
+        '        try { Go(); } catch (Exception ex) { Log(ex); }',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    // A one-line `try { … }` is still a `try`; matching only a bare `try` on its own line missed it.
+    expect(only(violations, 'mvvm.thin-codebehind')).toHaveLength(1);
+  });
+
   it('leaves the application and the shell window out, because neither is a page behind markup', async () => {
     const violations = await scan({
       'Src/App.xaml.cs': [
@@ -481,7 +562,7 @@ describe('conventions: MVVM and dependency injection', () => {
     expect(found[0].file).toBe('Src/OrderPage.xaml.cs');
   });
 
-  it('does not count a name in a string or a trailing comment as a statement of logic', async () => {
+  it('does not count a name in a string or a comment as a statement of logic', async () => {
     const violations = await scan({
       'Src/OrderPage.xaml.cs': [
         'public partial class OrderPage',
@@ -490,6 +571,9 @@ describe('conventions: MVVM and dependency injection', () => {
         '    {',
         '        Go(); // ExecuteReader is fine here',
         '        var q = "ExecuteReader";',
+        '        var note = @"say ""ExecuteReader"" here";',
+        '        /* ExecuteReader',
+        '           belongs to the service */',
         '    }',
         '}',
       ].join('\n'),
@@ -527,20 +611,6 @@ describe('conventions: MVVM and dependency injection', () => {
 });
 
 describe('conventions: data access', () => {
-  it('flags SQL held in a C# string', async () => {
-    const violations = await scan({
-      'Src/OrderDao.cs': [
-        'public class OrderDao',
-        '{',
-        '    private const string Query = "SELECT OrderId FROM work_orders";',
-        '    private const string Call = "CALL usp_order_save";',
-        '}',
-      ].join('\n'),
-    });
-
-    expect(only(violations, 'data.no-inline-sql')).toHaveLength(2);
-  });
-
   it('flags a connection string written into source', async () => {
     const violations = await scan({
       'Src/Settings.cs': 'public class S { private const string C = "Server=db;Database=shop;User Id=app;Password=p"; }',
@@ -555,95 +625,6 @@ describe('conventions: data access', () => {
     });
 
     expect(only(violations, 'data.no-credentials')).toEqual([]);
-  });
-
-  it('flags a table that states no plural and has no purpose suffix', async () => {
-    const violations = await scan({}, {}, {
-      'Database/Tables/create.sql': 'CREATE TABLE work_order (id INT);',
-    });
-
-    const found = only(violations, 'sql.table-naming');
-    expect(found).toHaveLength(1);
-    expect(found[0].detail).toContain('states no plural');
-  });
-
-  it('accepts the documented {category}_{table}_{purpose} shape', async () => {
-    // The rule is `{category}_{table}_{action_or_purpose}`, so the plural belongs to the table segment
-    // and a purpose noun closes the name. Demanding the last letter be an `s` reported every one of
-    // these, which is the shape the rule itself prescribes.
-    const violations = await scan({}, {}, {
-      'Database/Tables/create.sql': [
-        'CREATE TABLE core_buildings_catalog (id INT);',
-        'CREATE TABLE config_settings_history (id INT);',
-        'CREATE TABLE waitlist_requests_queue (id INT);',
-        'CREATE TABLE auth_user_management_audit (id INT);',
-        'CREATE TABLE visual_die_search_result (id INT);',
-        'CREATE TABLE visual_die_search_result_stage (id INT);',
-        'CREATE TABLE seed_username_case_backup (id INT);',
-        'CREATE TABLE ops_startup_logs (id INT);',
-      ].join('\n'),
-    });
-
-    expect(only(violations, 'sql.table-naming')).toEqual([]);
-  });
-
-  it('flags a table whose last word ends in s without being plural', async () => {
-    // The mirror of the fault above: `status` ends in `s`, so a detector that reads the last letter let
-    // a genuinely singular name through.
-    const violations = await scan({}, {}, {
-      'Database/Tables/create.sql': [
-        'CREATE TABLE waitlist_status (id INT);',
-        'CREATE TABLE core_business (id INT);',
-      ].join('\n'),
-    });
-
-    expect(only(violations, 'sql.table-naming')).toHaveLength(2);
-  });
-
-  it('reports a table once, at the script that creates it rather than the bundle that repeats it', async () => {
-    const violations = await scan({}, {}, {
-      'Database/Tables/02_core_orders/create.sql': 'CREATE TABLE core_orders_items (id INT);',
-      'Database/Tables/AllTables.sql': 'CREATE TABLE core_orders_items (id INT);',
-      'Database/Bootstrap/update_table_descriptions.sql': "SET @s = 'CREATE TABLE core_orders_items (id INT)';",
-    });
-
-    expect(only(violations, 'sql.table-naming')).toEqual([]);
-  });
-
-  it('flags a schema folder with no rollback once, naming the artifact', async () => {
-    const violations = await scan({}, {}, {
-      'Database/MTMReceivingApp/StoredProcedures/sp_Dunnage_Parts_Insert.sql': 'CREATE PROCEDURE a AS SELECT 1;',
-      'Database/MTMReceivingApp/StoredProcedures/sp_Dunnage_Types_Insert.sql': 'CREATE PROCEDURE b AS SELECT 1;',
-    });
-
-    // One row for the folder, not one identical sentence per file.
-    const found = only(violations, 'sql.rollback-sibling');
-    expect(found).toHaveLength(1);
-    expect(found[0].detail).toContain('sp_Dunnage_Parts_Insert.sql');
-    expect(found[0].detail).toContain('2 schema scripts');
-  });
-
-  it('does not demand a rollback beside a bundle, which pairs with nothing by design', async () => {
-    const violations = await scan({}, {}, {
-      'Database/Tables/AllTables.sql': 'CREATE TABLE core_orders_items (id INT);',
-      'Database/Views/AllViews.sql': 'CREATE VIEW v AS SELECT 1;',
-    });
-
-    expect(only(violations, 'sql.rollback-sibling')).toEqual([]);
-  });
-
-  it('flags a schema script with no rollback beside it', async () => {
-    const violations = await scan({}, {}, {
-      'Database/Tables/orders_create.sql': 'CREATE TABLE work_orders (id INT);',
-    });
-
-    expect(only(violations, 'sql.rollback-sibling')).toHaveLength(1);
-
-    const paired = await scan({}, {}, {
-      'Database/Tables/orders_create.sql': 'CREATE TABLE work_orders (id INT);',
-      'Database/Tables/orders_rollback.sql': 'DROP TABLE work_orders;',
-    });
-    expect(only(paired, 'sql.rollback-sibling')).toEqual([]);
   });
 });
 

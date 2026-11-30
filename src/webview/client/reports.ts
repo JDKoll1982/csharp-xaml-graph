@@ -249,11 +249,9 @@ function conventionRows(data: ReportData): {
   title: string;
   category: string;
   severity: string;
-  agreement: string;
-  decisive: string;
+  sources: string;
   count: number;
   statement: string;
-  repos: string;
 }[] {
   const counts = new Map<string, number>();
   for (const violation of data.conventions) {
@@ -268,11 +266,11 @@ function conventionRows(data: ReportData): {
         title: rule?.title ?? id,
         category: rule ? CONVENTION_CATEGORY_LABEL[rule.category] : '',
         severity: rule?.severity ?? '',
-        agreement: rule?.agreement ?? '',
-        decisive: rule?.decisive ?? '',
+        sources: rule
+          ? [...new Set(rule.sources.map((source) => `${source.publisher} (${source.url})`))].join(' · ')
+          : '',
         count,
         statement: rule?.statement ?? '',
-        repos: rule ? [...new Set(rule.sources.map((source) => source.repository))].join(' · ') : '',
       };
     })
     .sort((left, right) => right.count - left.count || left.rule.localeCompare(right.rule));
@@ -369,15 +367,14 @@ function csv(header: readonly string[], rows: readonly unknown[][]): string {
 function csvDocument(kind: ReportKind, data: ReportData): string {
   if (kind === 'conventions') {
     return csv(
-      ['rule', 'category', 'severity', 'agreement', 'decisive', 'title', 'file', 'line', 'detail'],
+      ['rule', 'category', 'severity', 'sources', 'title', 'file', 'line', 'detail'],
       data.conventions.map((violation) => {
         const rule = conventionRule(violation.rule);
         return [
           violation.rule,
           rule ? CONVENTION_CATEGORY_LABEL[rule.category] : '',
           violation.severity,
-          rule?.agreement ?? '',
-          rule?.decisive ?? '',
+          rule ? [...new Set(rule.sources.map((source) => source.url))].join(' ') : '',
           violation.title,
           violation.file,
           violation.line,
@@ -504,8 +501,8 @@ function markdownDocument(kind: ReportKind, data: ReportData): string {
       '## Rules',
       '',
       mdTable(
-        ['Rule', 'Severity', 'Agreement', 'Decisive', 'Count'],
-        rows.map((row) => [row.title, row.severity, row.agreement, row.decisive, row.count]),
+        ['Rule', 'Severity', 'Source', 'Count'],
+        rows.map((row) => [row.title, row.severity, row.sources, row.count]),
       ),
       '',
       '## Violations',
@@ -520,8 +517,8 @@ function markdownDocument(kind: ReportKind, data: ReportData): string {
       '## Where each rule comes from',
       '',
       mdTable(
-        ['Rule', 'Repositories', 'Requires'],
-        rows.map((row) => [row.title, row.repos, row.statement]),
+        ['Rule', 'Source', 'Requires'],
+        rows.map((row) => [row.title, row.sources, row.statement]),
       ),
       '',
     );

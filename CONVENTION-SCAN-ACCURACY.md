@@ -4,6 +4,11 @@
 **Verdict:** of the 11 rules that fired, **5 produced 112 rows that are wrong** and 5 were verified accurate row by
 row. Three detectors also under-report, because each cannot see something its own statement claims to cover.
 
+> **Historical.** This audit measured the catalogue as it stood when it was built from four internal
+> repositories. The catalogue has since been re-sourced to Microsoft's own published guidance, and the
+> rules Microsoft does not state were removed. See
+> [CONVENTIONS-BEFORE-AFTER.md](./CONVENTIONS-BEFORE-AFTER.md) for what changed rule by rule.
+
 The scan ran over 842 C# files and 92 XAML files. Every row was re-read against its source line. Nothing here is a
 complaint about the code being non-compliant — it is about rows that do not describe what the rule says.
 
@@ -247,3 +252,24 @@ second off-scale value", while the per-rule table shows `xaml.spacing-scale` as 
 readable as true — the 192 rows are all real, and the missing findings are *additional* rows rather than wrong
 ones — but the two statements read as a contradiction, and the measured effect here is 13 lines rather than 19.
 That is why the rule appears in both lists, and why its total rose rather than fell.
+
+---
+
+## 6. Follow-up — the first pass's own statements, re-read
+
+Reading the applied detectors against this document's own wording found five places where the Status
+section's claim was still ahead of the code. All five are fixed in `src/conventions/scan.ts`; none
+changes the rule a reader is asked to follow, only whether a row describes it.
+
+| The claim | What the code still did | What it does now |
+| --- | --- | --- |
+| "the colour rules now require an attribute that carries a colour" | the `Colors.X` branch had no attribute test, so `Text="Colors.Red"` was reported | both `#RRGGBB` and `Colors.X` are read from a colour-bearing attribute |
+| "a violation now carries an optional discriminator, and both attributes are reported" | only spacing iterated its matches; `FontSize` and colour used `exec` once | every colour attribute and every `FontSize` on a line is reported |
+| "skip a literal that is the `Color` of a `SolidColorBrush` with an `x:Key`" | only when `x:Key` and `Color` shared a line | the definition's lines are found from the element, in either order |
+| "match `^\s*try\s*\{?`" | the pattern required the line to end at `try`, so `try { Go(); }` was missed | `try` matches with its body on the same line |
+| "strings and comments removed" | only `//` comments and strings were removed; a block comment naming `ExecuteReader` counted | block comments are removed across lines, and verbatim strings are read correctly |
+
+The audited checkout was not available for a re-measure, so this section records reach rather than new
+totals. The changes add rows only where one line holds two colour or `FontSize` attributes, and remove
+rows only where a brush definition spans lines, a block comment named a data type, or a `try` shared
+its line — none of which the earlier pass claimed to have left.

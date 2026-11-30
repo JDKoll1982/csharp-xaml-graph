@@ -139,11 +139,27 @@ export function conventionRuleRows(violations: ConventionViolation[]): Conventio
     || left.rule.title.localeCompare(right.rule.title));
 }
 
-const AGREEMENT_CHIP = {
-  all: '4 repos',
-  most: '3 repos',
-  some: '2 repos',
-} as const;
+/** Whose words a rule carries: the Microsoft publications that state it. */
+function sourceChip(rule: ConventionRule): string {
+  return [...new Set(rule.sources.map((source) => source.publisher))].join(' · ');
+}
+
+/**
+ * The rule's citations, under the statement.
+ *
+ * A rule that cannot say where Microsoft states it is a preference, so the source list is part of the
+ * rule rather than a footnote: the title links to the page, and the quote is what the detector was
+ * written against.
+ */
+function renderSources(rule: ConventionRule): string {
+  const items = rule.sources.map((source) =>
+    '<li class="conv-source">'
+    + `<a href="${escapeHtml(source.url)}" rel="noreferrer">${escapeHtml(source.title)}</a>`
+    + `<span class="conv-source-publisher">${escapeHtml(source.publisher)}</span>`
+    + `<q class="conv-source-quote">${escapeHtml(source.quote)}</q>`
+    + '</li>').join('');
+  return `<ul class="conv-sources">${items}</ul>`;
+}
 
 function tile(className: string, value: number | string, label: string): string {
   return `<div class="conv-tile ${className}">`
@@ -195,21 +211,16 @@ function renderRule(row: ConventionRuleRow): string {
       + '</li>';
   }).join('');
 
-  const decisive = row.rule.decisive
-    ? `<span class="conv-decisive" title="The repositories disagree; ${escapeHtml(row.rule.decisive)} wins">`
-      + `${escapeHtml(row.rule.decisive)} decides</span>`
-    : '';
-
   return `<li class="conv-rule severity-${row.rule.severity}" data-rule="${row.rule.id}"`
     + ` data-category="${row.rule.category}" data-count="${row.count}">`
     + '<button type="button" class="conv-rule-head" aria-expanded="false">'
     + `<span class="chip danger-${row.rule.severity}">${escapeHtml(row.rule.severity)}</span>`
     + `<span class="conv-rule-title">${escapeHtml(row.rule.title)}</span>`
-    + `<span class="conv-agreement">${escapeHtml(AGREEMENT_CHIP[row.rule.agreement])}</span>`
+    + `<span class="conv-agreement">${escapeHtml(sourceChip(row.rule))}</span>`
     + `<span class="conv-rule-count">${row.count}</span>`
     + '</button>'
     + `<p class="conv-rule-statement">${escapeHtml(row.rule.statement)}</p>`
-    + (decisive ? `<p class="conv-rule-meta">${decisive}</p>` : '')
+    + renderSources(row.rule)
     + `<ul class="conv-hits" hidden>${hits}</ul>`
     + '</li>';
 }

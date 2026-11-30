@@ -35,8 +35,8 @@ export interface AnalyzeOptions {
    */
   conventions?: CompiledConventions;
   /**
-   * Project and database files the parse pass never reads: `*.csproj`, `*.props`, `*.sql`. They carry
-   * no types, so they cannot reach the graph, but four documented conventions are about them.
+   * Project files the parse pass never reads: `*.csproj`, `*.props`, `*.targets`. They carry no
+   * types, so they cannot reach the graph, but two documented conventions are about them.
    */
   projectFiles?: ConventionTextFile[];
 }

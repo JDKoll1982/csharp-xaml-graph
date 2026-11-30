@@ -56,24 +56,26 @@ const TEST_ATTRIBUTES = new Set([
   'Fact', 'Theory', 'Test', 'TestMethod', 'DataTestMethod', 'TestCase', 'TestInitialize',
 ]);
 
-const TEST_CATEGORIES = new Set([
-  'Database', 'UI', 'Model', 'ViewModel', 'Service', 'Helper', 'Audit', 'Converter',
-]);
-
 const BANNED_ABBREVIATIONS = new Set(['cfg', 'usr', 'msg', 'auth', 'sess', 'rpt', 'ws']);
 
 const SPACING_SCALE = new Set([0, 4, 8, 12, 16, 24, 32, 40, 48]);
 
-const REGISTRATION = /\bservices\s*\.\s*Add(?:Singleton|Transient|Scoped|HostedService|KeyedSingleton|KeyedTransient|KeyedScoped)\b/;
-
 /**
- * A SQL statement held in a string.
+ * Whether a signature is shaped like an event handler's.
  *
- * The keywords are matched case-sensitively, and a procedure call must name one: the repositories
- * write SQL in uppercase, and an English sentence is far more likely to say "select this from that" or
- * "call that" than to hold a statement. Matching case-insensitively reported prose as SQL.
+ * `async void` is allowed only for event handlers, and a handler is `(object sender, EventArgs e)` or a
+ * single argument derived from `EventArgs`.
  */
-const SQL_STATEMENT = /\b(?:SELECT\s+[^\n]*?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|EXEC(?:UTE)?\s+\w+|CALL\s+(?:usp_|sp_)\w+)\b/;
+function isEventHandlerSignature(parameters: string[]): boolean {
+  if (parameters.length === 1) {
+    return /EventArgs$/.test(parameters[0].trim());
+  }
+  return parameters.length === 2
+    && /^(?:object|System\.Object)$/.test(parameters[0].trim())
+    && /EventArgs$/.test(parameters[1].trim());
+}
+
+const REGISTRATION = /\bservices\s*\.\s*Add(?:Singleton|Transient|Scoped|HostedService|KeyedSingleton|KeyedTransient|KeyedScoped)\b/;
 
 const CREDENTIAL_KEY = /\b(?:Server|Data\s+Source|Initial\s+Catalog|Database|User\s*Id|Uid|User|Password|Pwd)\s*=/i;
 
@@ -95,14 +97,23 @@ function isCodeBehind(path: string): boolean {
   return path.toLowerCase().endsWith('.xaml.cs');
 }
 
-function baseName(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  return name.includes('.') ? name.slice(0, name.indexOf('.')) : name;
-}
-
-function directoryOf(path: string): string {
-  const cut = path.lastIndexOf('/');
-  return cut < 0 ? '' : path.slice(0, cut);
+/**
+ * The acronym a type name writes in full capitals, or null when it writes none of three letters or more.
+ *
+ * A run of capitals followed by a lower-case letter ends with the next word's initial: `HTTPServer` is
+ * `HTTP` + `Server`, while `IOTarget` is `IO` + `Target`, and only the first is reported. A name that
+ * is all capitals writes the whole name as the acronym.
+ */
+function longAcronym(name: string): string | null {
+  for (const run of name.matchAll(/[A-Z]{2,}/g)) {
+    const text = run[0];
+    const next = name[run.index + text.length];
+    const acronym = next !== undefined && /[a-z]/.test(next) ? text.slice(0, -1) : text;
+    if (acronym.length >= 3) {
+      return acronym;
+    }
+  }
+  return null;
 }
 
 function hasTestAttribute(decl: { attributes: string[] }): boolean {
@@ -194,11 +205,6 @@ function linesOf(text: string | null | undefined): { line: number; text: string 
   return text.split(/\r?\n/).map((line, index) => ({ line: index + 1, text: line }));
 }
 
-function quoted(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
-}
-
 /**
  * Runs every rule in the catalogue over the files the analysis read.
  *
@@ -210,6 +216,7 @@ export function scanConventions(input: ConventionInput): ConventionScanResult {
   const collector = new Collector(rules);
 
   scanDeclarations(input, collector);
+  scanLayout(input, collector);
   scanXaml(input, collector);
   scanCodeBehind(input, collector);
   scanText(input, collector);
@@ -235,7 +242,6 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
       continue;
     }
     const nested = nestedNames(file.types);
-    const publicTypes = file.types.filter((decl) => decl.isPublic && !nested.has(decl.fullName));
 
     for (const decl of file.types) {
       if (decl.kind === 'interface' && !/^I[A-Z]/.test(decl.name) && !nested.has(decl.fullName)) {
@@ -254,6 +260,19 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
           file.path,
           decl.line,
           `Type \`${decl.name}\` is not PascalCase.`,
+          decl.fullName,
+        );
+      }
+
+      // An acronym of three or more letters is written as a word — `HtmlTag`, not `HTMLTag` — while a
+      // two-letter acronym keeps both capitals, which is why only a longer run is reported.
+      const acronym = longAcronym(decl.name);
+      if (acronym) {
+        collector.add(
+          'naming.acronym-casing',
+          file.path,
+          decl.line,
+          `\`${decl.name}\` writes \`${acronym}\` in full capitals; an acronym is capitalised as a word.`,
           decl.fullName,
         );
       }
@@ -323,20 +342,33 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
       for (const method of decl.methods) {
         if (hasTestAttribute(method)) {
           const segments = method.name.split('_');
-          const legal = segments.length === 4
-            && TEST_CATEGORIES.has(segments[0])
+          const legal = segments.length >= 3
             && segments.every((segment) => /^[A-Za-z0-9]+$/.test(segment));
           if (!legal) {
             collector.add(
               'naming.test-method',
               file.path,
               method.line,
-              `Test \`${method.name}\` is not \`Category_File_Method_TestName\` with a category from`
-              + ' Database, UI, Model, ViewModel, Service, Helper, Audit, Converter.',
+              `Test \`${method.name}\` does not state the method, the scenario and the expected`
+              + ' behaviour as three underscore-separated parts.',
               decl.fullName,
             );
           }
           continue;
+        }
+
+        // The TAP guidance allows `async void` for an event handler and for nothing else: the caller
+        // cannot await it or catch what it throws.
+        if (method.isAsync
+          && /^void\b/.test(method.returnType)
+          && !isEventHandlerSignature(method.rawParamTypes)) {
+          collector.add(
+            'async.no-async-void',
+            file.path,
+            method.line,
+            `\`${method.name}\` is \`async void\`; only an event handler takes that shape.`,
+            decl.fullName,
+          );
         }
 
         if (method.isAsync
@@ -355,27 +387,48 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
       }
     }
 
-    if (publicTypes.length > 1) {
-      collector.add(
-        'layout.one-public-type-per-file',
-        file.path,
-        publicTypes[1].line,
-        `The file declares ${publicTypes.length} public types: `
-        + `${publicTypes.map((decl) => `\`${decl.name}\``).join(', ')}.`,
-        publicTypes[1].fullName,
-      );
-    } else if (publicTypes.length === 1) {
-      const only = publicTypes[0];
-      const expected = isCodeBehind(file.path) ? baseName(file.path.replace(/\.xaml$/i, '')) : baseName(file.path);
-      if (!only.isPartial && only.name !== expected) {
+  }
+}
+
+/* ---------------------------------------------------------------- layout */
+
+/** A `using` directive, as opposed to the `using` statement that disposes a resource. */
+const USING_DIRECTIVE = /^\s*(?:global\s+)?using\s+(?:static\s+)?[A-Za-z_][A-Za-z0-9_.]*\s*(?:=[^;]+)?;/;
+
+/**
+ * Where a file's namespace and its `using` directives sit.
+ *
+ * Both rules are about placement rather than a declaration, so they read the text with strings and
+ * comments blanked. Brace depth comes from that same text: a `using` directive at depth zero sits at
+ * the top of the file, which is where the guidance puts it.
+ */
+function scanLayout(input: ConventionInput, collector: Collector): void {
+  for (const file of input.csharpText) {
+    if (isGenerated(file.path) || typeof file.text !== 'string') {
+      continue;
+    }
+    const code = codeLines(file.text);
+    let depth = 0;
+    for (let index = 0; index < code.length; index += 1) {
+      const line = code[index];
+      const namespace = /^\s*namespace\s+[A-Za-z_][A-Za-z0-9_.]*\s*(.*)$/.exec(line);
+      if (namespace && !namespace[1].startsWith(';')) {
         collector.add(
-          'layout.one-public-type-per-file',
+          'layout.file-scoped-namespace',
           file.path,
-          only.line,
-          `The file declares \`${only.name}\`, but is named \`${baseName(file.path)}\`.`,
-          only.fullName,
+          index + 1,
+          'A block-scoped `namespace` declaration; the file-scoped form (`namespace X;`) is the convention.',
         );
       }
+      if (depth > 0 && USING_DIRECTIVE.test(line)) {
+        collector.add(
+          'layout.usings-outside-namespace',
+          file.path,
+          index + 1,
+          'A `using` directive inside the namespace; it belongs above it.',
+        );
+      }
+      depth += (line.match(/\{/g)?.length ?? 0) - (line.match(/\}/g)?.length ?? 0);
     }
   }
 }
@@ -384,32 +437,10 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
 
 function scanXaml(input: ConventionInput, collector: Collector): void {
   const textByPath = new Map(input.xamlText.map((file) => [file.path, file.text]));
-  const codeBehind = new Set(input.csharp.filter((file) => isCodeBehind(file.path)).map((file) => file.path.toLowerCase()));
 
   for (const file of input.xaml) {
     if (isGenerated(file.path)) {
       continue;
-    }
-
-    for (const name of file.elementNames) {
-      if (!/^[A-Z][A-Za-z0-9]*$/.test(name)) {
-        collector.add(
-          'naming.xname-pascal',
-          file.path,
-          lineOfName(textByPath.get(file.path), name),
-          `\`x:Name="${name}"\` is not PascalCase.`,
-        );
-      }
-    }
-
-    if (file.className && !codeBehind.has(`${file.path}.cs`.toLowerCase())) {
-      collector.add(
-        'layout.codebehind-pair',
-        file.path,
-        1,
-        `\`${file.path}\` declares \`x:Class="${file.className}"\` but there is no \`${file.path}.cs\`.`,
-        file.className,
-      );
     }
 
     const text = textByPath.get(file.path);
@@ -422,29 +453,43 @@ function scanXaml(input: ConventionInput, collector: Collector): void {
     // than a use of one. Both rules below skip the whole file for that reason.
     const isDictionary = file.rootTag.toLowerCase() === 'resourcedictionary';
 
+    // A keyed `SolidColorBrush` may put its `x:Key` and its `Color` on different lines, in either
+    // order, so the definition's lines are found from the element rather than from one line.
+    const brushLines = keyedBrushLines(text);
+
     for (const { line, text: raw } of linesOf(text)) {
+      if (brushLines.has(line)) {
+        continue;
+      }
+
       if (!isDictionary) {
-        const colour = literalColour(raw);
-        if (colour) {
+        for (const use of literalColours(raw)) {
           collector.add(
             'xaml.themeresource-colours',
             file.path,
             line,
-            `\`${colour}\` is a literal colour; the theme resource is used instead.`,
+            `\`${use.value}\` is a literal colour; the theme resource is used instead.`,
+            undefined,
+            use.distinct,
           );
         }
       }
 
       // A value that names a resource or a binding is not a raw size, which is what the rule's own
       // title says: `{StaticResource ShellNavItemFontSize}` is the mechanism the rule asks for.
-      const fontSize = /\bFontSize\s*=\s*"([^"]*)"/.exec(raw);
-      if (!isDictionary && fontSize && !fontSize[1].trimStart().startsWith('{')) {
-        collector.add(
-          'xaml.no-raw-fontsize',
-          file.path,
-          line,
-          `\`FontSize="${fontSize[1]}"\` sets a size in markup; the type ramp carries it.`,
-        );
+      // Every `FontSize` on the line counts: two text elements on one line hold two raw sizes.
+      const fontSize = /\bFontSize\s*=\s*"([^"]*)"/g;
+      for (let size = fontSize.exec(raw); size !== null; size = fontSize.exec(raw)) {
+        if (!isDictionary && !size[1].trimStart().startsWith('{')) {
+          collector.add(
+            'xaml.no-raw-fontsize',
+            file.path,
+            line,
+            `\`FontSize="${size[1]}"\` sets a size in markup; the type ramp carries it.`,
+            undefined,
+            `FontSize:${size.index}`,
+          );
+        }
       }
 
       const pane = /PaneDisplayMode\s*=\s*"([^"]*)"/.exec(raw);
@@ -487,37 +532,110 @@ const COLOUR_ATTRIBUTES = new Set([
   'placeholderforeground', 'value',
 ]);
 
-const HEX = /([A-Za-z_][A-Za-z0-9_.:]*)\s*=\s*"(#[0-9A-Fa-f]{3,8})"/g;
-const NAMED_COLOUR = /\b(Colors\.[A-Z][A-Za-z]*)\b/;
+const XAML_ATTRIBUTE = /([A-Za-z_][A-Za-z0-9_.:]*)\s*=\s*"([^"]*)"/g;
+const HEX_COLOUR = /#[0-9A-Fa-f]{3,8}(?![0-9A-Fa-f])/;
+const NAMED_COLOUR = /\bColors\.[A-Z][A-Za-z0-9]*\b/;
 
 /**
- * The literal colour a line uses, or null when the line does not use one.
+ * The 1-based lines a keyed `SolidColorBrush` definition occupies.
+ *
+ * The `x:Key` and the `Color` may sit on different lines, and either may come first, so the definition
+ * is found from the element: from `<SolidColorBrush` through the end of its start tag, and on to
+ * `</SolidColorBrush>` when it uses element syntax. Reporting a definition would report the very thing
+ * the rule asks for, which is why these lines are skipped.
+ */
+function keyedBrushLines(text: string): Set<number> {
+  const lines = new Set<number>();
+  const open = /<SolidColorBrush\b/gi;
+  let match = open.exec(text);
+  while (match !== null) {
+    const tagEnd = endOfTag(text, match.index);
+    if (tagEnd < 0) {
+      break;
+    }
+    const startTag = text.slice(match.index, tagEnd + 1);
+    if (!/x:Key\s*=/.test(startTag)) {
+      open.lastIndex = tagEnd + 1;
+      match = open.exec(text);
+      continue;
+    }
+    const selfClosing = /\/>$/.test(startTag);
+    const close = selfClosing ? tagEnd : text.indexOf('</SolidColorBrush', tagEnd);
+    const end = close < 0 ? text.length - 1 : close;
+    for (let line = lineAt(text, match.index); line <= lineAt(text, end); line += 1) {
+      lines.add(line);
+    }
+    open.lastIndex = end + 1;
+    match = open.exec(text);
+  }
+  return lines;
+}
+
+/** The index of the `>` that ends the tag starting at `start`, ignoring one inside a quoted value. */
+function endOfTag(text: string, start: number): number {
+  let quote: '"' | "'" | null = null;
+  for (let index = start; index < text.length; index += 1) {
+    const character = text[index];
+    if (quote) {
+      if (character === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (character === '"' || character === "'") {
+      quote = character;
+      continue;
+    }
+    if (character === '>') {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/** The 1-based line an index sits on. */
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let at = 0; at < index && at < text.length; at += 1) {
+    if (text.charCodeAt(at) === 10) {
+      line += 1;
+    }
+  }
+  return line;
+}
+
+interface ColourUse {
+  value: string;
+  /** Separates two colours on one line, so the second is not swallowed by the first. */
+  distinct: string;
+}
+
+/**
+ * The literal colours a line uses, one per attribute that carries a colour.
  *
  * Two things keep this from reporting a line that holds no colour defect:
  *
- * - A **definition** is not a use. A keyed `SolidColorBrush` exists to hold the literal — that is what a
- *   theme brush is — so reporting its `Color` would report the very thing the rule asks for.
- * - Only an attribute that carries a colour counts. `Text="#FF4682B4"` is a hex string being displayed,
- *   not a colour being used, and a rule about brushes has nothing to say about it.
+ * - Only an attribute that carries a colour counts. `Text="#FF4682B4"` is a hex string being
+ *   displayed, not a colour being used, and a rule about brushes has nothing to say about it.
+ * - Every such attribute is reported, not just the first: a line with two painted properties has two
+ *   defects, and reporting one leaves the reader fixing one value and wondering why the row remains.
  */
-function literalColour(line: string): string | null {
-  const definesBrush = /<SolidColorBrush\b/.test(line) && /x:Key\s*=/.test(line);
-  if (!definesBrush) {
-    HEX.lastIndex = 0;
-    let match = HEX.exec(line);
-    while (match !== null) {
-      const attribute = match[1].slice(match[1].lastIndexOf('.') + 1).toLowerCase();
-      if (COLOUR_ATTRIBUTES.has(attribute)) {
-        return match[2];
+function literalColours(line: string): ColourUse[] {
+  const uses: ColourUse[] = [];
+  XAML_ATTRIBUTE.lastIndex = 0;
+  let attribute = XAML_ATTRIBUTE.exec(line);
+  while (attribute !== null) {
+    const name = attribute[1].slice(attribute[1].lastIndexOf('.') + 1).toLowerCase();
+    if (COLOUR_ATTRIBUTES.has(name)) {
+      const value = attribute[2];
+      const literal = HEX_COLOUR.exec(value) ?? NAMED_COLOUR.exec(value);
+      if (literal) {
+        uses.push({ value: literal[0], distinct: `${name}:${attribute.index}` });
       }
-      match = HEX.exec(line);
     }
-    const named = NAMED_COLOUR.exec(line);
-    if (named) {
-      return named[1];
-    }
+    attribute = XAML_ATTRIBUTE.exec(line);
   }
-  return null;
+  return uses;
 }
 
 /**
@@ -542,36 +660,21 @@ function spacingOffScale(value: string): number | null {
   return null;
 }
 
-function lineOfName(text: string | undefined, name: string): number {
-  if (!text) {
-    return 1;
-  }
-  const needle = `x:Name="${name}"`;
-  const at = text.indexOf(needle);
-  if (at < 0) {
-    const loose = new RegExp(`x:Name\\s*=\\s*"\\s*${name}\\s*"`).exec(text);
-    if (!loose) {
-      return 1;
-    }
-    return text.slice(0, loose.index).split(/\r?\n/).length;
-  }
-  return text.slice(0, at).split(/\r?\n/).length;
-}
-
 /* ---------------------------------------------------------------- code-behind */
 
 /**
  * A statement that is logic rather than UI glue.
  *
  * The branch and loop keywords are anchored to the start of the line; `try` takes a brace rather than
- * a parenthesis, which is why `try\s*\(` never matched a real `try` block. The data-access names are
- * matched anywhere, so they are applied to the code with strings and comments taken out — a line that
- * merely says `"ExecuteReader"` in a message is not a database call.
+ * a parenthesis, which is why `try\s*\(` never matched a real `try` block, and the body may share the
+ * line (`try { Go(); }`), so the keyword alone ends the match. The data-access names are matched
+ * anywhere, so they are applied to the code with strings and comments taken out — a line that merely
+ * says `"ExecuteReader"` in a message is not a database call.
  */
 const BUSINESS = new RegExp(
   [
     /^[\s{}]*(?:if|foreach|while|switch|for)\s*\(/,
-    /^[\s{}]*try\s*\{?\s*$/,
+    /^[\s{}]*try\b/,
     /^\s*\}?\s*catch\b/,
     /^\s*lock\s*\(/,
     /\b(?:SqlCommand|MySqlConnection|SqlConnection|ExecuteReader|ExecuteNonQuery|ExecuteScalar)\b/,
@@ -579,40 +682,88 @@ const BUSINESS = new RegExp(
 );
 
 /**
- * The line with its string literals and trailing comment removed.
+ * The source with its string literals and comments blanked, one entry per line.
  *
  * This is deliberately a small lexer rather than a regular expression: it tracks the quote it is inside
- * so a `//` in a string is not read as a comment, and a quote in a comment is not read as a string.
+ * so a `//` in a string is not read as a comment, and it tracks a block comment across lines so a name
+ * written inside one is not read as a statement. Line breaks are preserved, so an entry's index is the
+ * line number the scan reports.
  */
-function codeOnly(line: string): string {
-  let result = '';
+function codeLines(text: string): string[] {
+  const lines: string[] = [];
+  let current = '';
   let quote: '"' | "'" | null = null;
-  let index = 0;
-  while (index < line.length) {
-    const character = line[index];
+  let verbatim = false;
+  let inBlockComment = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === '\n') {
+      // A regular string cannot span a line, so a quote left open is a stray rather than a new state.
+      if (quote && !verbatim) {
+        quote = null;
+      }
+      lines.push(current);
+      current = '';
+      continue;
+    }
+    if (character === '\r') {
+      continue;
+    }
+    if (inBlockComment) {
+      if (character === '*' && text[index + 1] === '/') {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
     if (quote) {
-      if (character === '\\' && index + 1 < line.length) {
-        index += 2;
+      if (verbatim) {
+        if (character === '"' && text[index + 1] === '"') {
+          index += 1;
+          continue;
+        }
+        if (character === quote) {
+          quote = null;
+          verbatim = false;
+        }
+        continue;
+      }
+      if (character === '\\' && index + 1 < text.length) {
+        index += 1;
         continue;
       }
       if (character === quote) {
         quote = null;
       }
-      index += 1;
+      continue;
+    }
+    if (character === '@'
+      && (text[index + 1] === '"' || (text[index + 1] === '$' && text[index + 2] === '"'))) {
+      // `@"…"` and `@$"…"` take `""` for an embedded quote rather than a backslash.
+      index += text[index + 1] === '"' ? 1 : 2;
+      quote = '"';
+      verbatim = true;
       continue;
     }
     if (character === '"' || character === "'") {
       quote = character;
+      continue;
+    }
+    if (character === '/' && text[index + 1] === '/') {
+      while (index + 1 < text.length && text[index + 1] !== '\n') {
+        index += 1;
+      }
+      continue;
+    }
+    if (character === '/' && text[index + 1] === '*') {
+      inBlockComment = true;
       index += 1;
       continue;
     }
-    if (character === '/' && line[index + 1] === '/') {
-      break;
-    }
-    result += character;
-    index += 1;
+    current += character;
   }
-  return result;
+  lines.push(current);
+  return lines;
 }
 
 /**
@@ -647,7 +798,7 @@ function scanCodeBehind(input: ConventionInput, collector: Collector): void {
   const bases = codeBehindBases(input);
 
   for (const file of input.csharpText) {
-    if (!isCodeBehind(file.path) || isGenerated(file.path)) {
+    if (!isCodeBehind(file.path) || isGenerated(file.path) || typeof file.text !== 'string') {
       continue;
     }
     const declared = bases.get(file.path);
@@ -656,13 +807,13 @@ function scanCodeBehind(input: ConventionInput, collector: Collector): void {
     }
 
     const found: number[] = [];
-    for (const { line, text } of linesOf(file.text)) {
-      const trimmed = text.trim();
-      if (!trimmed || trimmed.startsWith('//')) {
+    const code = codeLines(file.text);
+    for (let index = 0; index < code.length; index += 1) {
+      if (!code[index].trim()) {
         continue;
       }
-      if (BUSINESS.test(codeOnly(text))) {
-        found.push(line);
+      if (BUSINESS.test(code[index])) {
+        found.push(index + 1);
       }
     }
     if (found.length > 0) {
@@ -705,30 +856,12 @@ function scanText(input: ConventionInput, collector: Collector): void {
         );
       }
 
-      if (/ShowAsync\s*\(\s*\)\s*\.\s*ConfigureAwait/.test(text)) {
-        collector.add(
-          'async.configureawait-dialog',
-          file.path,
-          line,
-          '`ShowAsync()` is awaited directly, so it resumes on the UI thread.',
-        );
-      }
-
       if (csharp && REGISTRATION.test(text) && !registrationAllowed) {
         collector.add(
           'di.centralised-registration',
           file.path,
           line,
           `A service registration sits in \`${file.path}\`; registrations live in the dependency-injection files.`,
-        );
-      }
-
-      if (csharp && SQL_STATEMENT.test(text) && !/^\s*(?:\/\/|\/\*)/.test(text)) {
-        collector.add(
-          'data.no-inline-sql',
-          file.path,
-          line,
-          `SQL statement text in C#: \`${quoted(text)}\`.`,
         );
       }
 
@@ -759,7 +892,7 @@ function looksLikeConnectionString(line: string): boolean {
   });
 }
 
-/* ---------------------------------------------------------------- project + sql */
+/* ---------------------------------------------------------------- project */
 
 function scanProject(input: ConventionInput, collector: Collector): void {
   const central = input.project.some((file) =>
@@ -793,164 +926,5 @@ function scanProject(input: ConventionInput, collector: Collector): void {
         );
       }
     }
-  }
-
-  for (const match of collectTables(input.project)) {
-    const snake = /^[a-z][a-z0-9_]*$/.test(match.table);
-    if (snake && pluralityIsDocumented(match.table)) {
-      continue;
-    }
-    collector.add(
-      'sql.table-naming',
-      match.file,
-      match.line,
-      snake
-        ? `Table \`${match.table}\` states no plural, and does not end with a purpose word`
-          + ' (`{category}_{table}_{action_or_purpose}`).'
-        : `Table \`${match.table}\` is not lowercase snake_case.`,
-      undefined,
-      match.table,
-    );
-  }
-
-  scanRollbackPairs(input, collector);
-}
-
-/**
- * Every table the run should judge, once each.
- *
- * A table is created in its own `create.sql`, again in the bundle that concatenates the folder, and
- * sometimes a third time inside a bootstrap script's string literal. Reporting it three times says
- * nothing a reader can act on, so a name is judged at its canonical site: the `create.sql` when there
- * is one, the first sighting otherwise.
- */
-function collectTables(files: ConventionTextFile[]): { table: string; file: string; line: number }[] {
-  const byTable = new Map<string, { table: string; file: string; line: number }>();
-  for (const file of files) {
-    const text = file.text;
-    if (typeof text !== 'string' || !file.path.toLowerCase().endsWith('.sql') || isBundle(file.path)) {
-      continue;
-    }
-    const canonical = /(?:^|[\\/])create\.sql$/i.test(file.path);
-    for (const match of text.matchAll(CREATE_TABLE)) {
-      const table = match[1];
-      if (SQL_KEYWORDS.has(table.toUpperCase())) {
-        continue;
-      }
-      const known = byTable.get(table);
-      // A `create.sql` outranks whatever was seen first; two rows of the same file keep the first.
-      if (!known || (canonical && !/(?:^|[\\/])create\.sql$/i.test(known.file))) {
-        byTable.set(table, { table, file: file.path, line: lineAt(text, match.index ?? 0) });
-      }
-    }
-  }
-  return [...byTable.values()];
-}
-
-/** The words that end a table name as a purpose rather than as the subject. */
-const PURPOSE_SEGMENTS = new Set([
-  'catalog', 'registry', 'history', 'audit', 'queue', 'visibility', 'data', 'result', 'stage', 'backup',
-]);
-
-/**
- * Words that end in `s` without being plural, so `waitlist_status` is not read as a plural name.
- *
- * Without this a genuinely singular table passes whenever its last word happens to end in `s`, which
- * is the mirror of the fault this exists to avoid.
- */
-const NOT_PLURAL = new Set([
-  'status', 'address', 'process', 'analysis', 'business', 'access', 'basis', 'class', 'species',
-  'series', 'alias', 'canvas', 'gas', 'lens', 'this',
-]);
-
-/**
- * Whether a table name states its plurality the way the rule documents it.
- *
- * The documented shape is `{category}_{table}_{action_or_purpose}`, so the plural belongs to the
- * **table** segment and a purpose noun closes the name: `core_buildings_catalog` has one catalogue of
- * buildings, and its last word is rightly singular. Reading only the final letter demanded the opposite
- * of what the rule says, and reported every table that follows it.
- */
-function pluralityIsDocumented(table: string): boolean {
-  const segments = table.split('_').filter(Boolean);
-  if (segments.length === 0) {
-    return false;
-  }
-  if (PURPOSE_SEGMENTS.has(segments[segments.length - 1])) {
-    return true;
-  }
-  return segments.some((segment) => segment.endsWith('s') && !NOT_PLURAL.has(segment));
-}
-
-/** A file that concatenates the artefacts beside it, so it pairs with no rollback and creates no table of its own. */
-function isBundle(path: string): boolean {
-  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
-  return /^all[a-z]*\.sql$/.test(name);
-}
-
-/** Schema artefacts, which are the files the repositories require a rollback beside.
- *
- * Two layouts appear in the repositories: a schema folder (`Database/Tables/…`) in MTM_Waitlist and a
- * numbered stem (`D43-…`) in MTM_WIP. A file is an artefact when it sits in one of those folders or is
- * named for a create script, which covers both without pinning either.
- */
-const SCHEMA_ARTIFACT = /[\\/](?:tables?|stored_?procedures?|sprocs?|views?|indexes?|bootstrap|seeds?)[\\/]|[\\/](?:create|ddl)[^\\/]*\.sql$/i;
-
-const CREATE_TABLE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"[]?([A-Za-z0-9_]+)/gi;
-
-/** A captured word after `CREATE TABLE` that is a keyword rather than a name. */
-const SQL_KEYWORDS = new Set([
-  'IF', 'NOT', 'EXISTS', 'TEMP', 'TEMPORARY', 'AS', 'ON', 'SELECT', 'LIKE', 'TABLE',
-]);
-
-/** The 1-based line an index sits on. */
-function lineAt(text: string, index: number): number {
-  let line = 1;
-  for (let at = 0; at < index && at < text.length; at += 1) {
-    if (text.charCodeAt(at) === 10) {
-      line += 1;
-    }
-  }
-  return line;
-}
-
-/**
- * Where a schema artefact is missing the rollback the repositories require beside it.
- *
- * The layout is one folder per artefact, holding `create.sql` and `rollback.sql` together, so the
- * check is per folder and the row points at the first artefact waiting — a sentence about a folder,
- * repeated once per file in it, told a reader neither which file nor how many were affected.
- *
- * A bundle is skipped: `AllTables.sql` concatenates the artefacts beside it, so it pairs with no
- * rollback by design and demanding one would report the file's whole purpose as a defect.
- */
-function scanRollbackPairs(input: ConventionInput, collector: Collector): void {
-  const byDirectory = new Map<string, string[]>();
-  for (const file of input.project) {
-    if (!file.path.toLowerCase().endsWith('.sql') || isBundle(file.path)) {
-      continue;
-    }
-    const directory = directoryOf(file.path);
-    byDirectory.set(directory, [...(byDirectory.get(directory) ?? []), file.path]);
-  }
-
-  for (const [directory, paths] of byDirectory) {
-    if (paths.some((path) => /rollback/i.test(path))) {
-      continue;
-    }
-    const artifacts = paths.filter((path) => SCHEMA_ARTIFACT.test(path)).sort();
-    if (artifacts.length === 0) {
-      continue;
-    }
-    const [first] = artifacts;
-    collector.add(
-      'sql.rollback-sibling',
-      first,
-      1,
-      artifacts.length === 1
-        ? `No rollback sits beside \`${first}\`.`
-        : `No rollback sits beside any of the ${artifacts.length} schema scripts in `
-          + `${directory ? `\`${directory}\`` : 'this folder'}, starting with \`${first}\`.`,
-    );
   }
 }

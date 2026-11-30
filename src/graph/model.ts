@@ -198,7 +198,7 @@ export interface ProfileEvidence {
 /* ------------------------------------------------------------------ conventions */
 
 /**
- * One place where the code departs from a convention the four MTM repositories document.
+ * One place where the code departs from a convention Microsoft documents.
  *
  * Kept apart from `Finding` on purpose: a finding is a judgement about the dependency graph, a
  * convention violation is a judgement about the text. The two have different rules, different

@@ -1743,22 +1743,43 @@ body {
   opacity: 0.85;
 }
 
-.conv-rule-statement,
-.conv-rule-meta {
+.conv-rule-statement {
   margin: 0;
   padding: 0 8px 6px;
   opacity: 0.78;
   line-height: 1.4;
 }
 
-.conv-rule-meta {
-  padding-top: 0;
+.conv-sources {
+  margin: 0;
+  padding: 0 8px 6px;
+  list-style: none;
   font-size: 10px;
-  opacity: 0.65;
+  opacity: 0.72;
 }
 
-.conv-decisive {
-  border-bottom: 1px dotted currentColor;
+.conv-source {
+  margin: 0 0 3px;
+  line-height: 1.4;
+}
+
+.conv-source a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.conv-source-publisher {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+}
+
+.conv-source-quote {
+  display: block;
+  padding-left: 2px;
+  opacity: 0.85;
 }
 
 .conv-hits {

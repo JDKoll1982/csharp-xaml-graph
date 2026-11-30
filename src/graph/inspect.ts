@@ -135,12 +135,12 @@ export function collectSources(
 }
 
 /**
- * The project and database files a convention needs and the parse pass never reads.
+ * The project files a convention needs and the parse pass never reads.
  *
- * These carry no types, so they never reach the graph, but four of the documented conventions are
- * about them: central package versions, nullable, table naming and rollback pairing. The walk is its
- * own, because the file selection is built for `*.cs` and `*.xaml` and would prune the folders these
- * live in — a `Database/` tree holds no C# at all.
+ * These carry no types, so they never reach the graph, but two of the documented conventions are about
+ * them: central package versions and nullable reference types. The walk is its own, because the file
+ * selection is built for `*.cs` and `*.xaml` and would prune the folder a `Directory.Packages.props`
+ * sits in beside the solution.
  *
  * It is bounded and best-effort: an unreadable folder or file is skipped rather than failing a run.
  */
@@ -172,8 +172,7 @@ export function collectProjectFiles(root: string, cap = ANALYSIS_FILE_CAP): Sour
       const lower = entry.name.toLowerCase();
       const wanted = lower.endsWith('.csproj')
         || lower.endsWith('.props')
-        || lower.endsWith('.targets')
-        || lower.endsWith('.sql');
+        || lower.endsWith('.targets');
       if (!wanted) {
         continue;
       }

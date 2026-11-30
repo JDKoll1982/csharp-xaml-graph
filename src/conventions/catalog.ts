@@ -1,10 +1,11 @@
 /**
- * The conventions this extension checks, drawn from what the four MTM repositories write down.
+ * The conventions this extension checks, taken from Microsoft's own published guidance.
  *
- * A rule is only here when at least two of the four document it, and when it can be decided from files
- * the analysis can read. Where two repositories say different things, MTM_Waitlist is authoritative and
- * the others are expected to fail: that is the point of the scan, not a defect in it. `decisive` names
- * the repository whose wording was taken.
+ * Every rule cites Microsoft: the C# and .NET style canon (`Common C# code conventions`, `C# identifier
+ * naming rules and conventions`, the `Framework Design Guidelines`), the asynchronous-programming
+ * guidance, the WinUI and Windows App SDK documentation, the .NET architecture guidance, and the NuGet
+ * documentation. A practice that Microsoft does not state is not in the catalogue, however common it is
+ * elsewhere: the scan reports what the platform owner writes down, not what one team prefers.
  *
  * The catalogue is fixed in the extension on purpose. A repository cannot turn a rule off, because a
  * rule that can be switched off stops being a convention and becomes a preference.
@@ -22,13 +23,13 @@ export type ConventionCategory =
 
 export type ConventionSeverity = 'high' | 'medium' | 'low';
 
-/** How widely a rule is documented: all four repositories, three, or two. */
-export type ConventionAgreement = 'all' | 'most' | 'some';
-
 export interface ConventionSource {
-  repository: string;
-  path: string;
-  line: number;
+  /** The Microsoft publication, so a rule can say whose words it carries. */
+  publisher: string;
+  /** The page title, so a citation reads as a document rather than a URL. */
+  title: string;
+  /** The page's canonical address. */
+  url: string;
   /** The words the rule was taken from. */
   quote: string;
 }
@@ -40,19 +41,34 @@ export interface ConventionRule {
   severity: ConventionSeverity;
   /** What the rule requires, in one sentence. */
   statement: string;
-  agreement: ConventionAgreement;
-  /** Every repository and document that states it. */
+  /** The Microsoft documents that state it. */
   sources: ConventionSource[];
-  /** The repository whose wording was taken where the repositories disagree. */
-  decisive?: string;
   /** What a violation is measured as, so the scanner and the docs cannot drift apart. */
   measure: string;
 }
 
-const WAITLIST = 'MTM_Waitlist';
-const WIP = 'MTM_WIP';
-const LAB = 'WinUI3LearningLab';
-const RECEIVING = 'MTM_Receiving_Application';
+const LEARN = 'Microsoft Learn';
+const RUNTIME = 'dotnet/runtime';
+
+const CODING_CONVENTIONS = 'https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/coding-conventions';
+const IDENTIFIER_NAMES = 'https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/identifier-names';
+const CAPITALIZATION = 'https://learn.microsoft.com/dotnet/standard/design-guidelines/capitalization-conventions';
+const ASYNC_SCENARIOS = 'https://learn.microsoft.com/dotnet/csharp/asynchronous-programming/async-scenarios';
+const ASYNC_KEYWORD = 'https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/async';
+const TAP = 'https://learn.microsoft.com/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap';
+const UNIT_TESTING = 'https://learn.microsoft.com/dotnet/core/testing/unit-testing-best-practices';
+const RUNTIME_STYLE = 'https://github.com/dotnet/runtime/blob/main/docs/coding-guidelines/coding-style.md';
+const UWP_MIGRATION = 'https://learn.microsoft.com/dotnet/maui/migration/uwp-projects';
+const THEME_RESOURCES = 'https://learn.microsoft.com/windows/apps/develop/platform/xaml/xaml-theme-resources';
+const TYPOGRAPHY = 'https://learn.microsoft.com/windows/apps/design/signature-experiences/typography';
+const ALIGNMENT = 'https://learn.microsoft.com/windows/apps/design/layout/alignment-margin-padding';
+const NAVIGATION_VIEW = 'https://learn.microsoft.com/windows/apps/develop/ui/controls/navigationview';
+const MVVM = 'https://learn.microsoft.com/dotnet/architecture/maui/mvvm';
+const OBSERVABLE_PROPERTY = 'https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/generators/observableproperty';
+const DI_USAGE = 'https://learn.microsoft.com/dotnet/core/extensions/dependency-injection/usage';
+const APP_SECRETS = 'https://learn.microsoft.com/aspnet/core/security/app-secrets';
+const CENTRAL_PACKAGES = 'https://learn.microsoft.com/nuget/consume-packages/central-package-management';
+const NULLABLE_TYPES = 'https://learn.microsoft.com/dotnet/csharp/fundamentals/null-safety/nullable-reference-types';
 
 export const CONVENTION_CATEGORIES: ConventionCategory[] = [
   'naming', 'layout', 'async', 'xaml', 'mvvm', 'dependency-injection', 'data', 'project',
@@ -71,12 +87,6 @@ export const CONVENTION_CATEGORY_LABEL: Record<ConventionCategory, string> = {
 
 export const CONVENTION_SEVERITIES: ConventionSeverity[] = ['high', 'medium', 'low'];
 
-export const CONVENTION_AGREEMENT_LABEL: Record<ConventionAgreement, string> = {
-  all: 'All four repositories',
-  most: 'Three of four',
-  some: 'Two of four',
-};
-
 export const CONVENTION_RULES: ConventionRule[] = [
   /* ---------------------------------------------------------------- naming */
   {
@@ -85,13 +95,20 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'high',
     statement: 'An interface is named `I` followed by a PascalCase word.',
-    agreement: 'all',
     measure: 'a declared interface whose name does not begin with `I`',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 9, quote: 'Interfaces: must be I-prefixed.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'dotnet_naming_rule.interface_should_be_begins_with_i.severity = error' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 20, quote: 'Interfaces begin with `I`.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 177, quote: '`Dao_{Category}_{Subject}` / `IDao_...`' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'Interface names start with a capital `I`.',
+      },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'When naming an `interface`, use pascal casing in addition to prefixing the name with an `I`.',
+      },
     ],
   },
   {
@@ -100,13 +117,20 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'high',
     statement: 'Types are named in PascalCase.',
-    agreement: 'all',
     measure: 'a declared type whose name is not PascalCase',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 8, quote: 'Types: PascalCase.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'dotnet_naming_rule.types_should_be_pascal_case.severity = error' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 18, quote: '`PascalCase` for types, methods, properties, events, constants.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 160, quote: 'Private fields `_camelCase`; parameters `camelCase`; properties `PascalCase`.' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'Use pascal casing ("PascalCasing") when naming a `class`, `interface`, `struct`, or `delegate` type.',
+      },
+      {
+        publisher: LEARN,
+        title: 'Capitalization Conventions',
+        url: CAPITALIZATION,
+        quote: 'DO use PascalCasing for all public member, type, and namespace names consisting of multiple words.',
+      },
     ],
   },
   {
@@ -115,13 +139,20 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'high',
     statement: 'A private instance field is an underscore followed by camelCase.',
-    agreement: 'all',
     measure: 'a private instance field that is not written `_camelCase`',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 13, quote: 'Private fields: _camelCase.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'private_or_internal_field_should_be_underscore_camelcase … required_prefix = _' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 19, quote: '`_camelCase` for private instance fields' },
-      { repository: WIP, path: '.editorconfig', line: 73, quote: 'private/internal fields `_camelCase`' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'Use camel casing ("camelCasing") when naming `private` or `internal` non-constant fields, and prefix them with `_`.',
+      },
+      {
+        publisher: RUNTIME,
+        title: 'dotnet/runtime coding style',
+        url: RUNTIME_STYLE,
+        quote: 'We use `_camelCase` for internal and private fields and use `readonly` where possible.',
+      },
     ],
   },
   {
@@ -130,12 +161,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'medium',
     statement: 'A private static field is `s_` followed by camelCase.',
-    agreement: 'most',
     measure: 'a private static field that is neither `s_camelCase` nor a constant',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 14, quote: 'Private static readonly fields: s_camelCase.' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 19, quote: '`s_camelCase` for private static fields.' },
-      { repository: WIP, path: '.editorconfig', line: 65, quote: 'static fields `s_` prefix' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'When working with `static` fields that are `private` or `internal`, use the `s_` prefix and for thread static use `t_`.',
+      },
     ],
   },
   {
@@ -144,13 +177,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'medium',
     statement: 'A constant is named in PascalCase, without an underscore prefix.',
-    agreement: 'all',
     measure: 'a const field whose name is not PascalCase',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 16, quote: 'Constants: PascalCase.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'constant_fields_should_be_pascal_case.severity = warning' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 18, quote: '`PascalCase` for … constants' },
-      { repository: WIP, path: '.editorconfig', line: 60, quote: 'constants PascalCase' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'To maintain consistency across all access modifiers, use PascalCase for constant names, both fields and local constants, including `private` and `internal` constants.',
+      },
     ],
   },
   {
@@ -159,100 +193,135 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'naming',
     severity: 'high',
     statement: 'A method that returns a task and awaits asynchronous flow ends with `Async`.',
-    agreement: 'some',
     measure: 'an awaited, task-returning method whose name does not end with `Async`',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 19, quote: 'Async methods with awaited async flow must end with Async.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'async_methods_should_end_with_async.severity = error' },
+      {
+        publisher: LEARN,
+        title: 'Asynchronous programming scenarios',
+        url: ASYNC_SCENARIOS,
+        quote: 'The .NET style convention is to add the "Async" suffix to all asynchronous method names.',
+      },
+      {
+        publisher: LEARN,
+        title: 'Task-based asynchronous pattern (TAP)',
+        url: TAP,
+        quote: 'Asynchronous methods in TAP include the `Async` suffix after the operation name for methods that return awaitable types',
+      },
     ],
   },
   {
     id: 'naming.banned-abbreviation',
-    title: 'No banned abbreviations in names',
+    title: 'No abbreviations in names',
     category: 'naming',
     severity: 'low',
-    statement: 'Identifiers spell words out: `cfg`, `usr`, `msg`, `auth`, `sess`, `rpt` and `ws` are not used.',
-    agreement: 'most',
+    statement: 'Identifiers spell words out; Microsoft allows only widely known abbreviations, and the scan'
+      + ' treats `cfg`, `usr`, `msg`, `auth`, `sess`, `rpt` and `ws` as abbreviations rather than words.',
     measure: 'a type or member whose name carries a banned abbreviation',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 78, quote: 'Disallowed abbreviations: cfg, usr, msg, auth.' },
-      { repository: RECEIVING, path: '.github/instructions/object-calisthenics.instructions.md', line: 1, quote: 'Use meaningful names for classes, methods, and variables. Avoid abbreviations.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 160, quote: 'Every type name carries a category-and-role segment rather than a shortened word.' },
+      {
+        publisher: LEARN,
+        title: 'C# identifier naming rules and conventions',
+        url: IDENTIFIER_NAMES,
+        quote: 'Avoid using abbreviations or acronyms in names, except for widely known and accepted abbreviations.',
+      },
     ],
   },
   {
     id: 'naming.test-method',
-    title: 'Test methods are `Category_File_Method_TestName`',
+    title: 'Test names state the method, scenario and expectation',
     category: 'naming',
-    severity: 'high',
-    statement: 'A test method has four segments and three underscores, and the first segment is one of'
-      + ' `Database`, `UI`, `Model`, `ViewModel`, `Service`, `Helper`, `Audit`, `Converter`.',
-    agreement: 'some',
-    decisive: WAITLIST,
-    measure: 'a test method whose name does not follow the four-segment form',
+    severity: 'medium',
+    statement: 'A test method name states the method being tested, the scenario, and the expected behaviour,'
+      + ' in underscore-separated parts.',
+    measure: 'a test method whose name has fewer than three underscore-separated parts',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 27, quote: 'four segments, three underscores, and no other underscore anywhere in the name' },
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 33, quote: 'closed category vocabulary: Database, UI, Model, ViewModel, Service, Helper, Audit, Converter' },
-      { repository: RECEIVING, path: '.github/copilot-instructions.md', line: 1, quote: 'Use method names in the form MethodName_ShouldResult_WhenCondition' },
+      {
+        publisher: LEARN,
+        title: 'Unit testing best practices for .NET',
+        url: UNIT_TESTING,
+        quote: 'The name of your test should consist of three parts:',
+      },
     ],
   },
   {
-    id: 'naming.xname-pascal',
-    title: '`x:Name` values are PascalCase',
+    id: 'naming.acronym-casing',
+    title: 'Acronyms are capitalised as words',
     category: 'naming',
     severity: 'medium',
-    statement: 'An element named in markup uses a PascalCase name that says what it is for.',
-    agreement: 'most',
-    measure: 'an `x:Name` value that is not PascalCase or that names the type instead of the role',
+    statement: 'An acronym inside a type name is written as a word — `HtmlTag`, not `HTMLTag` — while a'
+      + ' two-letter acronym keeps both capitals (`IOStream`).',
+    measure: 'a type name with a run of three or more capital letters',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 55, quote: 'x:Name values use PascalCase.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 147, quote: '`PascalCase`, and named only when code-behind or a binding actually needs them' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 29, quote: 'Name the thing for its role, not its type: `StatusText`, not `TextBlock2`.' },
+      {
+        publisher: LEARN,
+        title: 'Capitalization Conventions',
+        url: CAPITALIZATION,
+        quote: 'The PascalCasing convention, used for all identifiers except parameter names, capitalizes the first character of each word (including acronyms over two letters in length)',
+      },
+      {
+        publisher: LEARN,
+        title: 'Capitalization Conventions',
+        url: CAPITALIZATION,
+        quote: 'A special case is made for two-letter acronyms in which both letters are capitalized',
+      },
     ],
   },
 
   /* ---------------------------------------------------------------- layout */
   {
-    id: 'layout.one-public-type-per-file',
-    title: 'One public type per file, named after the file',
+    id: 'layout.file-scoped-namespace',
+    title: 'Namespaces are file-scoped',
     category: 'layout',
-    severity: 'high',
-    statement: 'A file declares one public type, and the file is named after it.',
-    agreement: 'all',
-    measure: 'a file declaring more than one public type, or a public type the file is not named after',
+    severity: 'low',
+    statement: 'A file declares its namespace with a file-scoped declaration (`namespace X;`).',
+    measure: 'a block-scoped `namespace` declaration',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 73, quote: 'One public type per .cs file; filename must match type name.' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 10, quote: 'One public type per file, file named exactly after the type.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 174, quote: 'The file name always equals the type name.' },
-      { repository: RECEIVING, path: '.editorconfig', line: 1, quote: 'Declare each type in separate file' },
+      {
+        publisher: LEARN,
+        title: 'Common C# code conventions',
+        url: CODING_CONVENTIONS,
+        quote: 'Most code files declare a single namespace. Therefore, our examples should use the file scoped namespace declarations:',
+      },
     ],
   },
   {
-    id: 'layout.codebehind-pair',
-    title: 'A XAML view has its code-behind beside it',
+    id: 'layout.usings-outside-namespace',
+    title: '`using` directives sit outside the namespace',
     category: 'layout',
     severity: 'medium',
-    statement: 'Every `Xxx.xaml` that declares an `x:Class` has an `Xxx.xaml.cs` next to it.',
-    agreement: 'some',
-    measure: 'a XAML file with an `x:Class` and no code-behind file',
+    statement: '`using` directives sit outside the namespace declaration.',
+    measure: 'a `using` directive inside a namespace block',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/csharp-xaml-naming-rules.instructions.md', line: 74, quote: 'XAML/code-behind pairs must match strictly (XxxPage.xaml + XxxPage.xaml.cs).' },
-      { repository: LAB, path: '.github/instructions/csharp-naming.instructions.md', line: 11, quote: 'A demo is a pair: `Demos/{Category}/{Demo}.xaml` and `Demos/{Category}/{Demo}.xaml.cs`.' },
+      {
+        publisher: LEARN,
+        title: 'Common C# code conventions',
+        url: CODING_CONVENTIONS,
+        quote: 'Place the using directives outside the namespace declaration',
+      },
     ],
   },
 
   /* ---------------------------------------------------------------- async */
   {
-    id: 'async.configureawait-dialog',
-    title: 'Never `ConfigureAwait` on `ShowAsync()`',
+    id: 'async.no-async-void',
+    title: '`async void` is for event handlers only',
     category: 'async',
     severity: 'high',
-    statement: '`ContentDialog.ShowAsync()` is awaited directly, because it must resume on the UI thread.',
-    agreement: 'some',
-    measure: 'a `ShowAsync()` call followed by `ConfigureAwait`',
+    statement: '`async void` is used only for an event handler.',
+    measure: 'an `async void` method whose signature is not an event handler\'s',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/winui3-api-rules.instructions.md', line: 14, quote: 'Do not call `ConfigureAwait()` on `ContentDialog.ShowAsync()`' },
-      { repository: LAB, path: '.github/instructions/winui3-api-rules.instructions.md', line: 49, quote: 'Await `ShowAsync()` directly — never `.ConfigureAwait(false)`.' },
+      {
+        publisher: LEARN,
+        title: 'Asynchronous programming scenarios',
+        url: ASYNC_SCENARIOS,
+        quote: "Return 'async void' only from event handlers",
+      },
+      {
+        publisher: LEARN,
+        title: 'async (C# reference)',
+        url: ASYNC_KEYWORD,
+        quote: 'Generally, avoid using `async void` methods for code other than event handlers',
+      },
     ],
   },
 
@@ -263,11 +332,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'xaml',
     severity: 'high',
     statement: 'WinUI 3 code uses `Microsoft.UI.Xaml` namespaces; `Windows.UI.Xaml` is never introduced.',
-    agreement: 'some',
     measure: 'a reference to `Windows.UI.Xaml`',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/winui3-api-rules.instructions.md', line: 7, quote: 'Never introduce legacy `Windows.UI.Xaml` namespaces.' },
-      { repository: LAB, path: '.github/instructions/winui3-api-rules.instructions.md', line: 13, quote: 'Always `Microsoft.UI.Xaml.*`. Never `Windows.UI.Xaml.*`' },
+      {
+        publisher: LEARN,
+        title: 'Xamarin.Forms UWP project migration',
+        url: UWP_MIGRATION,
+        quote: "you'll need to replace the `Windows.UI.Xaml` namespace with the `Microsoft.UI.Xaml` namespace.",
+      },
     ],
   },
   {
@@ -275,15 +347,18 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Colours come from theme resources',
     category: 'xaml',
     severity: 'high',
-    statement: 'A colour a page *uses* is a `{ThemeResource}` brush; a literal `#RRGGBB` or `Colors.X` on'
-      + ' a page is a defect. Defining a brush — a keyed `SolidColorBrush`, or any brush inside a'
-      + ' resource dictionary — is where the theme itself lives, and is not a use.',
-    agreement: 'most',
-    measure: 'a literal colour used in markup, not one defined for the theme',
+    statement: 'A colour a page *uses* is a `{ThemeResource}` brush; a literal `#RRGGBB` or `Colors.X`'
+      + ' assigned to an attribute that carries a colour is a defect. Showing one — a hex code in'
+      + ' `Text` — is not a use, and defining a brush — a keyed `SolidColorBrush`, or any brush inside'
+      + ' a resource dictionary — is where the theme itself lives.',
+    measure: 'a literal colour used in markup, not one shown as text or defined for the theme',
     sources: [
-      { repository: WAITLIST, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: '`{ThemeResource}` brushes only; zero literal colors.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 114, quote: 'A literal `#RRGGBB` or `Colors.X` in a View is a review defect.' },
-      { repository: LAB, path: '.github/instructions/winui3-design-system.instructions.md', line: 95, quote: 'Always `{ThemeResource ...}`, never a literal colour' },
+      {
+        publisher: LEARN,
+        title: 'XAML theme resources',
+        url: THEME_RESOURCES,
+        quote: 'Theme resources in XAML are a set of resources that apply different values depending on which system theme is active.',
+      },
     ],
   },
   {
@@ -294,12 +369,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     statement: 'A page never sets a `FontSize` to a number — text and glyph alike take their size from the'
       + ' type ramp. A value that names a resource or a binding is not raw, and a resource dictionary is'
       + ' where the ramp is defined.',
-    agreement: 'most',
     measure: 'a numeric `FontSize` in markup, text or glyph',
     sources: [
-      { repository: WAITLIST, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: 'Type ramp styles only; zero raw `FontSize` in pages.' },
-      { repository: WIP, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: 'Type-ramp styles, no raw `FontSize`' },
-      { repository: LAB, path: '.github/instructions/winui3-design-system.instructions.md', line: 70, quote: 'Never set `FontSize` on body text.' },
+      {
+        publisher: LEARN,
+        title: 'Typography',
+        url: TYPOGRAPHY,
+        quote: 'To create a clear visual hierarchy in your app, follow the Windows type ramp.',
+      },
     ],
   },
   {
@@ -308,25 +385,31 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'xaml',
     severity: 'medium',
     statement: 'Every margin, padding, spacing and size is 0 or one of 4, 8, 12, 16, 24, 32, 40, 48.',
-    agreement: 'most',
     measure: 'a spacing value off the scale',
     sources: [
-      { repository: WAITLIST, path: '.github/instructions/winui3-adoption.instructions.md', line: 1, quote: 'Only these gaps are allowed: 4, 8, 12, 16, 24, 32, 40, 48.' },
-      { repository: WIP, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: '4-epx grid for every dimension, margin, and padding.' },
-      { repository: LAB, path: '.github/instructions/winui3-design-system.instructions.md', line: 48, quote: 'Spacing scale — only these values: `4 · 8 · 12 · 16 · 24 · 32 · 40 · 48`' },
+      {
+        publisher: LEARN,
+        title: 'Alignment, margin, and padding for layout',
+        url: ALIGNMENT,
+        quote: 'all dimensions, margins, and padding should be in increments of 4 epx',
+      },
     ],
   },
   {
     id: 'xaml.pane-display-auto',
-    title: '`PaneDisplayMode` is `Auto`',
+    title: '`PaneDisplayMode` stays at `Auto`',
     category: 'xaml',
     severity: 'medium',
-    statement: 'A `NavigationView` lets the pane decide its own mode instead of pinning it to `Left`.',
-    agreement: 'some',
+    statement: 'A `NavigationView` leaves `PaneDisplayMode` at its default `Auto`, so the pane adapts to the'
+      + ' window.',
     measure: 'a `NavigationView` that pins `PaneDisplayMode` to something other than `Auto`',
     sources: [
-      { repository: WAITLIST, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: '`PaneDisplayMode="Auto"` with `CompactModeThresholdWidth="640"` / `ExpandedModeThresholdWidth="1008"`; avoid the `PaneDisplayMode="Left"` trap' },
-      { repository: WIP, path: '.github/skills/winui3-scaling-policy/references/rules.md', line: 1, quote: 'the `PaneDisplayMode="Left"` trap is documented; use `Auto`' },
+      {
+        publisher: LEARN,
+        title: 'NavigationView',
+        url: NAVIGATION_VIEW,
+        quote: 'To disable the automatic adaptive behavior, set PaneDisplayMode to a value other than `Auto`.',
+      },
     ],
   },
 
@@ -339,11 +422,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     statement: 'A page\'s `.xaml.cs` holds lifecycle boilerplate; a branch, a loop, a `try`, a `catch` or a'
       + ' data call in one is a defect. The application and the shell window are the composition root,'
       + ' not a page behind markup, and are out of scope.',
-    agreement: 'some',
     measure: 'a branch, loop, `try`/`catch` or data call in a page\'s code-behind',
     sources: [
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 73, quote: 'Any `if`, `foreach`, `try`/`catch`, or database call in a `.xaml.cs` is a defect.' },
-      { repository: RECEIVING, path: '.github/copilot-instructions.md', line: 1, quote: 'Keep business logic out of .xaml.cs.' },
+      {
+        publisher: LEARN,
+        title: 'Model-View-ViewModel (MVVM)',
+        url: MVVM,
+        quote: 'Ideally, each view is defined in XAML, with a limited code-behind that does not contain business logic.',
+      },
     ],
   },
   {
@@ -352,90 +438,50 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'mvvm',
     severity: 'high',
     statement: 'A type using `[ObservableProperty]` or `[RelayCommand]` is declared `partial`, or it will not build.',
-    agreement: 'some',
     measure: 'a type with generated members that is not `partial`',
     sources: [
-      { repository: RECEIVING, path: '.github/instructions/mvvm-pattern.instructions.md', line: 1, quote: 'Make ViewModels `partial` classes.' },
-      { repository: LAB, path: 'demos/Mvvm/ObservablePropertyDemo.instructions.md', line: 1, quote: 'The containing class must be partial — a missing partial is a build error inside generated code' },
+      {
+        publisher: LEARN,
+        title: 'ObservableProperty attribute',
+        url: OBSERVABLE_PROPERTY,
+        quote: 'annotated fields need to be in a partial class with the necessary `INotifyPropertyChanged` infrastructure.',
+      },
     ],
   },
 
   /* ------------------------------------------------------- dependency injection */
   {
     id: 'di.centralised-registration',
-    title: 'Services are registered in one place',
+    title: 'Services are registered where the host is composed',
     category: 'dependency-injection',
     severity: 'high',
-    statement: '`AddSingleton`/`AddTransient`/`AddScoped` live in the dependency-injection files, not scattered or in `App.xaml.cs`.',
-    agreement: 'most',
+    statement: 'Services are registered where the host is composed, not scattered through the application.',
     measure: 'a service registration outside a dependency-injection file',
     sources: [
-      { repository: WAITLIST, path: 'AGENTS.md', line: 1, quote: '`Services/DependencyInjection/ServiceRegistrationExtensions.cs` — register pages, view models and services here, not ad hoc.' },
-      { repository: RECEIVING, path: '.github/copilot-instructions.md', line: 1, quote: 'DI registration belongs in Infrastructure/DependencyInjection/*. Do not register app services directly in App.xaml.cs.' },
-      { repository: WIP, path: 'specs/003-crosscutting-services-and-theming/spec.md', line: 191, quote: 'register module services in centralized infrastructure wiring' },
+      {
+        publisher: LEARN,
+        title: 'Tutorial: Use dependency injection in .NET',
+        url: DI_USAGE,
+        quote: 'Each `services.Add{LIFETIME}<{SERVICE}>` extension method adds (and potentially configures) services. We recommend that apps follow this convention.',
+      },
     ],
   },
 
   /* ---------------------------------------------------------------- data */
-  {
-    id: 'data.no-inline-sql',
-    title: 'No SQL text in C#',
-    category: 'data',
-    severity: 'high',
-    statement: 'Data access goes through a stored procedure; statement text is never held in a C# string.',
-    agreement: 'most',
-    measure: 'a C# string literal holding a SQL statement',
-    sources: [
-      { repository: WAITLIST, path: '.specify/memory/constitution.md', line: 77, quote: 'inline or hard-coded SQL statement text MUST NOT remain in application code' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 63, quote: 'All data access is stored procedures' },
-      { repository: RECEIVING, path: '.github/copilot-instructions.md', line: 1, quote: 'MySQL writes via stored procedures only; no raw MySQL SQL in C#' },
-    ],
-  },
   {
     id: 'data.no-credentials',
     title: 'No credentials or connection strings in source',
     category: 'data',
     severity: 'high',
     statement: 'A credential, token, salt, key or connection string is never written into source.',
-    agreement: 'most',
     measure: 'a connection string or password written into source',
     sources: [
-      { repository: WAITLIST, path: '.specify/memory/constitution.md', line: 166, quote: 'Credentials, connection strings, API keys, and shared tokens MUST NOT be hardcoded, committed, or logged.' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 91, quote: 'No log path is a source literal — the network path lives only in configuration.' },
-      { repository: RECEIVING, path: 'AGENTS.md', line: 1, quote: 'Never commit credentials.' },
-    ],
-  },
-  {
-    id: 'sql.table-naming',
-    title: 'Tables are plural, lowercase snake_case',
-    category: 'data',
-    severity: 'high',
-    statement: 'A table is lowercase snake_case in the shape `{category}_{table}_{action_or_purpose}`:'
-      + ' the plural belongs to the table segment, and a purpose noun may close the name'
-      + ' (`core_buildings_catalog` is one catalogue of buildings).',
-    agreement: 'some',
-    decisive: WAITLIST,
-    measure: 'a `CREATE TABLE` name that is not snake_case, states no plural and has no purpose suffix',
-    sources: [
-      { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 21, quote: 'Tables are plural and follow structured module prefixes.' },
-      { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 22, quote: '`{category}_{table}_{action_or_purpose}`' },
-      { repository: WAITLIST, path: '.github/instructions/database-schema-rules.instructions.md', line: 12, quote: 'Keep all SQL identifiers lowercase snake_case.' },
-      { repository: RECEIVING, path: '.github/instructions/sql-schema-generation.instructions.md', line: 1, quote: 'New tables: singular names' },
-    ],
-  },
-  {
-    id: 'sql.rollback-sibling',
-    title: 'Every schema artifact has a rollback',
-    category: 'data',
-    severity: 'high',
-    statement: 'A schema change ships its rollback in the same change. A folder of artefacts that has no'
-      + ' rollback is reported once, at the first artefact waiting; a bundle that concatenates the'
-      + ' artefacts beside it is not an artefact.',
-    agreement: 'some',
-    measure: 'a folder of schema scripts with no rollback in it',
-    sources: [
-      { repository: WAITLIST, path: '.github/copilot-instructions.md', line: 1, quote: 'every schema artifact ships `create.sql` + `rollback.sql` in the same change' },
-      { repository: WIP, path: 'docs/WinUI3Upgrade/constitution.md', line: 208, quote: 'numbered `NNN-{object}.sql` + `.Rollback.sql` sibling' },
+      {
+        publisher: LEARN,
+        title: 'Safe storage of app secrets in development in ASP.NET Core',
+        url: APP_SECRETS,
+        quote: 'Never store passwords or other sensitive data in source code or configuration files.',
+      },
     ],
   },
 
@@ -446,11 +492,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'project',
     severity: 'high',
     statement: 'With central package management in place, a `PackageReference` carries no `Version`.',
-    agreement: 'some',
     measure: 'a `PackageReference` that pins its own version beside `Directory.Packages.props`',
     sources: [
-      { repository: WAITLIST, path: 'Directory.Packages.props', line: 1, quote: 'NuGet raises NU1008 if a `PackageReference` in any project still carries a `Version`.' },
-      { repository: WIP, path: 'Directory.Packages.props', line: 3, quote: 'ManagePackageVersionsCentrally=true' },
+      {
+        publisher: LEARN,
+        title: 'Central Package Management',
+        url: CENTRAL_PACKAGES,
+        quote: 'define `<PackageReference />` elements without the `Version` attribute.',
+      },
     ],
   },
   {
@@ -459,11 +508,14 @@ export const CONVENTION_RULES: ConventionRule[] = [
     category: 'project',
     severity: 'medium',
     statement: 'The project enables nullable reference types.',
-    agreement: 'some',
     measure: 'a project that does not enable nullable reference types',
     sources: [
-      { repository: WIP, path: 'Directory.Build.props', line: 5, quote: 'Nullable=enable, ImplicitUsings=enable' },
-      { repository: LAB, path: 'Directory.Build.props', line: 7, quote: '<Nullable>enable</Nullable>' },
+      {
+        publisher: LEARN,
+        title: 'Nullable reference types',
+        url: NULLABLE_TYPES,
+        quote: "If you're working in an older project, open the `.csproj` and check that the `<PropertyGroup>` contains the following line; add it if it's missing:",
+      },
     ],
   },
 ];

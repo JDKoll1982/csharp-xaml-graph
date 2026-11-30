@@ -160,10 +160,13 @@ describe('conventions: the pane', () => {
     expect(all).not.toContain('conv-clear');
   });
 
-  it('names the repository that settles a rule the repositories disagree on', () => {
-    const html = renderConventions(model([violation({ rule: 'naming.test-method' })]));
+  it('cites the Microsoft document a rule comes from', () => {
+    const html = renderConventions(model([violation({ rule: 'naming.interface-prefix' })]));
 
-    expect(html).toContain('MTM_Waitlist decides');
+    expect(html).toContain('Microsoft Learn');
+    expect(html).toContain('conv-sources');
+    expect(html).toContain('https://learn.microsoft.com/dotnet/csharp/fundamentals/coding-style/identifier-names');
+    expect(html).toContain('Interface names start with a capital');
   });
 
   it('escapes what the code put in the message', () => {
