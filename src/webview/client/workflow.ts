@@ -15,13 +15,34 @@ import {
   type WorkflowReportFormat,
   type WorkflowReportKind,
 } from '../../workflow/export';
-import type { DrawnSequence, DrawnStep, WorkflowTree } from '../../workflow/model';
+import type { DrawnSequence, DrawnStep, ViewMode, WorkflowTree } from '../../workflow/model';
+import { PATH_FOCUS_PRESET, recordById, visibleCounts, type ViewRecord } from '../../workflow/views/shared';
 import { renderMinimap } from './minimap';
 import { readTheme } from './theme';
 import { mountCanvas, type LabelMode, type SequenceDensity, type SequenceGrouping, type SequenceLayout, type WorkflowCanvas } from './workflowCanvas';
 import { renderDecisions } from './workflowDecisions';
+import { renderFlow } from './workflowFlow';
+import { renderInspector } from './workflowInspector';
+import { renderLanes } from './workflowSequence';
+import { renderPath } from './workflowPath';
 import { renderRisks } from './workflowRisks';
+import { renderTrace } from './workflowTrace';
 import { renderTree } from './workflowTree';
+import {
+  expandAllWorkflowGroups,
+  getWorkflowState,
+  resetWorkflowForSequence,
+  selectWorkflowRecord,
+  setWorkflowKinds,
+  setWorkflowMode,
+  setWorkflowSearch,
+  subscribeWorkflowState,
+  toggleWorkflowCollapsed,
+  toggleWorkflowExpanded,
+  setWorkflowExpanded,
+  type WorkflowModeContext,
+} from './workflowState';
+import { OVERVIEW_METRICS, VIEW_MODES, WORKFLOW_TABS, type OverviewMetric } from './workflowStyle';
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
@@ -57,14 +78,17 @@ function select(id: string): HTMLSelectElement {
   return element<HTMLSelectElement>(id);
 }
 
-// The side panel holds two lists: decisions above, risks below.
+// The side panel holds the inspector above two lists the tabs switch between.
 const side = element<HTMLDivElement>('side');
 side.replaceChildren();
+const inspectorHost = document.createElement('section');
+inspectorHost.id = 'inspector';
 const decisionsHost = document.createElement('section');
 decisionsHost.id = 'decisions';
 const risksHost = document.createElement('section');
 risksHost.id = 'risks';
-side.append(decisionsHost, risksHost);
+risksHost.hidden = true;
+side.append(inspectorHost, decisionsHost, risksHost);
 
 /** The minimap's dot colours, one per overview layer name the canvas reports. */
 const MINIMAP_COLOURS: Record<string, string> = {
@@ -82,29 +106,23 @@ const MINIMAP_WIDTH = 168;
 let theme = readTheme();
 let currentTree: WorkflowTree = [];
 let currentSequence: DrawnSequence | undefined;
-let kinds: Set<StepKind> = allKinds();
-let search = '';
+let kinds: Set<StepKind> = new Set(getWorkflowState().kinds);
+let search = getWorkflowState().search;
 let regionZoomArmed = false;
 
-const expanded = new Set<string>();
+/** Selects one record everywhere. Opening a handler is a deliberate act, on its card or toggle. */
+function pickStep(step: DrawnStep): void {
+  selectWorkflowRecord(step.id);
+}
 
 const canvas: WorkflowCanvas = mountCanvas(
   element<HTMLDivElement>('cy'),
-  (step: DrawnStep) => {
-    // An `on` step whose handler is workspace code opens in place; any other step opens the source.
-    if (step.type === 'on' && step.children && step.children.length > 0) {
-      if (expanded.has(step.id)) {
-        expanded.delete(step.id);
-      } else {
-        expanded.add(step.id);
-      }
-      renderCurrent();
-      return;
-    }
-    vscode.postMessage({ type: 'reveal', file: step.file, line: step.line });
-  },
+  pickStep,
   theme,
   { layout: 'layered-tb', density: 'normal', labels: 'always', grouping: 'none' },
+  (step: DrawnStep) => {
+    vscode.postMessage({ type: 'reveal', file: step.file, line: step.line });
+  },
 );
 
 /* ------------------------------------------------------------------ flyouts */
@@ -140,6 +158,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     closeFlyouts();
     cancelRegionZoom();
+    selectWorkflowRecord(null);
   }
 });
 
@@ -164,6 +183,7 @@ function writeKindBoxes(next: ReadonlySet<StepKind>): void {
 for (const kind of STEP_KINDS) {
   input(`kind-${kind}`).addEventListener('change', () => {
     kinds = readKindBoxes();
+    setWorkflowKinds(kinds);
     renderCurrent();
   });
 }
@@ -177,6 +197,7 @@ for (const preset of KIND_PRESETS) {
 function applyPreset(preset: KindPreset): void {
   kinds = presetKinds(preset);
   writeKindBoxes(kinds);
+  setWorkflowKinds(kinds);
   renderCurrent();
 }
 
@@ -184,10 +205,30 @@ function applyPreset(preset: KindPreset): void {
 
 function applySearch(next: string): void {
   search = next;
+  setWorkflowSearch(next);
   renderTree(element<HTMLDivElement>('tree'), currentTree, (id) => {
     vscode.postMessage({ type: 'select', id });
   }, search);
   canvas.setHighlight(search);
+  selectFirstMatch(next);
+}
+
+/** Search navigates: the first record whose name or file matches becomes the selection (FR-024). */
+function selectFirstMatch(query: string): void {
+  if (!query || !currentSequence) {
+    return;
+  }
+  const needle = query.toLowerCase();
+  const visible = filterByKinds(currentSequence, kinds);
+  const step = visible.steps.find((candidate) => `${candidate.label} ${candidate.file}`.toLowerCase().includes(needle));
+  if (step) {
+    selectRecord(step.id);
+    return;
+  }
+  const fork = visible.forks.find((candidate) => `${candidate.guard} ${candidate.file}`.toLowerCase().includes(needle));
+  if (fork) {
+    selectRecord(fork.id);
+  }
 }
 
 element<HTMLInputElement>('search').addEventListener('input', (event) => {
@@ -239,6 +280,24 @@ element<HTMLButtonElement>('toggle-panel').addEventListener('click', () => {
   button.setAttribute('aria-pressed', String(hidden));
   button.textContent = hidden ? 'Show details' : 'Hide details';
 });
+
+// A narrow panel turns the side column into a drawer, so it starts closed rather than covering the view.
+const narrowViewport = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(max-width: 720px)')
+  : null;
+
+function applyNarrowLayout(): void {
+  const shell = element<HTMLDivElement>('shell');
+  const button = element<HTMLButtonElement>('toggle-panel');
+  if (narrowViewport?.matches) {
+    shell.classList.add('details-hidden');
+    button.setAttribute('aria-pressed', 'true');
+    button.textContent = 'Show details';
+  }
+}
+
+applyNarrowLayout();
+narrowViewport?.addEventListener('change', applyNarrowLayout);
 
 /* ------------------------------------------------------------------ zoom and overview */
 
@@ -414,6 +473,233 @@ element<HTMLButtonElement>('export-run').addEventListener('click', () => {
   closeFlyouts();
 });
 
+/* ------------------------------------------------------------------ reading modes */
+
+/** Shows the host of the active mode and hides the rest, so one mode is on screen at a time. */
+function showMode(mode: ViewMode): void {
+  for (const candidate of VIEW_MODES) {
+    element<HTMLDivElement>(`mode-${candidate}`).hidden = candidate !== mode;
+  }
+  select('view-mode').value = mode;
+}
+
+function selectRecord(id: string | null): void {
+  selectWorkflowRecord(id);
+}
+
+/** The context every mode renderer works from: the shared state plus the two things it may do. */
+function modeContext(): WorkflowModeContext {
+  return {
+    state: getWorkflowState(),
+    select: selectRecord,
+    reveal: (file: string, line: number) => vscode.postMessage({ type: 'reveal', file, line }),
+    toggleGroup: toggleWorkflowCollapsed,
+    toggleHandler: toggleWorkflowExpanded,
+  };
+}
+
+/** The record the shared selection names, in the sequence as it currently reads. */
+function selectedRecord(view: DrawnSequence): ViewRecord | null {
+  const id = getWorkflowState().selectedId;
+  return id ? recordById(view, id) : null;
+}
+
+/** Every `on` step that has handler children, so Show all steps really expands everything (FR-008). */
+function handlerStepIds(sequence: DrawnSequence | undefined): string[] {
+  const ids: string[] = [];
+  const collect = (step: DrawnStep): void => {
+    if (step.children && step.children.length > 0) {
+      ids.push(step.id);
+      for (const child of step.children) {
+        collect(child);
+      }
+    }
+  };
+  for (const step of sequence?.steps ?? []) {
+    collect(step);
+  }
+  return ids;
+}
+
+function revealSelected(): void {
+  const view = currentSequence;
+  const record = view ? selectedRecord(view) : null;
+  if (!record) {
+    return;
+  }
+  if (record.kind === 'step') {
+    vscode.postMessage({ type: 'reveal', file: record.step.file, line: record.step.line });
+  } else {
+    vscode.postMessage({ type: 'reveal', file: record.fork.file, line: record.fork.line });
+  }
+}
+
+const METRIC_PRESET: Record<OverviewMetric, KindPreset> = {
+  entry: 'everything',
+  steps: 'everything',
+  decisions: 'everything',
+  unresolved: 'failures',
+  boundary: 'failures',
+  risks: 'risky',
+};
+
+/** Paints the overview figures from the projection on screen, and marks the empty ones. */
+function renderOverview(view: DrawnSequence): void {
+  const counts = visibleCounts(view);
+  const figures: Record<OverviewMetric, number> = {
+    entry: 1,
+    steps: counts.steps,
+    decisions: counts.decisions,
+    unresolved: counts.unresolved,
+    boundary: counts.boundary,
+    risks: counts.risks,
+  };
+
+  const entry = element<HTMLButtonElement>('overview-entry');
+  entry.textContent = `Entry: ${view.entry.method}`;
+
+  for (const metric of OVERVIEW_METRICS) {
+    element<HTMLButtonElement>(`overview-${metric}`).classList.toggle('is-empty', figures[metric] === 0);
+    if (metric !== 'entry') {
+      element<HTMLSpanElement>(`overview-${metric}-value`).textContent = String(figures[metric]);
+    }
+  }
+}
+
+/** Selects the record a clicked figure points at, so the count leads somewhere. */
+function focusMetric(view: DrawnSequence, metric: OverviewMetric): void {
+  const first = (predicate: (step: DrawnStep) => boolean): DrawnStep | undefined =>
+    view.steps.find(predicate);
+
+  switch (metric) {
+    case 'entry':
+    case 'steps':
+      selectRecord(view.steps[0]?.id ?? null);
+      return;
+    case 'decisions':
+      selectRecord(view.forks[0]?.id ?? null);
+      return;
+    case 'unresolved': {
+      selectRecord((first((step) => step.unresolved) ?? first((step) => step.boundary))?.id ?? null);
+      return;
+    }
+    case 'boundary':
+      selectRecord(first((step) => step.boundary)?.id ?? null);
+      return;
+    case 'risks':
+      selectRecord(first((step) => step.riskIds.length > 0)?.id ?? null);
+      return;
+    default:
+      return;
+  }
+}
+
+for (const metric of OVERVIEW_METRICS) {
+  element<HTMLButtonElement>(`overview-${metric}`).addEventListener('click', () => {
+    applyPreset(METRIC_PRESET[metric]);
+    if (currentSequence) {
+      focusMetric(filterByKinds(currentSequence, kinds), metric);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ tabs */
+
+let activeTab: (typeof WORKFLOW_TABS)[number] = WORKFLOW_TABS[0];
+
+function showTab(tab: (typeof WORKFLOW_TABS)[number]): void {
+  activeTab = tab;
+  decisionsHost.hidden = tab !== 'decisions';
+  risksHost.hidden = tab !== 'risks';
+  for (const candidate of WORKFLOW_TABS) {
+    element<HTMLButtonElement>(`tab-${candidate}`).setAttribute('aria-selected', String(candidate === tab));
+  }
+}
+
+for (const tab of WORKFLOW_TABS) {
+  element<HTMLButtonElement>(`tab-${tab}`).addEventListener('click', () => showTab(tab));
+}
+
+/* ------------------------------------------------------------------ navigation */
+
+/** Where the selection sits in walk order, or -1 when nothing in the sequence is selected. */
+function selectionIndex(view: DrawnSequence): number {
+  const id = getWorkflowState().selectedId;
+  return id ? view.steps.findIndex((step) => step.id === id) : -1;
+}
+
+element<HTMLButtonElement>('next-step').addEventListener('click', () => {
+  const view = currentSequence ? filterByKinds(currentSequence, kinds) : undefined;
+  if (!view || view.steps.length === 0) {
+    return;
+  }
+  const next = view.steps[(selectionIndex(view) + 1) % view.steps.length];
+  selectRecord(next.id);
+});
+
+element<HTMLButtonElement>('previous-step').addEventListener('click', () => {
+  const view = currentSequence ? filterByKinds(currentSequence, kinds) : undefined;
+  if (!view || view.steps.length === 0) {
+    return;
+  }
+  const index = selectionIndex(view);
+  const previous = index <= 0 ? view.steps[view.steps.length - 1] : view.steps[index - 1];
+  selectRecord(previous.id);
+});
+
+/** Moves to the next item of a list, wrapping, starting after whatever is selected now. */
+function stepThrough(ids: string[], currentId: string | null): string | null {
+  if (ids.length === 0) {
+    return null;
+  }
+  const index = currentId ? ids.indexOf(currentId) : -1;
+  return ids[(index + 1) % ids.length];
+}
+
+element<HTMLButtonElement>('next-decision').addEventListener('click', () => {
+  const view = currentSequence ? filterByKinds(currentSequence, kinds) : undefined;
+  if (!view) {
+    return;
+  }
+  selectRecord(stepThrough(view.forks.map((fork) => fork.id), getWorkflowState().selectedId));
+});
+
+element<HTMLButtonElement>('next-risk').addEventListener('click', () => {
+  const view = currentSequence ? filterByKinds(currentSequence, kinds) : undefined;
+  if (!view) {
+    return;
+  }
+  const risky = view.steps.filter((step) => step.riskIds.length > 0).map((step) => step.id);
+  selectRecord(stepThrough(risky, getWorkflowState().selectedId));
+});
+
+element<HTMLButtonElement>('open-source').addEventListener('click', revealSelected);
+
+element<HTMLButtonElement>('show-all-steps').addEventListener('click', () => {
+  expandAllWorkflowGroups();
+  setWorkflowExpanded(handlerStepIds(currentSequence));
+});
+
+element<HTMLButtonElement>('show-complete-sequence').addEventListener('click', () => {
+  expandAllWorkflowGroups();
+  setWorkflowExpanded(handlerStepIds(currentSequence));
+  setWorkflowMode('flow');
+});
+
+for (const focus of Object.keys(PATH_FOCUS_PRESET) as (keyof typeof PATH_FOCUS_PRESET)[]) {
+  element<HTMLButtonElement>(`focus-${focus}`).addEventListener('click', () => {
+    applyPreset(PATH_FOCUS_PRESET[focus]);
+    for (const candidate of Object.keys(PATH_FOCUS_PRESET)) {
+      element<HTMLButtonElement>(`focus-${candidate}`)
+        .setAttribute('aria-pressed', String(candidate === focus));
+    }
+  });
+}
+
+select('view-mode').addEventListener('change', () => {
+  setWorkflowMode(select('view-mode').value as ViewMode);
+});
+
 /* ------------------------------------------------------------------ the drawing */
 
 function showStatus(folder: string, builtAt: number): void {
@@ -434,21 +720,80 @@ function showBanner(sequence: DrawnSequence): void {
   }
 }
 
+/**
+ * Draws the sequence once, in the active mode, from one filtered projection.
+ *
+ * The selection is read from the shared state rather than kept per surface, so every view points
+ * at the same record and switching modes keeps the reader's place (FR-002, FR-022).
+ */
 function render(view: DrawnSequence): void {
-  canvas.draw(view, expanded);
-  renderDecisions(decisionsHost, view, (forkId) => {
-    canvas.selectFork(forkId);
-  });
-  renderRisks(risksHost, view, (stepId) => {
-    canvas.selectStep(stepId);
-  });
-  canvas.setHighlight(search);
+  const state = getWorkflowState();
+  showMode(state.mode);
+  const context = modeContext();
+  const flow = state.mode === 'flow';
+
+  if (flow) {
+    // The Flow renderer reports what the canvas should draw: a collapsed group's members are off.
+    const drawn = renderFlow(element<HTMLDivElement>('mode-flow'), view, context);
+    canvas.draw(drawn, state.expanded);
+    const record = selectedRecord(view);
+    if (record?.kind === 'step') {
+      canvas.selectStep(record.step.id);
+    } else if (record?.kind === 'fork') {
+      canvas.selectFork(record.fork.id);
+    } else {
+      canvas.selectStep(null);
+    }
+    canvas.setHighlight(state.search);
+  } else {
+    if (state.mode === 'trace') {
+      renderTrace(element<HTMLDivElement>('mode-trace'), view, context);
+    } else if (state.mode === 'decisions') {
+      renderPath(element<HTMLDivElement>('mode-decisions'), view, context);
+    } else {
+      renderLanes(element<HTMLDivElement>('mode-sequence'), view, context);
+    }
+    element<HTMLDivElement>('view-controls').hidden = true;
+    element<HTMLDivElement>('minimap').hidden = true;
+    element<HTMLDivElement>('zoom-rect').hidden = true;
+  }
+
+  if (flow) {
+    element<HTMLDivElement>('view-controls').hidden = false;
+  }
+
+  renderInspector(inspectorHost, view, state);
+  renderDecisions(decisionsHost, view, (forkId) => selectRecord(forkId), state.selectedId);
+
+  // Counts describe what is on screen; spots belonging to hidden steps are named, never dropped.
+  const visibleSteps = new Set(view.steps.map((step) => step.id));
+  const visibleSpots = view.riskSpots.filter((spot) => visibleSteps.has(spot.stepId));
+  const hiddenSpots = currentSequence
+    ? currentSequence.riskSpots.filter((spot) => !visibleSteps.has(spot.stepId)).length
+    : 0;
+  renderRisks(risksHost, { ...view, riskSpots: visibleSpots }, (stepId) => selectRecord(stepId), hiddenSpots);
+  element<HTMLSpanElement>('tab-decisions-count').textContent = String(view.forks.length);
+  element<HTMLSpanElement>('tab-risks-count').textContent = String(visibleSpots.length);
+
+  showTab(activeTab);
+  renderOverview(view);
   showBanner(view);
-  syncSlider();
-  updateMinimap();
+
+  // The chosen record is scrolled into view in whichever mode drew it (FR-013).
+  const selected = state.selectedId;
+  if (selected) {
+    const row = element<HTMLDivElement>(`mode-${state.mode}`)
+      .querySelector<HTMLElement>(`[data-record-id="${selected}"]`);
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  if (flow) {
+    syncSlider();
+    updateMinimap();
+  }
 }
 
-/** Draws the current sequence through the current kinds, so one projection feeds both lists. */
+/** Draws the current sequence through the current kinds, so one projection feeds every surface. */
 function renderCurrent(): void {
   if (currentSequence) {
     render(filterByKinds(currentSequence, kinds));
@@ -457,9 +802,13 @@ function renderCurrent(): void {
 
 function drawSequence(sequence: DrawnSequence): void {
   currentSequence = sequence;
-  expanded.clear();
+  resetWorkflowForSequence();
   renderCurrent();
 }
+
+subscribeWorkflowState(() => {
+  renderCurrent();
+});
 
 element<HTMLButtonElement>('refresh').addEventListener('click', () => {
   vscode.postMessage({ type: 'reanalyze' });

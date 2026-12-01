@@ -335,6 +335,7 @@ export function mountCanvas(
   onStep: (step: DrawnStep) => void,
   initialTheme: CanvasTheme,
   initialOptions: SequenceViewOptions,
+  onStepDouble?: (step: DrawnStep) => void,
 ): WorkflowCanvas {
   let theme = initialTheme;
   let options = { ...initialOptions };
@@ -520,6 +521,15 @@ export function mountCanvas(
     const step = steps.get((event.target as cytoscape.NodeSingular).id());
     if (step) {
       onStep(step);
+    }
+  });
+
+  // A single click selects; opening the source is the second click, so reading costs no navigation.
+  cy.on('dbltap', 'node', (event) => {
+    hideTooltip();
+    const step = steps.get((event.target as cytoscape.NodeSingular).id());
+    if (step && onStepDouble) {
+      onStepDouble(step);
     }
   });
 

@@ -1,24 +1,25 @@
 import { decisionRows } from '../../workflow/decisions';
 import type { DrawnSequence } from '../../workflow/model';
+import { WORKFLOW_CLASS } from './workflowStyle';
 
 /**
- * Renders the decision-point list from a drawn sequence. Choosing a row selects the matching fork on
- * the drawing. A sequence with no decision points says so plainly instead of showing a blank panel.
+ * The Decisions tab: one compact row per recorded decision, stating its guard, where it is and what
+ * each arm does. Choosing a row selects the matching decision everywhere (FR-013).
  */
 export function renderDecisions(
   host: HTMLElement,
   sequence: DrawnSequence,
   onSelectFork: (forkId: string) => void,
+  selectedId: string | null = null,
 ): void {
   host.replaceChildren();
 
-  const heading = document.createElement('h2');
-  heading.textContent = 'Decisions';
-  host.appendChild(heading);
-
   const rows = decisionRows(sequence);
   if (rows.length === 0) {
-    host.appendChild(empty('No decision points in this sequence.'));
+    const paragraph = document.createElement('p');
+    paragraph.className = WORKFLOW_CLASS.muted;
+    paragraph.textContent = 'No decision points in this sequence.';
+    host.appendChild(paragraph);
     return;
   }
 
@@ -30,7 +31,8 @@ export function renderDecisions(
 
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'decision';
+    button.className = `decision${selectedId === row.forkId ? ` ${WORKFLOW_CLASS.selected}` : ''}`;
+    button.dataset.recordId = row.forkId;
     button.setAttribute('aria-label', `Decision ${row.guard} at ${row.file} line ${row.line}`);
     button.addEventListener('click', () => onSelectFork(row.forkId));
 
@@ -40,7 +42,7 @@ export function renderDecisions(
     button.appendChild(guard);
 
     const meta = document.createElement('div');
-    meta.className = 'muted';
+    meta.className = WORKFLOW_CLASS.muted;
     meta.textContent = `${row.file}:${row.line}`;
     button.appendChild(meta);
 
@@ -57,11 +59,4 @@ export function renderDecisions(
   }
 
   host.appendChild(list);
-}
-
-function empty(message: string): HTMLParagraphElement {
-  const paragraph = document.createElement('p');
-  paragraph.className = 'muted';
-  paragraph.textContent = message;
-  return paragraph;
 }
