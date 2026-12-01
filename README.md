@@ -259,10 +259,25 @@ every risk spot. Choosing a row selects that fork or step on the drawing; choosi
 source at its line.
 
 **The view is customizable in the same way the dependency graph is.** The toolbar carries a search box
-that narrows the tree by sequence or step name and highlights matching steps on the drawing; Layout
-(Layered ↓ / →), Density (Compact / Normal / Roomy) and Labels (When zoomed in / Always / On hover /
-Never); a **Dim others** box that fades every step not linked to the selected one; and buttons for
-**Kinds**, **Legend**, **Fit**, **Hide details** and **Export**.
+that narrows the tree by sequence or step name and highlights matching steps on the drawing; Layout,
+Groups, Density and Labels; a **Dim others** box that fades every step not linked to the selected one;
+and buttons for **Kinds**, **Legend**, **Fit**, **Hide details** and **Export**.
+
+**Layout** offers six arrangements in four option groups: *Layered* (down, the default, or right),
+*Free* (force), *Rings* (radial or circle) and *Plain* (grid). Every option carries the same sentence
+the graph's layout menu does about what it is good for. **Groups** frames the drawing: *By file* draws
+a captioned frame around the steps one file declares, *By folder* around the steps one folder declares,
+and each group is laid out on its own and tiled beside its neighbours — the same arrangement the
+graph's packed layout uses. The frame fades with its members when **Dim others** empties it.
+
+**Hovering** a step, a decision or a line opens a tooltip: a step states its kind, its file and line,
+its boundary, unresolved, repeat and risk flags, and what clicking it will do; a decision lists where
+each arm leads; a line names its kind (sequence link, into a decision, decision arm, or leaves the
+workspace), the two steps it joins, and the guard an arm carries. The **Legend** draws every shape and
+every line with the same stroke table the canvas uses: the node silhouettes (step, event, boundary,
+unresolved, repeat, decision, risk ring and the group frame) and the six line styles (the grey sequence
+link, the dashed amber line into a decision, the four arm colours and dashes, and the red dashed line
+that leaves the workspace).
 
 **Kinds** replaces the old single *Risky only* box. It lists the five kinds of step — plain, boundary,
 unresolved, repeat and risk-flagged — with a tick per kind, plus four presets: **Everything**, **Risky

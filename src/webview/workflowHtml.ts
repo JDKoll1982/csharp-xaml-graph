@@ -15,6 +15,19 @@ import {
   WORKFLOW_REPORT_TITLE,
 } from '../workflow/export';
 import { makeNonce } from './html';
+import {
+  armStroke,
+  BOUNDARY_STROKE,
+  DECISION_STROKE,
+  SEQUENCE_GROUPINGS,
+  SEQUENCE_GROUPING_DESCRIPTION,
+  SEQUENCE_GROUPING_LABEL,
+  SEQUENCE_LAYOUT_DESCRIPTION,
+  SEQUENCE_LAYOUT_GROUPS,
+  SEQUENCE_LAYOUT_LABEL,
+  SPINE_STROKE,
+  type WorkflowStroke,
+} from './client/workflowStyle';
 
 export interface WorkflowHtmlContext {
   webview: Webview;
@@ -25,18 +38,42 @@ export interface WorkflowHtmlContext {
 /**
  * The legend's rows: what each mark on the drawing means.
  *
- * Kept in the page markup rather than in the canvas because it is page text; the canvas only draws
- * the classes these names describe.
+ * Kept in the page markup rather than in the canvas because it is page text; the shape and the
+ * stroke come from the same table the canvas draws with, so the legend cannot promise a line the
+ * picture draws differently.
  */
-const LEGEND: { swatch: string; name: string; meaning: string }[] = [
-  { swatch: 'legend-step', name: 'Step', meaning: 'A call resolved inside the workspace.' },
-  { swatch: 'legend-boundary', name: 'Boundary', meaning: 'The call leaves the workspace; the sequence ends there.' },
-  { swatch: 'legend-unresolved', name: 'Unresolved', meaning: 'A call two types could own, so it is not guessed.' },
-  { swatch: 'legend-repeat', name: 'Repeat', meaning: 'A loop body, or a method already on the path.' },
-  { swatch: 'legend-fork', name: 'Decision', meaning: 'A fork, with each arm labelled on its edge.' },
-  { swatch: 'legend-risk', name: 'Risk', meaning: 'A step one of the risk rules flagged.' },
-  { swatch: 'legend-on', name: 'Event', meaning: 'A subscription; the handler folds out when chosen.' },
+const SHAPES: { swatch: string; name: string; meaning: string }[] = [
+  { swatch: shapeSwatch('<rect x="7" y="5" width="13" height="9" rx="2" fill="#3a3d41" stroke="#8a8a8a"/>'), name: 'Step', meaning: 'A call resolved inside the workspace.' },
+  { swatch: shapeSwatch('<rect x="7" y="5" width="13" height="9" rx="2" fill="#2b3a4a" stroke="#4d657d"/>'), name: 'Event', meaning: 'A subscription; the handler folds out when chosen.' },
+  { swatch: shapeSwatch('<rect x="7" y="5" width="13" height="9" rx="2" fill="none" stroke="#c04141" stroke-dasharray="3 2"/>'), name: 'Boundary', meaning: 'The call leaves the workspace; the sequence ends there.' },
+  { swatch: shapeSwatch('<rect x="7" y="5" width="13" height="9" rx="2" fill="#6e2b2b" stroke="#c04141"/>'), name: 'Unresolved', meaning: 'A call two types could own, so it is not guessed.' },
+  { swatch: shapeSwatch('<ellipse cx="13" cy="9" rx="6" ry="4.5" fill="#3a3d41" stroke="#8a8a8a"/>'), name: 'Repeat', meaning: 'A loop body, or a method already on the path.' },
+  { swatch: shapeSwatch('<polygon points="13,2.5 19,9 13,15.5 7,9" fill="#4b3f1f" stroke="#8a7a3a"/>'), name: 'Decision', meaning: 'A fork, with each arm labelled on its edge.' },
+  { swatch: shapeSwatch('<rect x="7" y="5" width="13" height="9" rx="2" fill="#3a3d41" stroke="#f48771" stroke-width="2"/>'), name: 'Risk', meaning: 'A step one of the risk rules flagged.' },
+  { swatch: shapeSwatch('<rect x="3" y="2" width="21" height="15" rx="3" fill="none" stroke="#9b8cff" stroke-dasharray="3 2"/>'), name: 'Group frame', meaning: 'The steps one file or folder declares. Chosen with Groups.' },
 ];
+
+const LINES: { swatch: string; name: string; meaning: string }[] = [
+  { swatch: lineSwatch(SPINE_STROKE), name: 'Sequence link', meaning: 'The step on the path to the step that calls it.' },
+  { swatch: lineSwatch(DECISION_STROKE), name: 'Into a decision', meaning: 'The path reaches a fork here; each arm leaves the fork.' },
+  { swatch: lineSwatch(armStroke(0)), name: 'First arm', meaning: 'The arm the walk takes when its guard holds.' },
+  { swatch: lineSwatch(armStroke(1)), name: 'Second arm', meaning: 'A second way out of the same fork.' },
+  { swatch: lineSwatch(armStroke(2)), name: 'Further arm', meaning: 'A third or later arm; colour and dash both name it.' },
+  { swatch: lineSwatch(BOUNDARY_STROKE), name: 'Leaves the workspace', meaning: 'The call leaves the workspace, so the walk ends at that step.' },
+];
+
+/** A shape drawn at the size the legend cell gives it. */
+function shapeSwatch(body: string): string {
+  return `<svg width="26" height="18" viewBox="0 0 26 18" aria-hidden="true">${body}</svg>`;
+}
+
+/** A line with its arrowhead, in the exact stroke the canvas draws. */
+function lineSwatch(stroke: WorkflowStroke): string {
+  return `<svg width="34" height="12" viewBox="0 0 34 12" aria-hidden="true">`
+    + `<line x1="1" y1="6" x2="27" y2="6" stroke="${stroke.colour}" stroke-width="${stroke.width}"`
+    + `${stroke.dash ? ` stroke-dasharray="${stroke.dash}"` : ''}/>`
+    + `<path d="M27 2.5 L33 6 L27 9.5 Z" fill="${stroke.colour}"/></svg>`;
+}
 
 function kindRows(): string {
   return STEP_KINDS.map((kind) => `<label class="check" title="${STEP_KIND_DESCRIPTION[kind]}">`
@@ -65,9 +102,27 @@ function formatRows(): string {
     .join('\n        ');
 }
 
-function legendRows(): string {
-  return LEGEND.map((row) => `<tr><td><span class="legend-swatch ${row.swatch}"></span></td>`
+function legendRows(rows: { swatch: string; name: string; meaning: string }[]): string {
+  return rows.map((row) => `<tr><td class="legend-swatch-cell">${row.swatch}</td>`
     + `<td class="legend-name">${row.name}</td><td>${row.meaning}</td></tr>`)
+    .join('\n        ');
+}
+
+/** The layout dropdown: one option group per reason a reader would pick a layout. */
+function layoutOptions(): string {
+  return SEQUENCE_LAYOUT_GROUPS.map((group) => `<optgroup label="${group.label}">`
+    + group.layouts.map((layout) => `<option value="${layout}"`
+      + `${layout === 'layered-tb' ? ' selected' : ''}`
+      + ` title="${SEQUENCE_LAYOUT_DESCRIPTION[layout]}">${SEQUENCE_LAYOUT_LABEL[layout]}</option>`).join('')
+    + '</optgroup>')
+    .join('\n        ');
+}
+
+/** The group-by dropdown: off, one frame per file, or one frame per folder. */
+function groupingOptions(): string {
+  return SEQUENCE_GROUPINGS.map((grouping) => `<option value="${grouping}"`
+    + `${grouping === 'none' ? ' selected' : ''}`
+    + ` title="${SEQUENCE_GROUPING_DESCRIPTION[grouping]}">${SEQUENCE_GROUPING_LABEL[grouping]}</option>`)
     .join('\n        ');
 }
 
@@ -102,8 +157,10 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
     <div class="row inputs">
       <input id="search" type="search" placeholder="Filter sequences and steps  (Esc clears)" />
       <label class="field">Layout<select id="layout" title="How the sequence is arranged">
-        <option value="layered-tb" selected>Layered ↓</option>
-        <option value="layered-lr">Layered →</option>
+        ${layoutOptions()}
+      </select></label>
+      <label class="field">Groups<select id="grouping" title="Frame the steps one file or folder declares">
+        ${groupingOptions()}
       </select></label>
       <label class="field">Density<select id="density" title="Node size and spacing">
         <option value="compact">Compact</option>
@@ -151,9 +208,16 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
       <span class="flyout-title">Legend</span>
       <button id="legend-close" type="button" title="Close (Esc)">Close</button>
     </div>
+    <p class="legend-section-title">Shapes</p>
     <table class="legend-table">
-        ${legendRows()}
+        ${legendRows(SHAPES)}
     </table>
+    <p class="legend-section-title">Lines</p>
+    <table class="legend-table">
+        ${legendRows(LINES)}
+    </table>
+    <p class="hint">Hover a step, a decision or a line to read its file, its flags and where it leads.
+    Choosing a step opens its source; choosing an event step folds its handler out in place.</p>
   </div>
 
   <div id="export-flyout" class="flyout" hidden>
@@ -194,6 +258,7 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
 
   <div id="status"></div>
   <div id="banner" hidden></div>
+  <div id="tooltip" hidden></div>
 
 </div>
 <script nonce="${nonce}" src="${scriptUri.toString()}"></script>

@@ -1,20 +1,35 @@
-import cytoscape, { type Core, type ElementDefinition, type StylesheetStyle } from 'cytoscape';
+import cytoscape, { type Core, type ElementDefinition, type NodeSingular, type StylesheetStyle } from 'cytoscape';
 import dagre from 'cytoscape-dagre';
-import type { DrawnSequence, DrawnStep } from '../../workflow/model';
+import type { DrawnFork, DrawnSequence, DrawnStep } from '../../workflow/model';
+import { createOverlay, type Overlay, type OverlayFrame } from './overlay';
+import { packBoxes } from './packing';
 import type { CanvasTheme } from './theme';
+import {
+  ARM_COLOURS,
+  armColour,
+  armStroke,
+  DECISION_STROKE,
+  BOUNDARY_STROKE,
+  SPINE_STROKE,
+  dashPattern,
+  type SequenceGrouping,
+  type SequenceLayout,
+} from './workflowStyle';
+import { renderForkTooltip, renderLineTooltip, renderStepTooltip, type WorkflowLineSummary } from './workflowTooltip';
 
 cytoscape.use(dagre);
 
-/** How the sequence is arranged, and how tightly it is packed. */
-export type SequenceDirection = 'layered-tb' | 'layered-lr';
+export type { SequenceGrouping, SequenceLayout } from './workflowStyle';
+
 export type SequenceDensity = 'compact' | 'normal' | 'roomy';
 /** When step names are drawn. `zoom` hides them until the reader is close enough to read them. */
 export type LabelMode = 'zoom' | 'always' | 'hover' | 'none';
 
 export interface SequenceViewOptions {
-  direction: SequenceDirection;
+  layout: SequenceLayout;
   density: SequenceDensity;
   labels: LabelMode;
+  grouping: SequenceGrouping;
 }
 
 /** Below this zoom a `zoom` label mode hides names, so a wide sequence stays legible. */
@@ -25,6 +40,67 @@ const DENSITY: Record<SequenceDensity, { nodeSep: number; rankSep: number; edgeS
   normal: { nodeSep: 20, rankSep: 90, edgeSep: 12, padding: 40 },
   roomy: { nodeSep: 40, rankSep: 140, edgeSep: 20, padding: 64 },
 };
+
+/** The gap between two group frames, and the slack a frame keeps around its members. */
+const GROUP_GAP = 64;
+const GROUP_PADDING = 16;
+
+/**
+ * The cytoscape options for one layout.
+ *
+ * A grouped run passes these the same way the graph's packed run does, so a group can be arranged
+ * alone and then tiled beside its neighbours.
+ */
+function layoutOptionsFor(
+  layout: SequenceLayout,
+  density: SequenceDensity,
+  fit: boolean,
+): Record<string, unknown> {
+  const spacing = DENSITY[density];
+  const common = { animate: false, fit, padding: spacing.padding };
+  const ranks = {
+    nodeSep: spacing.nodeSep,
+    rankSep: spacing.rankSep,
+    edgeSep: spacing.edgeSep,
+  };
+
+  switch (layout) {
+    case 'layered-lr':
+      return { name: 'dagre', rankDir: 'LR', ...ranks, ...common };
+    case 'force':
+      return {
+        name: 'cose',
+        idealEdgeLength: spacing.rankSep,
+        nodeRepulsion: 9000,
+        nodeOverlap: 14,
+        gravity: 60,
+        numIter: 900,
+        ...common,
+      };
+    case 'radial':
+      return {
+        name: 'concentric',
+        // The walk order is the radius: the entry step sits in the middle, every later step further out.
+        concentric: (node: NodeSingular): number => Math.max(1, 40 - Number(node.data('rank') ?? 0)),
+        levelWidth: (): number => 1,
+        minNodeSpacing: spacing.nodeSep + 12,
+        ...common,
+      };
+    case 'grid':
+      return { name: 'grid', avoidOverlap: true, condense: false, spacingFactor: 1.35, ...common };
+    case 'circle':
+      return { name: 'circle', avoidOverlap: true, spacingFactor: 1.8, ...common };
+    case 'layered-tb':
+    default:
+      return { name: 'dagre', rankDir: 'TB', ...ranks, ...common };
+  }
+}
+
+/** The folder a workspace-relative path lives in, or the path itself when it has no folder. */
+function folderOf(file: string): string {
+  const cut = file.lastIndexOf('/');
+  return cut > 0 ? file.slice(0, cut) : file;
+}
 
 /** One dot in the overview. */
 export interface OverviewNode {
@@ -160,9 +236,31 @@ function stylesheet(theme: CanvasTheme): StylesheetStyle[] {
         'target-arrow-shape': 'triangle',
         'target-arrow-color': theme.edge,
         'curve-style': 'bezier',
-        width: 1,
+        'arrow-scale': 0.9,
+        width: 1.6,
       },
     },
+    {
+      selector: 'edge.decision',
+      style: {
+        'line-color': DECISION_STROKE.colour,
+        'target-arrow-color': DECISION_STROKE.colour,
+        'line-style': 'dashed',
+        'line-dash-pattern': dashPattern(DECISION_STROKE.dash),
+        width: DECISION_STROKE.width,
+      },
+    },
+    {
+      selector: 'edge.boundary-line',
+      style: {
+        'line-color': BOUNDARY_STROKE.colour,
+        'target-arrow-color': BOUNDARY_STROKE.colour,
+        'line-style': 'dashed',
+        'line-dash-pattern': dashPattern(BOUNDARY_STROKE.dash),
+        width: BOUNDARY_STROKE.width,
+      },
+    },
+    ...armStyles(),
     {
       selector: 'edge.arm',
       style: {
@@ -176,6 +274,24 @@ function stylesheet(theme: CanvasTheme): StylesheetStyle[] {
     },
     { selector: 'edge.dim', style: { opacity: 0.2 } },
   ];
+}
+
+/** One style per arm position, so colour and dash name the arm as well as its label does. */
+function armStyles(): StylesheetStyle[] {
+  return [0, 1, 2, 3].map((index) => {
+    const stroke = armStroke(index);
+    return {
+      selector: `edge.arm-${index}`,
+      style: {
+        'line-color': armColour(index),
+        'target-arrow-color': armColour(index),
+        width: stroke.width,
+        ...(stroke.dash
+          ? { 'line-style': 'dashed', 'line-dash-pattern': dashPattern(stroke.dash) }
+          : {}),
+      },
+    } as StylesheetStyle;
+  });
 }
 
 function classesOf(step: DrawnStep): string[] {
@@ -235,8 +351,97 @@ export function mountCanvas(
   });
 
   let steps = new Map<string, DrawnStep>();
+  let forks = new Map<string, DrawnFork>();
+  let lines = new Map<string, WorkflowLineSummary>();
   let selected: string | null = null;
   let dimOthers = false;
+
+  /* ------------------------------------------------------------ group frames */
+
+  // Frames are DOM over the canvas, the way the graph page draws its group captions: cytoscape has
+  // no text-only element, and a compound parent would change the layout it is meant to annotate.
+  const overlay: Overlay = createOverlay(container.parentElement ?? container);
+  let frames: OverlayFrame[] = [];
+  let frameMembers = new Map<string, readonly string[]>();
+
+  const paintOverlay = (): void => {
+    if (frames.length === 0) {
+      overlay.clear();
+      return;
+    }
+    // A frame whose every member the selection faded fades with them, so it never frames nothing.
+    const current = frames.map((frame) => {
+      const members = frameMembers.get(frame.id) ?? [];
+      const faded = members.length > 0
+        && members.every((id) => cy.getElementById(id).hasClass('dim'));
+      return faded ? { ...frame, dimmed: true } : frame;
+    });
+    const pan = cy.pan();
+    overlay.paint(current, { zoom: cy.zoom(), panX: pan.x, panY: pan.y }, {
+      width: container.clientWidth || cy.width(),
+      height: container.clientHeight || cy.height(),
+    });
+  };
+
+  cy.on('pan zoom resize', paintOverlay);
+
+  /* ------------------------------------------------------------ hover tooltips */
+
+  let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const tooltipElement = (): HTMLDivElement | null =>
+    document.getElementById('tooltip') as HTMLDivElement | null;
+
+  const hideTooltip = (): void => {
+    if (tooltipTimer) {
+      clearTimeout(tooltipTimer);
+      tooltipTimer = undefined;
+    }
+    const tooltip = tooltipElement();
+    if (tooltip) {
+      tooltip.hidden = true;
+      tooltip.innerHTML = '';
+    }
+  };
+
+  const placeTooltip = (tooltip: HTMLDivElement, x: number, y: number): void => {
+    const bounds = tooltip.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x + 16, window.innerWidth - bounds.width - 8));
+    const top = Math.max(8, Math.min(y + 18, window.innerHeight - bounds.height - 8));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  };
+
+  const scheduleTooltip = (build: () => string, x: number, y: number): void => {
+    hideTooltip();
+    tooltipTimer = setTimeout(() => {
+      tooltipTimer = undefined;
+      const tooltip = tooltipElement();
+      if (!tooltip) {
+        return;
+      }
+      const markup = build();
+      if (!markup) {
+        return;
+      }
+      tooltip.innerHTML = markup;
+      tooltip.hidden = false;
+      placeTooltip(tooltip, x, y);
+    }, 160);
+  };
+
+  /** The pointer in client coordinates, from the DOM event or from the rendered position. */
+  const pointerOf = (event: cytoscape.EventObject): { x: number; y: number } => {
+    const original = event.originalEvent as MouseEvent | undefined;
+    if (original && typeof original.clientX === 'number') {
+      return { x: original.clientX, y: original.clientY };
+    }
+    const rect = container.getBoundingClientRect();
+    const rendered = (event as unknown as { renderedPosition?: { x: number; y: number } }).renderedPosition;
+    return rendered
+      ? { x: rect.left + rendered.x, y: rect.top + rendered.y }
+      : { x: rect.left, y: rect.top };
+  };
 
   /** Applies the label mode, which depends on zoom and hover as well as the chosen setting. */
   const applyLabels = (): void => {
@@ -278,26 +483,139 @@ export function mountCanvas(
     }
   });
 
+  // Hovering a step, a decision or a line says what it is before the reader commits a click.
+  cy.on('mouseover', 'node', (event) => {
+    const node = event.target as cytoscape.NodeSingular;
+    const id = node.id();
+    const pointer = pointerOf(event);
+    const step = steps.get(id);
+    if (step) {
+      scheduleTooltip(() => renderStepTooltip(step, node.hasClass('expanded')), pointer.x, pointer.y);
+      return;
+    }
+    const fork = forks.get(id);
+    if (fork) {
+      scheduleTooltip(
+        () => renderForkTooltip(fork, (targetId) => (
+          targetId ? steps.get(targetId)?.label ?? targetId : 'nothing drawn'
+        )),
+        pointer.x,
+        pointer.y,
+      );
+    }
+  });
+
+  cy.on('mouseover', 'edge', (event) => {
+    const summary = lines.get((event.target as cytoscape.EdgeSingular).id());
+    if (summary) {
+      const pointer = pointerOf(event);
+      scheduleTooltip(() => renderLineTooltip(summary), pointer.x, pointer.y);
+    }
+  });
+
+  cy.on('mouseout', 'node, edge', hideTooltip);
+
   cy.on('tap', 'node', (event) => {
+    hideTooltip();
     const step = steps.get((event.target as cytoscape.NodeSingular).id());
     if (step) {
       onStep(step);
     }
   });
 
-  /** Runs the layout for the current options. */
+  /** Runs the layout for the current options, grouping and tiling the frames when a grouping is chosen. */
   const layOut = (fit: boolean): void => {
-    const density = DENSITY[options.density];
-    cy.layout({
-      name: 'dagre',
-      rankDir: options.direction === 'layered-lr' ? 'LR' : 'TB',
-      nodeSep: density.nodeSep,
-      rankSep: density.rankSep,
-      edgeSep: density.edgeSep,
-      animate: false,
-      fit,
-      padding: density.padding,
-    } as unknown as cytoscape.LayoutOptions).run();
+    if (options.grouping === 'none') {
+      frames = [];
+      frameMembers = new Map();
+      cy.layout(layoutOptionsFor(options.layout, options.density, fit) as unknown as cytoscape.LayoutOptions).run();
+      paintOverlay();
+      return;
+    }
+
+    layOutGroups(fit);
+    paintOverlay();
+  };
+
+  /** The key a node's frame is named by: the file or the folder it lives in. */
+  const groupKeyOf = (id: string): string | undefined => {
+    const file = steps.get(id)?.file ?? forks.get(id)?.file;
+    if (!file) {
+      return undefined;
+    }
+    return options.grouping === 'folder' ? folderOf(file) : file;
+  };
+
+  /**
+   * Arranges each group on its own, then tiles the measured groups the way the graph's packed layout
+   * tiles its components: a group reads as one shape, and the shapes fill both axes of the panel.
+   */
+  const layOutGroups = (fit: boolean): void => {
+    const members = new Map<string, cytoscape.NodeSingular[]>();
+    for (const node of cy.nodes()) {
+      const key = groupKeyOf(node.id());
+      if (!key) {
+        continue;
+      }
+      const list = members.get(key);
+      if (list) {
+        list.push(node);
+      } else {
+        members.set(key, [node]);
+      }
+    }
+
+    const keys = [...members.keys()].sort((left, right) => left.localeCompare(right));
+    const entries = keys.map((key) => {
+      const nodes = members.get(key) as cytoscape.NodeSingular[];
+      const collection = cy.collection().add(nodes);
+      if (nodes.length > 1) {
+        const sub = collection.union(collection.edgesWith(collection));
+        cy.layout({
+          ...layoutOptionsFor(options.layout, options.density, false),
+          eles: sub,
+        } as never).run();
+      }
+      return { key, nodes, box: collection.boundingBox() };
+    });
+
+    const placements = packBoxes(
+      entries.map((entry) => ({
+        width: Math.max(1, entry.box.w),
+        height: Math.max(1, entry.box.h),
+      })),
+      GROUP_GAP,
+      1.7,
+    );
+
+    frames = entries.map((entry, index) => {
+      const placement = placements[index] ?? { x: 0, y: 0 };
+      const shiftX = placement.x - entry.box.x1;
+      const shiftY = placement.y - entry.box.y1;
+      for (const node of entry.nodes) {
+        const position = node.position();
+        node.position({ x: position.x + shiftX, y: position.y + shiftY });
+      }
+      const frame: OverlayFrame = {
+        id: `group:${entry.key}`,
+        label: `${entry.key} · ${entry.nodes.length}`,
+        x: entry.box.x1 - GROUP_PADDING,
+        y: entry.box.y1 - GROUP_PADDING,
+        width: entry.box.w + GROUP_PADDING * 2,
+        height: entry.box.h + GROUP_PADDING * 2,
+        tone: 'module',
+      };
+      return frame;
+    });
+
+    frameMembers = new Map(entries.map((entry, index) => [
+      frames[index]?.id ?? `group:${entry.key}`,
+      entry.nodes.map((node) => node.id()) as readonly string[],
+    ]));
+
+    if (fit) {
+      cy.fit(undefined, DENSITY[options.density].padding);
+    }
   };
 
   /** The steps linked to `id`: its neighbours on the spine and either end of every edge it touches. */
@@ -329,19 +647,19 @@ export function mountCanvas(
     if (dimmed.nonempty()) {
       dimmed.removeClass('dim');
     }
-    if (!dimOthers || !selected) {
-      return;
+    if (dimOthers && selected) {
+      const linked = connectedTo(selected);
+      cy.elements().forEach((element: cytoscape.NodeSingular | cytoscape.EdgeSingular) => {
+        const id = element.id();
+        const touched = element.isEdge()
+          ? linked.has(String(element.data('source'))) && linked.has(String(element.data('target')))
+          : linked.has(id);
+        if (!touched) {
+          element.addClass('dim');
+        }
+      });
     }
-    const linked = connectedTo(selected);
-    cy.elements().forEach((element: cytoscape.NodeSingular | cytoscape.EdgeSingular) => {
-      const id = element.id();
-      const touched = element.isEdge()
-        ? linked.has(String(element.data('source'))) && linked.has(String(element.data('target')))
-        : linked.has(id);
-      if (!touched) {
-        element.addClass('dim');
-      }
-    });
+    paintOverlay();
   };
 
   return {
@@ -354,11 +672,23 @@ export function mountCanvas(
         }
       }
       steps = new Map(visible.map((step) => [step.id, step]));
+      const drawnForks = sequence.forks.filter(
+        (fork) => !fork.parentStepId || expanded?.has(fork.parentStepId),
+      );
+      forks = new Map(drawnForks.map((fork) => [fork.id, fork]));
+      lines = new Map();
 
-      const nodes: ElementDefinition[] = visible.map((step) => {
+      const nodes: ElementDefinition[] = visible.map((step, index) => {
         const label = step.type === 'on' && step.children?.length
           ? `${step.label} ${expanded?.has(step.id) ? '▾' : '▸'}`
           : step.label;
+        const classes = classesOf(step);
+        if (step.type === 'on') {
+          classes.push('on');
+          if (expanded?.has(step.id)) {
+            classes.push('expanded');
+          }
+        }
         return {
           data: {
             id: step.id,
@@ -367,8 +697,9 @@ export function mountCanvas(
             h: 34,
             file: step.file,
             line: String(step.line),
+            rank: index,
           },
-          classes: step.type === 'on' ? [...classesOf(step), 'on'].join(' ') : classesOf(step).join(' '),
+          classes: classes.join(' '),
         };
       });
 
@@ -376,21 +707,29 @@ export function mountCanvas(
       for (let index = 1; index < visible.length; index += 1) {
         const source = visible[index - 1];
         const target = visible[index];
+        const leavesWorkspace = target.boundary;
+        const id = `edge-${source.id}-${target.id}`;
         edges.push({
-          data: {
-            id: `edge-${source.id}-${target.id}`,
-            source: source.id,
-            target: target.id,
-          },
+          data: { id, source: source.id, target: target.id },
+          classes: leavesWorkspace ? 'spine boundary-line' : 'spine',
+        });
+        lines.set(id, {
+          kind: leavesWorkspace ? 'boundary' : 'spine',
+          colour: leavesWorkspace ? BOUNDARY_STROKE.colour : SPINE_STROKE.colour,
+          from: source.label,
+          to: target.label,
+          fromFile: source.file,
+          toFile: target.file,
         });
       }
 
       // A decision is drawn as its own node, reached from the spine and leaving one labelled edge
       // per arm, so both arms are visible rather than summarised.
-      for (const fork of sequence.forks) {
-        if (fork.parentStepId && !expanded?.has(fork.parentStepId)) {
-          continue;
-        }
+      for (const fork of drawnForks) {
+        const firstTarget = fork.arms
+          .map((arm) => visible.findIndex((step) => step.id === arm.targetStepId))
+          .find((index) => index >= 0);
+
         nodes.push({
           data: {
             id: fork.id,
@@ -399,36 +738,55 @@ export function mountCanvas(
             h: 30,
             file: fork.file,
             line: String(fork.line),
+            rank: Math.max(0, firstTarget ?? 0),
           },
           classes: 'fork',
         });
 
-        const firstTarget = fork.arms
-          .map((arm) => visible.findIndex((step) => step.id === arm.targetStepId))
-          .find((index) => index >= 0);
         const anchor = firstTarget !== undefined && firstTarget > 0
           ? visible[firstTarget - 1]
           : visible[0];
         if (anchor) {
+          const id = `edge-${anchor.id}-${fork.id}`;
           edges.push({
-            data: { id: `edge-${anchor.id}-${fork.id}`, source: anchor.id, target: fork.id },
+            data: { id, source: anchor.id, target: fork.id },
+            classes: 'decision',
+          });
+          lines.set(id, {
+            kind: 'decision',
+            colour: DECISION_STROKE.colour,
+            from: anchor.label,
+            to: fork.guard,
+            fromFile: anchor.file,
+            toFile: fork.file,
           });
         }
 
-        for (const arm of fork.arms) {
+        fork.arms.forEach((arm, index) => {
           if (!arm.targetStepId || !steps.has(arm.targetStepId)) {
-            continue;
+            return;
           }
+          const id = `edge-${fork.id}-${arm.id}`;
+          const target = steps.get(arm.targetStepId) as DrawnStep;
           edges.push({
             data: {
-              id: `edge-${fork.id}-${arm.id}`,
+              id,
               source: fork.id,
               target: arm.targetStepId,
               label: arm.label,
             },
-            classes: 'arm',
+            classes: `arm arm-${index % ARM_COLOURS.length}`,
           });
-        }
+          lines.set(id, {
+            kind: 'arm',
+            colour: armColour(index),
+            from: fork.guard,
+            to: target.label,
+            fromFile: fork.file,
+            toFile: target.file,
+            armLabel: arm.label,
+          });
+        });
       }
 
       // Batched so the style pass sees one consistent element set: removing and adding outside a
@@ -609,6 +967,7 @@ export function mountCanvas(
     },
 
     destroy() {
+      overlay.clear();
       cy.destroy();
     },
   };

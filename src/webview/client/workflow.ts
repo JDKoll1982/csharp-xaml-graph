@@ -18,7 +18,7 @@ import {
 import type { DrawnSequence, DrawnStep, WorkflowTree } from '../../workflow/model';
 import { renderMinimap } from './minimap';
 import { readTheme } from './theme';
-import { mountCanvas, type LabelMode, type SequenceDensity, type SequenceDirection, type WorkflowCanvas } from './workflowCanvas';
+import { mountCanvas, type LabelMode, type SequenceDensity, type SequenceGrouping, type SequenceLayout, type WorkflowCanvas } from './workflowCanvas';
 import { renderDecisions } from './workflowDecisions';
 import { renderRisks } from './workflowRisks';
 import { renderTree } from './workflowTree';
@@ -104,7 +104,7 @@ const canvas: WorkflowCanvas = mountCanvas(
     vscode.postMessage({ type: 'reveal', file: step.file, line: step.line });
   },
   theme,
-  { direction: 'layered-tb', density: 'normal', labels: 'always' },
+  { layout: 'layered-tb', density: 'normal', labels: 'always', grouping: 'none' },
 );
 
 /* ------------------------------------------------------------------ flyouts */
@@ -204,7 +204,12 @@ element<HTMLInputElement>('search').addEventListener('keydown', (event) => {
 /* ------------------------------------------------------------------ view options */
 
 select('layout').addEventListener('change', () => {
-  canvas.setOptions({ direction: select('layout').value as SequenceDirection });
+  canvas.setOptions({ layout: select('layout').value as SequenceLayout });
+  updateMinimap();
+});
+
+select('grouping').addEventListener('change', () => {
+  canvas.setOptions({ grouping: select('grouping').value as SequenceGrouping });
   updateMinimap();
 });
 

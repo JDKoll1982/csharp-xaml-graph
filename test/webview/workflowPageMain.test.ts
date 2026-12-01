@@ -96,6 +96,19 @@ const sequence = {
 
 const core = () => captured.cores.at(-1) as unknown as Core;
 const text = (id: string) => document.getElementById(id)?.textContent ?? '';
+const tick = (ms = 0): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** jsdom gives the container no size, and the overlay refuses to draw into a zero viewport. */
+const sizeCanvas = (): void => {
+  const container = document.getElementById('cy') as HTMLDivElement;
+  Object.defineProperty(container, 'clientWidth', { value: 1000, configurable: true });
+  Object.defineProperty(container, 'clientHeight', { value: 700, configurable: true });
+  container.getBoundingClientRect = () => ({
+    x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700, toJSON: () => ({}),
+  }) as DOMRect;
+  // Cytoscape caches the size it first measured; without a resize its own fit works against 0×0.
+  (captured.cores.at(-1) as unknown as Core | undefined)?.resize();
+};
 
 let readyAtImport = false;
 
@@ -222,8 +235,7 @@ describe('the workflow page: the filter and refresh', () => {
   });
 });
 
-describe('the workflow page: the view controls', () => {
-  it('opens a flyout from its button and closes it again from its Close button', () => {
+describe('the workflow page: the view controls', () => {  it('opens a flyout from its button and closes it again from its Close button', () => {
     const button = document.getElementById('kinds-open') as HTMLButtonElement;
     const panel = document.getElementById('kinds-flyout') as HTMLDivElement;
 
@@ -274,6 +286,159 @@ describe('the workflow page: the view controls', () => {
     }
 
     expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(2);
+  });
+});
+
+describe('the workflow page: layouts', () => {
+  it('offers every layout in the dropdown, grouped by what it is for', () => {
+    const options = [...document.querySelectorAll<HTMLOptionElement>('#layout option')];
+    expect(options.map((option) => option.value))
+      .toEqual(['layered-tb', 'layered-lr', 'force', 'radial', 'circle', 'grid']);
+
+    const groups = [...document.querySelectorAll<HTMLOptGroupElement>('#layout optgroup')];
+    expect(groups.map((group) => group.label)).toEqual(['Layered', 'Free', 'Rings', 'Plain']);
+    expect(options.every((option) => (option.title ?? '').length > 0)).toBe(true);
+  });
+
+  it('draws the same sequence whichever layout is chosen', () => {
+    sizeCanvas();
+    deliver({ type: 'sequence', sequence });
+
+    for (const layout of ['force', 'radial', 'grid', 'circle', 'layered-lr', 'layered-tb']) {
+      const control = document.getElementById('layout') as HTMLSelectElement;
+      control.value = layout;
+      control.dispatchEvent(new Event('change'));
+
+      expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(2);
+    }
+  });
+});
+
+describe('the workflow page: grouping', () => {
+  const across = {
+    ...sequence,
+    steps: [
+      { ...sequence.steps[0], id: 'step-0', file: 'Views/MainPage.xaml.cs', line: 10 },
+      { ...sequence.steps[1], id: 'step-1', file: 'Services/Store.cs', line: 20 },
+    ],
+    forks: [],
+    riskSpots: [],
+    truncated: false,
+  };
+
+  const chooseGrouping = (value: string): void => {
+    const control = document.getElementById('grouping') as HTMLSelectElement;
+    control.value = value;
+    control.dispatchEvent(new Event('change'));
+  };
+
+  it('draws nothing around the steps until a grouping is chosen', () => {
+    sizeCanvas();
+    deliver({ type: 'sequence', sequence: across });
+
+    expect(document.querySelectorAll('#canvas .overlay-frame')).toHaveLength(0);
+  });
+
+  it('frames the steps one file declares, captioned with the file and its count', () => {
+    sizeCanvas();
+    deliver({ type: 'sequence', sequence: across });
+    chooseGrouping('file');
+
+    const captions = [...document.querySelectorAll<HTMLElement>('#canvas .overlay-frame')]
+      .map((frame) => frame.textContent);
+    expect(captions).toEqual(['Services/Store.cs · 1', 'Views/MainPage.xaml.cs · 1']);
+  });
+
+  it('frames a folder once when grouping by folder', () => {
+    sizeCanvas();
+    deliver({ type: 'sequence', sequence: across });
+    chooseGrouping('folder');
+
+    const captions = [...document.querySelectorAll<HTMLElement>('#canvas .overlay-frame')]
+      .map((frame) => frame.textContent);
+    expect(captions.sort()).toEqual(['Services · 1', 'Views · 1']);
+  });
+
+  it('takes the frames away again when grouping is turned off', () => {
+    sizeCanvas();
+    deliver({ type: 'sequence', sequence: across });
+    chooseGrouping('file');
+    chooseGrouping('none');
+
+    expect(document.querySelectorAll('#canvas .overlay-frame')).toHaveLength(0);
+  });
+});
+
+describe('the workflow page: hover tooltips', () => {
+  it('describes a step with its file and line, and hides again when the pointer leaves', async () => {
+    deliver({ type: 'sequence', sequence });
+    core().getElementById('step-1').emit('mouseover', {
+      originalEvent: { clientX: 30, clientY: 40 },
+    } as never);
+    await tick(200);
+
+    const tooltip = document.getElementById('tooltip') as HTMLDivElement;
+    expect(tooltip.hidden).toBe(false);
+    expect(tooltip.textContent).toContain('Notify');
+    expect(tooltip.textContent).toContain('Services/Store.cs:9');
+    expect(tooltip.textContent).toContain('1 risk');
+
+    core().getElementById('step-1').emit('mouseout', {} as never);
+    expect(tooltip.hidden).toBe(true);
+  });
+
+  it('describes a decision and where each arm leads', async () => {
+    deliver({ type: 'sequence', sequence });
+    core().getElementById('fork-0').emit('mouseover', {
+      originalEvent: { clientX: 10, clientY: 10 },
+    } as never);
+    await tick(200);
+
+    const tooltip = document.getElementById('tooltip') as HTMLDivElement;
+    expect(tooltip.textContent).toContain('flag');
+    expect(tooltip.textContent).toContain('→ Save');
+    expect(tooltip.textContent).toContain('→ Notify');
+  });
+
+  it('names the kind of line under the pointer', async () => {
+    deliver({ type: 'sequence', sequence });
+
+    const spine = core().getElementById('edge-step-0-step-1');
+    spine.emit('mouseover', { originalEvent: { clientX: 5, clientY: 5 } } as never);
+    await tick(200);
+    expect(text('tooltip')).toContain('Sequence link');
+
+    const arm = core().getElementById('edge-fork-0-arm-0');
+    arm.emit('mouseover', { originalEvent: { clientX: 6, clientY: 6 } } as never);
+    await tick(200);
+    expect(text('tooltip')).toContain('Decision arm');
+    expect(text('tooltip')).toContain('guard: flag');
+  });
+
+  it('gives each arm its own stroke so the legend can name it', () => {
+    deliver({ type: 'sequence', sequence });
+    const classes = core().edges('.arm').map((edge) => edge.classes().join(' '));
+
+    expect(classes[0]).toContain('arm-0');
+    expect(classes[1]).toContain('arm-1');
+  });
+});
+
+describe('the workflow page: the legend', () => {
+  it('depicts every shape and every line, with a group frame among them', () => {
+    const legend = text('legend-flyout');
+    for (const name of ['Step', 'Event', 'Boundary', 'Unresolved', 'Repeat', 'Decision', 'Risk', 'Group frame']) {
+      expect(legend).toContain(name);
+    }
+    for (const name of ['Sequence link', 'Into a decision', 'First arm', 'Second arm', 'Further arm', 'Leaves the workspace']) {
+      expect(legend).toContain(name);
+    }
+  });
+
+  it('draws the line swatches with the strokes the canvas uses', () => {
+    const swatches = [...document.querySelectorAll<SVGLineElement>('#legend-flyout svg line')];
+    expect(swatches.map((line) => line.getAttribute('stroke')))
+      .toEqual(['#8a8a8a', '#b39a45', '#2fbf71', '#f0a030', '#38bdf8', '#c04141']);
   });
 });
 

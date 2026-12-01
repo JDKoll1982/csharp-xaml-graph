@@ -48,6 +48,12 @@ body {
   white-space: nowrap;
 }
 
+/* The input row carries search, Layout, Groups, Density and Labels; at a narrow panel width it wraps
+   rather than clipping the last select. */
+#toolbar .row.inputs {
+  flex-wrap: wrap;
+}
+
 #toolbar .spacer {
   flex: 1 1 auto;
 }
@@ -256,50 +262,203 @@ body {
 
 .legend-table td {
   padding: 2px 6px 2px 0;
-  vertical-align: top;
-}
-
-.legend-name {
-  white-space: nowrap;
-  color: var(--vscode-descriptionForeground, #999);
-}
-
-/* The swatches mirror the canvas: shape by kind, colour by meaning. */
-.legend-swatch {
-  display: inline-block;
-  width: 14px;
-  height: 10px;
-  border: 1px solid var(--vscode-panel-border, #555);
-  border-radius: 2px;
-  background: var(--vscode-editor-background, #1e1e1e);
   vertical-align: middle;
 }
 
-.legend-swatch.legend-boundary {
-  border-style: dashed;
+.legend-swatch-cell {
+  width: 40px;
+  line-height: 0;
 }
 
-.legend-swatch.legend-unresolved {
-  background: var(--vscode-errorForeground, #c04141);
-  border-color: transparent;
+.legend-section-title {
+  margin: 10px 0 2px;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.legend-swatch.legend-repeat {
-  border-radius: 50%;
+.legend-table .legend-name {
+  white-space: nowrap;
+  color: var(--vscode-foreground, #ccc);
+  font-weight: 600;
 }
 
-.legend-swatch.legend-fork {
-  transform: rotate(45deg);
-  border-color: var(--vscode-editorWarning-foreground, #b39a45);
+/* Hover tooltip: fixed to the pointer, never takes the pointer, never leaves the panel. */
+#tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: 340px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 5px;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #ccc);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font-size: 11.5px;
+  line-height: 1.45;
+  pointer-events: none;
 }
 
-.legend-swatch.legend-risk {
-  border: 2px solid var(--vscode-errorForeground, #f48771);
+#tooltip[hidden] {
+  display: none;
 }
 
-.legend-swatch.legend-on {
-  background: var(--vscode-textLink-foreground, #7fa6c9);
-  border-color: transparent;
+#tooltip .tip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 2px;
+}
+
+#tooltip .tip-head strong {
+  font-size: 12.5px;
+}
+
+#tooltip .muted {
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+#tooltip .tip-full {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10.5px;
+  color: var(--vscode-descriptionForeground, #999);
+  overflow-wrap: anywhere;
+}
+
+#tooltip .tip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#tooltip .tip-meta span {
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, #4d4d4d);
+  color: var(--vscode-badge-foreground, #fff);
+  font-size: 10px;
+}
+
+#tooltip .tip-meta span.muted {
+  padding: 0;
+  background: none;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+}
+
+#tooltip .flag-boundary,
+#tooltip .flag-risk {
+  background: rgba(192, 65, 65, 0.85) !important;
+  color: #fff !important;
+}
+
+#tooltip .flag-unresolved {
+  background: rgba(192, 65, 65, 0.5) !important;
+}
+
+#tooltip .flag-repeat {
+  background: rgba(120, 120, 120, 0.55) !important;
+}
+
+#tooltip .tip-counts {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 10.5px;
+}
+
+#tooltip .tip-arms {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+#tooltip .tip-hint {
+  margin-top: 5px;
+  font-size: 10.5px;
+}
+
+#tooltip .tip-edge-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+#tooltip .tip-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+#tooltip .tip-edge-kind {
+  font-weight: 600;
+}
+
+#tooltip .tip-edge-pair {
+  margin-bottom: 2px;
+}
+
+/* The group frames the canvas paints over itself, in the same idiom as the graph page's. */
+.overlay-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.overlay-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.overlay-label {
+  position: absolute;
+  top: -1px;
+  left: 6px;
+  transform: translateY(-100%);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.overlay-frame-module {
+  border: 1px dashed rgba(155, 140, 255, 0.5);
+}
+
+.overlay-frame-module > .overlay-label {
+  color: #b7aaff;
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+.overlay-frame-group {
+  border: 1px dashed rgba(74, 158, 255, 0.34);
+}
+
+.overlay-frame-group > .overlay-label {
+  color: var(--vscode-descriptionForeground, #b4b4b4);
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+.overlay-frame-island {
+  border: 1px dashed rgba(245, 158, 11, 0.55);
+}
+
+.overlay-frame-island > .overlay-label {
+  color: #f59e0b;
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+.overlay-frame-dimmed {
+  opacity: 0.18;
 }
 
 /* The zoom cluster and the overview float over the canvas, as on the graph page. */
