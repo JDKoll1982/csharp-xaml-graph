@@ -18,6 +18,7 @@ import {
 import type { DrawnSequence, DrawnStep, ViewMode, WorkflowTree } from '../../workflow/model';
 import { PATH_FOCUS_PRESET, recordById, visibleCounts, type ViewRecord } from '../../workflow/views/shared';
 import { renderMinimap } from './minimap';
+import { isLayeredLayout } from './workflowLayout';
 import { readTheme } from './theme';
 import { mountCanvas, type LabelMode, type SequenceDensity, type SequenceGrouping, type SequenceLayout, type WorkflowCanvas } from './workflowCanvas';
 import { renderDecisions } from './workflowDecisions';
@@ -42,7 +43,7 @@ import {
   setWorkflowExpanded,
   type WorkflowModeContext,
 } from './workflowState';
-import { OVERVIEW_METRICS, VIEW_MODES, WORKFLOW_TABS, type OverviewMetric } from './workflowStyle';
+import { DEFAULT_LANE_BASIS, DEFAULT_RANKER, OVERVIEW_METRICS, VIEW_MODES, WORKFLOW_TABS, type LaneBasisValue, type OverviewMetric, type Ranker } from './workflowStyle';
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
@@ -57,6 +58,8 @@ interface StateMessage {
 interface SequenceMessage {
   type: 'sequence';
   sequence: DrawnSequence;
+  /** Declaring type to architectural layer, so the layer basis has something to group by (FR-009). */
+  layers?: Record<string, string>;
 }
 
 interface ErrorMessage {
@@ -64,7 +67,13 @@ interface ErrorMessage {
   message: string;
 }
 
-type HostMessage = StateMessage | SequenceMessage | ErrorMessage;
+/** The step declaration the editor cursor moved into (FR-040). */
+interface FocusStepMessage {
+  type: 'focusStep';
+  focusStep: { file: string; line: number };
+}
+
+type HostMessage = StateMessage | SequenceMessage | ErrorMessage | FocusStepMessage;
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -115,11 +124,35 @@ function pickStep(step: DrawnStep): void {
   selectWorkflowRecord(step.id);
 }
 
+/**
+ * How this page reads every sequence it draws, kept for the session.
+ *
+ * A refresh re-reads the folder and re-sends the sequence, but it must not undo a reading choice, so
+ * the layout and the ranker live here rather than in the DOM alone (FR-008). Nothing is stored: a
+ * new page starts from the same defaults.
+ */
+const viewOptions: { layout: SequenceLayout; ranker: Ranker; laneBasis: LaneBasisValue; foldedArms: Set<string> } = {
+  layout: 'layered-tb',
+  ranker: DEFAULT_RANKER,
+  laneBasis: DEFAULT_LANE_BASIS,
+  foldedArms: new Set<string>(),
+};
+
+/** The declaring type to layer map the host sent with the sequence, for the layer lane basis. */
+let lastLayers: Record<string, string> = {};
+
 const canvas: WorkflowCanvas = mountCanvas(
   element<HTMLDivElement>('cy'),
   pickStep,
   theme,
-  { layout: 'layered-tb', density: 'normal', labels: 'always', grouping: 'none' },
+  {
+    layout: viewOptions.layout,
+    density: 'normal',
+    labels: 'always',
+    grouping: 'none',
+    ranker: viewOptions.ranker,
+    foldedArms: viewOptions.foldedArms,
+  },
   (step: DrawnStep) => {
     vscode.postMessage({ type: 'reveal', file: step.file, line: step.line });
   },
@@ -244,10 +277,45 @@ element<HTMLInputElement>('search').addEventListener('keydown', (event) => {
 
 /* ------------------------------------------------------------------ view options */
 
-select('layout').addEventListener('change', () => {
-  canvas.setOptions({ layout: select('layout').value as SequenceLayout });
+const layoutSelect = select('layout');
+const rankerSelect = select('ranker');
+
+/** The ranker ranks a layered layout only, so the control says so when another layout is chosen. */
+function syncRankerControl(): void {
+  const layered = isLayeredLayout(viewOptions.layout);
+  rankerSelect.disabled = !layered;
+  rankerSelect.title = layered
+    ? 'How a layered layout ranks its steps'
+    : 'Applies to the layered layouts only';
+}
+
+/** Writes the session's readings back onto the controls, which a refresh must not have changed. */
+function applyViewOptions(): void {
+  layoutSelect.value = viewOptions.layout;
+  rankerSelect.value = viewOptions.ranker;
+  syncRankerControl();
+}
+layoutSelect.addEventListener('change', () => {
+  viewOptions.layout = layoutSelect.value as SequenceLayout;
+  syncRankerControl();
+  canvas.setOptions({ layout: viewOptions.layout });
   updateMinimap();
 });
+
+rankerSelect.addEventListener('change', () => {
+  viewOptions.ranker = rankerSelect.value as Ranker;
+  canvas.setOptions({ ranker: viewOptions.ranker });
+  updateMinimap();
+});
+
+const laneBasisSelect = select('lane-basis');
+laneBasisSelect.addEventListener('change', () => {
+  viewOptions.laneBasis = laneBasisSelect.value as LaneBasisValue;
+  renderCurrent();
+});
+laneBasisSelect.value = viewOptions.laneBasis;
+
+applyViewOptions();
 
 select('grouping').addEventListener('change', () => {
   canvas.setOptions({ grouping: select('grouping').value as SequenceGrouping });
@@ -751,7 +819,13 @@ function render(view: DrawnSequence): void {
     } else if (state.mode === 'decisions') {
       renderPath(element<HTMLDivElement>('mode-decisions'), view, context);
     } else {
-      renderLanes(element<HTMLDivElement>('mode-sequence'), view, context);
+      renderLanes(
+        element<HTMLDivElement>('mode-sequence'),
+        view,
+        context,
+        viewOptions.laneBasis,
+        new Map(Object.entries(lastLayers)),
+      );
     }
     element<HTMLDivElement>('view-controls').hidden = true;
     element<HTMLDivElement>('minimap').hidden = true;
@@ -767,9 +841,10 @@ function render(view: DrawnSequence): void {
 
   // Counts describe what is on screen; spots belonging to hidden steps are named, never dropped.
   const visibleSteps = new Set(view.steps.map((step) => step.id));
-  const visibleSpots = view.riskSpots.filter((spot) => visibleSteps.has(spot.stepId));
+  // A spot with no step belongs to no drawn method, so it is always shown rather than hidden.
+  const visibleSpots = view.riskSpots.filter((spot) => !spot.stepId || visibleSteps.has(spot.stepId));
   const hiddenSpots = currentSequence
-    ? currentSequence.riskSpots.filter((spot) => !visibleSteps.has(spot.stepId)).length
+    ? currentSequence.riskSpots.filter((spot) => spot.stepId && !visibleSteps.has(spot.stepId)).length
     : 0;
   renderRisks(risksHost, { ...view, riskSpots: visibleSpots }, (stepId) => selectRecord(stepId), hiddenSpots);
   element<HTMLSpanElement>('tab-decisions-count').textContent = String(view.forks.length);
@@ -833,6 +908,7 @@ window.addEventListener('message', (event: MessageEvent) => {
   switch (message.type) {
     case 'state':
       currentTree = message.tree;
+      applyViewOptions();
       renderTree(element<HTMLDivElement>('tree'), currentTree, (id) => {
         vscode.postMessage({ type: 'select', id });
       }, search);
@@ -840,12 +916,35 @@ window.addEventListener('message', (event: MessageEvent) => {
       break;
 
     case 'sequence':
+      lastLayers = message.layers ?? {};
       drawSequence(message.sequence);
       break;
 
     case 'error':
       element<HTMLDivElement>('status').textContent = `Failed: ${message.message}`;
       break;
+
+    case 'focusStep': {
+      // The cursor moved into a declaration this sequence draws, so that step is selected (FR-040).
+      const at = message.focusStep;
+      const drawn = currentSequence;
+      if (!at || !drawn) {
+        break;
+      }
+      let best: DrawnStep | undefined;
+      for (const step of drawn.steps) {
+        if (step.file !== at.file || step.line > at.line) {
+          continue;
+        }
+        if (!best || step.line > best.line) {
+          best = step;
+        }
+      }
+      if (best) {
+        selectRecord(best.id);
+      }
+      break;
+    }
 
     default:
       break;

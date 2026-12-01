@@ -6,7 +6,7 @@
  * no graph library. A step whose owner is unknown sits in a file-named lane rather than in a guessed
  * type (FR-018, FR-019).
  */
-import type { DrawnSequence } from '../../workflow/model';
+import type { DrawnSequence, LaneBasis } from '../../workflow/model';
 import { projectSequence } from '../../workflow/views/lanes';
 import { stepById } from '../../workflow/views/shared';
 import type { WorkflowModeContext } from './workflowState';
@@ -17,8 +17,14 @@ function laneLabelFor(ctx: WorkflowModeContext, projection: ReturnType<typeof pr
 }
 
 /** Draws the lanes, their messages and the fragments the model supports. */
-export function renderLanes(host: HTMLElement, sequence: DrawnSequence, ctx: WorkflowModeContext): void {
-  const projection = projectSequence(sequence);
+export function renderLanes(
+  host: HTMLElement,
+  sequence: DrawnSequence,
+  ctx: WorkflowModeContext,
+  basis: LaneBasis = 'declaring-type',
+  layerOf: ReadonlyMap<string, string> = new Map(),
+): void {
+  const projection = projectSequence(sequence, { basis, layerOf });
   const view = document.createElement('div');
   view.className = `${WORKFLOW_CLASS.view} mode-sequence-view`;
 
@@ -35,7 +41,6 @@ export function renderLanes(host: HTMLElement, sequence: DrawnSequence, ctx: Wor
     const section = document.createElement('section');
     section.className = WORKFLOW_CLASS.lane;
     section.dataset.laneId = lane.id;
-
     const head = document.createElement('h3');
     head.textContent = lane.label;
     head.title = lane.verified ? lane.fullLabel : `${lane.fullLabel} (file named, no declaring type)`;
@@ -122,6 +127,15 @@ export function renderLanes(host: HTMLElement, sequence: DrawnSequence, ctx: Wor
     }
 
     view.append(section);
+
+    // A rule between neighbouring lanes, so a call that leaps between two of them is easy to see (FR-011).
+    if (lane !== projection.lanes[projection.lanes.length - 1]) {
+      const divider = document.createElement('div');
+      divider.className = 'workflow-lane-divider';
+      divider.setAttribute('role', 'separator');
+      divider.setAttribute('aria-orientation', 'vertical');
+      view.append(divider);
+    }
   }
 
   host.replaceChildren(view);

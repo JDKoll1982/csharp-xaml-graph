@@ -20,9 +20,17 @@ import {
   armStroke,
   BOUNDARY_STROKE,
   DECISION_STROKE,
+  DEFAULT_LANE_BASIS,
+  DEFAULT_RANKER,
+  LANE_BASES,
+  LANE_BASIS_DESCRIPTION,
+  LANE_BASIS_LABEL,
   OVERVIEW_METRICS,
   OVERVIEW_METRIC_LABEL,
   PATH_FOCUS_LABEL,
+  RANKERS,
+  RANKER_DESCRIPTION,
+  RANKER_LABEL,
   SEQUENCE_GROUPINGS,
   SEQUENCE_GROUPING_DESCRIPTION,
   SEQUENCE_GROUPING_LABEL,
@@ -126,6 +134,21 @@ function layoutOptions(): string {
       + `${layout === 'layered-tb' ? ' selected' : ''}`
       + ` title="${SEQUENCE_LAYOUT_DESCRIPTION[layout]}">${SEQUENCE_LAYOUT_LABEL[layout]}</option>`).join('')
     + '</optgroup>')
+    .join('\n        ');
+}
+
+/** The lane basis dropdown: the three ways the sequence reading mode may group its lanes (FR-009). */
+function laneBasisOptions(): string {
+  return LANE_BASES.map((basis) => `<option value="${basis}"`
+    + `${basis === DEFAULT_LANE_BASIS ? ' selected' : ''}`
+    + ` title="${LANE_BASIS_DESCRIPTION[basis]}">${LANE_BASIS_LABEL[basis]}</option>`)
+    .join('\n        ');
+}
+
+/** The ranker dropdown: the three ways a layered layout may rank its steps (FR-004). */
+function rankerOptions(): string {  return RANKERS.map((ranker) => `<option value="${ranker}"`
+    + `${ranker === DEFAULT_RANKER ? ' selected' : ''}`
+    + ` title="${RANKER_DESCRIPTION[ranker]}">${RANKER_LABEL[ranker]}</option>`)
     .join('\n        ');
 }
 
@@ -236,6 +259,12 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
       <input id="search" type="search" placeholder="Filter sequences and steps  (Esc clears)" />
       <label class="field">Layout<select id="layout" title="How the sequence is arranged">
         ${layoutOptions()}
+      </select></label>
+      <label class="field">Ranker<select id="ranker" title="How a layered layout ranks its steps">
+        ${rankerOptions()}
+      </select></label>
+      <label class="field">Lanes<select id="lane-basis" title="What the sequence reading mode groups its lanes by">
+        ${laneBasisOptions()}
       </select></label>
       <label class="field">Groups<select id="grouping" title="Frame the steps one file or folder declares">
         ${groupingOptions()}

@@ -38,8 +38,8 @@ const drawn: DrawnSequence = {
       file: 'src/A.cs',
       line: 20,
       arms: [
-        { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true },
-        { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: true },
+        { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] },
+        { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: true, stepIds: [] },
       ],
     },
   ],

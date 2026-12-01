@@ -3,6 +3,7 @@ import type { DrawnFork, DrawnSequence, DrawnStep } from '../../src/workflow/mod
 import { renderFlow } from '../../src/webview/client/workflowFlow';
 import { renderLanes } from '../../src/webview/client/workflowSequence';
 import { renderPath } from '../../src/webview/client/workflowPath';
+import { renderRisks } from '../../src/webview/client/workflowRisks';
 import { renderTrace } from '../../src/webview/client/workflowTrace';
 import type { WorkflowModeContext, WorkflowViewState } from '../../src/webview/client/workflowState';
 import { projectTrace } from '../../src/workflow/views/trace';
@@ -90,7 +91,7 @@ describe('the Flow rail', () => {
     const child = step('step-0-step-0', { riskIds: ['workflow.catch-all'] });
     const drawn = sequence(
       [step('step-0', { type: 'on', children: [child] })],
-      [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'flag', targetStepId: child.id, rejoins: true }] })],
+      [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'flag', targetStepId: child.id, rejoins: true, stepIds: [] }] })],
     );
     drawn.riskSpots = [{
       ruleId: 'workflow.catch-all', stepId: child.id, file: 'f', line: 1, detail: 'x',
@@ -170,7 +171,7 @@ describe('the Trace outline: a handler opens on request', () => {
   it('marks each row with the kind it is', () => {
     const drawn = sequence(
       [step('step-0')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] }] })],
     );
 
     renderTrace(host, drawn, context());
@@ -184,8 +185,8 @@ describe('the Trace outline: a handler opens on request', () => {
       [step('step-0'), step('step-1')],
       [fork('fork-0', {
         arms: [
-          { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true },
-          { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false },
+          { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] },
+          { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false, stepIds: [] },
         ],
       })],
     );
@@ -221,7 +222,7 @@ describe('the Trace outline', () => {
   it('titles a decision row by its location', () => {
     const drawn = sequence(
       [step('step-0')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] }] })],
     );
 
     renderTrace(host, drawn, context());
@@ -289,7 +290,7 @@ describe('the Decisions view', () => {
   it('shows the recorded guard on the card and selects that fork', () => {
     const drawn = sequence(
       [step('step-0')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] }] })],
     );
     const ctx = context();
 
@@ -338,7 +339,7 @@ describe('the Sequence lanes', () => {
   it('draws a fragment above the step it covers, inside that lane', () => {
     const drawn = sequence(
       [step('step-0', { repeats: true })],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] }] })],
     );
 
     renderLanes(host, drawn, context());
@@ -354,5 +355,64 @@ describe('the Sequence lanes', () => {
 
     expect(host.querySelectorAll('.workflow-row.match')).toHaveLength(1);
     expect(ctx.reveal).toHaveBeenCalledWith('A.cs', 4);
+  });
+});
+
+describe('the Sequence lanes', () => {
+  const twoLane = (): DrawnSequence =>
+    sequence([
+      step('s1', { declaringType: 'Sample.Store' }),
+      step('s2', { declaringType: 'Sample.Billing', file: 'Services/Billing.cs' }),
+    ]);
+
+  it('separates neighbouring lanes with a divider', () => {
+    renderLanes(host, twoLane(), context({ mode: 'sequence' }));
+
+    expect(host.querySelectorAll('.workflow-lane')).toHaveLength(2);
+    expect(host.querySelectorAll('.workflow-lane-divider')).toHaveLength(1);
+  });
+
+  it('draws no divider when a single lane is enough', () => {
+    renderLanes(host, sequence([step('s1')]), context({ mode: 'sequence' }));
+
+    expect(host.querySelectorAll('.workflow-lane')).toHaveLength(1);
+    expect(host.querySelectorAll('.workflow-lane-divider')).toHaveLength(0);
+  });
+
+  it('groups by file when the file basis is chosen', () => {
+    renderLanes(host, twoLane(), context({ mode: 'sequence' }), 'file');
+
+    const lanes = [...host.querySelectorAll<HTMLElement>('.workflow-lane')];
+    expect(lanes.map((lane) => lane.dataset.laneId)).toEqual([
+      'lane-file-Services/Store.cs',
+      'lane-file-Services/Billing.cs',
+    ]);
+  });
+});
+
+describe('a risk spot with no step', () => {
+  it('names its place and offers no record to open', () => {
+    const spot = {
+      ruleId: 'workflow.uncovered-throw',
+      file: 'Services/Store.cs',
+      line: 30,
+      detail: 'The throw escapes the enclosing try.',
+    };
+    const view = {
+      id: 'seq',
+      entry: { type: 'T', method: 'M', file: 'Services/Store.cs', line: 5, kind: 'k', evidence: 'e', label: 'M' },
+      steps: [
+        { id: 'step-0', label: 'Save', type: 'step', method: 'Save', file: 'Services/Store.cs', line: 6, boundary: false, unresolved: false, repeats: false, callerCount: 1, riskIds: [] },
+      ],
+      forks: [],
+      truncated: false,
+      riskSpots: [spot],
+    };
+
+    renderRisks(host, view as never, () => undefined, 0);
+
+    const row = host.querySelector('[data-record-id="Services/Store.cs:30"]');
+    expect(row).not.toBeNull();
+    expect(row?.textContent ?? '').toContain('workflow.uncovered-throw');
   });
 });

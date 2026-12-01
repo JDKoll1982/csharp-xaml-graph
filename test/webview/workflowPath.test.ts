@@ -55,8 +55,8 @@ const sequence = {
     file: 'Services/Store.cs',
     line: 8,
     arms: [
-      { id: 'arm-0', label: 'ready', targetStepId: 'step-1', rejoins: true },
-      { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false },
+      { id: 'arm-0', label: 'ready', targetStepId: 'step-1', rejoins: true, stepIds: [] },
+      { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false, stepIds: [] },
     ],
   }],
   truncated: false,

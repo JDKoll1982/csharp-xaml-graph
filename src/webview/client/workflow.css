@@ -923,6 +923,14 @@ body {
   border-left: 2px solid var(--vscode-panel-border, #4d4d4d);
 }
 
+/* The rule between two neighbouring lanes in the sequence reading mode (FR-011). */
+.workflow-lane-divider {
+  align-self: stretch;
+  width: 0;
+  margin: 0 10px;
+  border-left: 1px dashed var(--vscode-editorIndentGuide-background, #555);
+}
+
 .workflow-message {
   display: flex;
   gap: 6px;

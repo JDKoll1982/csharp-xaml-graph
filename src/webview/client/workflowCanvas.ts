@@ -12,9 +12,14 @@ import {
   BOUNDARY_STROKE,
   SPINE_STROKE,
   dashPattern,
+  type Ranker,
   type SequenceGrouping,
   type SequenceLayout,
 } from './workflowStyle';
+import { armBadgeText, foldedStepIds } from './armFold';
+import { motionOptions } from './motion';
+import { riskSpinePositions, type SpineInput } from './riskSpine';
+import { layeredRankFields, orderedSequence } from './workflowLayout';
 import { renderForkTooltip, renderLineTooltip, renderStepTooltip, type WorkflowLineSummary } from './workflowTooltip';
 
 cytoscape.use(dagre);
@@ -30,6 +35,10 @@ export interface SequenceViewOptions {
   density: SequenceDensity;
   labels: LabelMode;
   grouping: SequenceGrouping;
+  /** How a layered layout ranks its steps (FR-004, FR-005). */
+  ranker: Ranker;
+  /** The decision arms the reader folded, so drawing hides their steps (FR-020). */
+  foldedArms: ReadonlySet<string>;
 }
 
 /** Below this zoom a `zoom` label mode hides names, so a wide sequence stays legible. */
@@ -55,13 +64,16 @@ function layoutOptionsFor(
   layout: SequenceLayout,
   density: SequenceDensity,
   fit: boolean,
+  ranker: Ranker,
+  animated: boolean,
 ): Record<string, unknown> {
   const spacing = DENSITY[density];
-  const common = { animate: false, fit, padding: spacing.padding };
+  const common = { ...motionOptions(animated), fit, padding: spacing.padding };
   const ranks = {
     nodeSep: spacing.nodeSep,
     rankSep: spacing.rankSep,
     edgeSep: spacing.edgeSep,
+    ...layeredRankFields(layout, ranker),
   };
 
   switch (layout) {
@@ -90,6 +102,11 @@ function layoutOptionsFor(
       return { name: 'grid', avoidOverlap: true, condense: false, spacingFactor: 1.35, ...common };
     case 'circle':
       return { name: 'circle', avoidOverlap: true, spacingFactor: 1.8, ...common };
+    case 'breadthfirst':
+      return { name: 'breadthfirst', directed: true, spacingFactor: 1.15, ...common };
+    case 'risk-spine':
+      // Positions are set before the run; `preset` only keeps what was already worked out (FR-017).
+      return { name: 'preset', ...common };
     case 'layered-tb':
     default:
       return { name: 'dagre', rankDir: 'TB', ...ranks, ...common };
@@ -340,6 +357,9 @@ export function mountCanvas(
   let theme = initialTheme;
   let options = { ...initialOptions };
 
+  /** The arms the reader folded. Kept here so a fold survives a re-layout (FR-020). */
+  let folded = new Set<string>(initialOptions.foldedArms);
+
   const cy: Core = cytoscape({
     container,
     elements: [],
@@ -518,9 +538,15 @@ export function mountCanvas(
 
   cy.on('tap', 'node', (event) => {
     hideTooltip();
-    const step = steps.get((event.target as cytoscape.NodeSingular).id());
+    const id = (event.target as cytoscape.NodeSingular).id();
+    const step = steps.get(id);
     if (step) {
       onStep(step);
+      return;
+    }
+    const fork = forks.get(id);
+    if (fork) {
+      toggleForkArms(fork);
     }
   });
 
@@ -534,17 +560,58 @@ export function mountCanvas(
   });
 
   /** Runs the layout for the current options, grouping and tiling the frames when a grouping is chosen. */
-  const layOut = (fit: boolean): void => {
+  const layOut = (fit: boolean, animated = false): void => {
     if (options.grouping === 'none') {
       frames = [];
       frameMembers = new Map();
-      cy.layout(layoutOptionsFor(options.layout, options.density, fit) as unknown as cytoscape.LayoutOptions).run();
+      if (options.layout === 'risk-spine') {
+        applySpinePositions();
+      }
+      cy.layout(
+        layoutOptionsFor(options.layout, options.density, fit, options.ranker, animated) as unknown as cytoscape.LayoutOptions,
+      ).run();
       paintOverlay();
       return;
     }
 
     layOutGroups(fit);
     paintOverlay();
+  };
+
+  /**
+   * Puts every element where the risk spine says, before the preset layout reads the positions
+   * (FR-017). A step inside a decision arm belongs to that fork's branch; everything else is `main`.
+   */
+  const applySpinePositions = (): void => {
+    const branchOf = new Map<string, string>();
+    for (const fork of forks.values()) {
+      for (const arm of fork.arms) {
+        for (const id of arm.stepIds) {
+          if (!branchOf.has(id)) {
+            branchOf.set(id, fork.id);
+          }
+        }
+      }
+    }
+
+    const inputs: SpineInput[] = [...cy.nodes()].map((node) => {
+      const id = node.id();
+      const step = steps.get(id);
+      const fork = forks.get(id);
+      return {
+        id,
+        branch: branchOf.get(id) ?? (fork ? fork.id : 'main'),
+        risky: Boolean(step && (step.riskIds.length > 0 || step.boundary || step.unresolved)),
+      };
+    });
+
+    const positions = riskSpinePositions(inputs);
+    for (const node of cy.nodes()) {
+      const point = positions.get(node.id());
+      if (point) {
+        node.position(point);
+      }
+    }
   };
 
   /** The key a node's frame is named by: the file or the folder it lives in. */
@@ -582,7 +649,7 @@ export function mountCanvas(
       if (nodes.length > 1) {
         const sub = collection.union(collection.edgesWith(collection));
         cy.layout({
-          ...layoutOptionsFor(options.layout, options.density, false),
+          ...layoutOptionsFor(options.layout, options.density, false, options.ranker, false),
           eles: sub,
         } as never).run();
       }
@@ -672,17 +739,69 @@ export function mountCanvas(
     paintOverlay();
   };
 
+  /**
+   * Hides or shows each folded arm's own steps, and writes the count on its leg (FR-020 to FR-024).
+   *
+   * Folding hides and shows rather than removing and re-adding, so unfolding restores exactly the
+   * elements that were there before, in the positions they had.
+   */
+  const applyFold = (): void => {
+      const hidden = foldedStepIds([...forks.values()], folded);
+    cy.batch(() => {
+      for (const node of cy.nodes()) {
+        node.style('display', hidden.has(node.id()) ? 'none' : 'element');
+      }
+      for (const edge of cy.edges()) {
+          // Only a spine edge between two hidden steps is hidden: an arm leg stays visible, because it
+          // is the edge that carries the folded arm's count (FR-021).
+          const bothHidden = hidden.has(String(edge.data('source'))) && hidden.has(String(edge.data('target')));
+          edge.style('display', bothHidden ? 'none' : 'element');
+      }
+    });
+
+    for (const fork of forks.values()) {
+      for (const arm of fork.arms) {
+        const edge = cy.getElementById(`edge-${fork.id}-${arm.id}`);
+        if (edge.empty() || !edge.isEdge()) {
+          continue;
+        }
+        const badge = folded.has(arm.id) ? armBadgeText(arm) : '';
+        edge.data('label', badge ? `${arm.label} ${badge}` : arm.label);
+      }
+    }
+    applyLabels();
+  };
+
+  /** Folds every arm of a decision that has steps of its own, or unfolds them when they are folded. */
+  const toggleForkArms = (fork: DrawnFork): void => {
+    const eligible = fork.arms.filter((arm) => arm.stepIds.length > 0);
+    if (eligible.length === 0) {
+      return;
+    }
+    const allFolded = eligible.every((arm) => folded.has(arm.id));
+    for (const arm of eligible) {
+      if (allFolded) {
+        folded.delete(arm.id);
+      } else {
+        folded.add(arm.id);
+      }
+    }
+    applyFold();
+  };
+
   return {
     draw(sequence, expanded) {
+      // Source order first, so the picture reads like the file and reads the same way twice (FR-001 to FR-003).
+      const ordered = orderedSequence(sequence);
       const visible: DrawnStep[] = [];
-      for (const step of sequence.steps) {
+      for (const step of ordered.steps) {
         visible.push(step);
         if (step.type === 'on' && expanded?.has(step.id) && step.children) {
           visible.push(...step.children);
         }
       }
       steps = new Map(visible.map((step) => [step.id, step]));
-      const drawnForks = sequence.forks.filter(
+      const drawnForks = ordered.forks.filter(
         (fork) => !fork.parentStepId || expanded?.has(fork.parentStepId),
       );
       forks = new Map(drawnForks.map((fork) => [fork.id, fork]));
@@ -773,16 +892,21 @@ export function mountCanvas(
         }
 
         fork.arms.forEach((arm, index) => {
-          if (!arm.targetStepId || !steps.has(arm.targetStepId)) {
+          // A folded arm points at the first of its own steps the canvas still draws, so no leg ever
+          // targets a hidden node and a shared step is never taken away (FR-020, FR-023).
+          const targetId = [arm.targetStepId, ...arm.stepIds].find(
+            (candidate): candidate is string => Boolean(candidate) && steps.has(candidate as string),
+          );
+          if (!targetId) {
             return;
           }
           const id = `edge-${fork.id}-${arm.id}`;
-          const target = steps.get(arm.targetStepId) as DrawnStep;
+          const target = steps.get(targetId) as DrawnStep;
           edges.push({
             data: {
               id,
               source: fork.id,
-              target: arm.targetStepId,
+              target: targetId,
               label: arm.label,
             },
             classes: `arm arm-${index % ARM_COLOURS.length}`,
@@ -813,6 +937,7 @@ export function mountCanvas(
       layOut(true);
       applyLabels();
       applyDim();
+      applyFold();
     },
 
     selectStep(id) {
@@ -842,8 +967,13 @@ export function mountCanvas(
 
     setOptions(next) {
       options = { ...options, ...next };
+      if (next.foldedArms) {
+        folded = new Set(next.foldedArms);
+      }
       applyLabels();
-      layOut(true);
+      // A change the reader asked for may animate; a redraw never does (FR-036, FR-037).
+      layOut(true, true);
+      applyFold();
     },
 
     setHighlight(query) {

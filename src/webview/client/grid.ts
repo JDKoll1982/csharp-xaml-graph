@@ -220,15 +220,18 @@ function neighbourhoods(core: Core): Map<string, string[]> {
  * read row by row, a type lands next to the types it depends on, so an edge stays inside a row or
  * between two neighbouring rows instead of crossing the block. Element order — what a plain grid
  * uses — has no such property at all.
+ *
+ * Exported, and typed against any identified record, so the workflow's own grid ordering can reuse
+ * it without borrowing a cytoscape element: the helper only ever reads `id()`.
  */
-function bandedOrder(
-  nodes: readonly NodeSingular[],
+export function bandedOrder<T extends { id(): string }>(
+  nodes: readonly T[],
   neighbours: (id: string) => readonly string[],
-): NodeSingular[] {
+): T[] {
   const inside = new Set(nodes.map((node) => node.id()));
   const byId = new Map(nodes.map((node) => [node.id(), node]));
   const seen = new Set<string>();
-  const order: NodeSingular[] = [];
+  const order: T[] = [];
 
   const degree = (id: string): number => neighbours(id).length;
   // Cuthill–McKee seeds each component at its least-connected type. Starting at a hub instead looks

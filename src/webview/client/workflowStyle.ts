@@ -86,7 +86,16 @@ export const WORKFLOW_CLASS = {
 
 
 /** The layouts the sequence canvas offers, in dropdown order. */
-export const SEQUENCE_LAYOUTS = ['layered-tb', 'layered-lr', 'force', 'radial', 'grid', 'circle'] as const;
+export const SEQUENCE_LAYOUTS = [
+  'layered-tb',
+  'layered-lr',
+  'force',
+  'radial',
+  'grid',
+  'circle',
+  'breadthfirst',
+  'risk-spine',
+] as const;
 
 export type SequenceLayout = (typeof SEQUENCE_LAYOUTS)[number];
 
@@ -97,6 +106,8 @@ export const SEQUENCE_LAYOUT_LABEL: Record<SequenceLayout, string> = {
   radial: 'Radial',
   grid: 'Grid',
   circle: 'Circle',
+  breadthfirst: 'Breadth-first',
+  'risk-spine': 'Risk Spine',
 };
 
 export const SEQUENCE_LAYOUT_DESCRIPTION: Record<SequenceLayout, string> = {
@@ -104,8 +115,10 @@ export const SEQUENCE_LAYOUT_DESCRIPTION: Record<SequenceLayout, string> = {
   'layered-lr': 'Each step to the right of the step that calls it. Wide and short, for a short chain.',
   force: 'Steps push apart until the springs settle. No direction, but no overlapping rows either.',
   radial: 'The entry step in the middle, each later step on a ring further out. Good for a wide sequence.',
-  grid: 'An even grid in walk order, with no shape from the calls at all.',
+  grid: 'An even grid in walk order, with the calls that reach each other kept side by side.',
   circle: 'One ring in walk order. Only legible for a short sequence.',
+  breadthfirst: 'Each step on the row its distance along the calls puts it on, following edge direction only.',
+  'risk-spine': 'Branches holding a risky, boundary or unresolved call on the leftmost spine, clean ones to their right.',
 };
 
 export interface SequenceLayoutGroup {
@@ -115,16 +128,61 @@ export interface SequenceLayoutGroup {
 
 /** The dropdown's `<optgroup>`s: why a reader would pick one layout over another. */
 export const SEQUENCE_LAYOUT_GROUPS: readonly SequenceLayoutGroup[] = [
-  { label: 'Layered', layouts: ['layered-tb', 'layered-lr'] },
+  { label: 'Layered', layouts: ['layered-tb', 'layered-lr', 'risk-spine'] },
   { label: 'Free', layouts: ['force'] },
   { label: 'Rings', layouts: ['radial', 'circle'] },
-  { label: 'Plain', layouts: ['grid'] },
+  { label: 'Plain', layouts: ['grid', 'breadthfirst'] },
 ];
 
-/** What a frame is drawn around: nothing, one file, or one folder. */
-export const SEQUENCE_GROUPINGS = ['none', 'file', 'folder'] as const;
+/**
+ * The ranking strategies a layered layout may rank its steps with, in dropdown order (FR-004).
+ *
+ * The value is the name dagre itself takes, so the choice travels into the layout options unchanged.
+ */
+export const RANKERS = ['network-simplex', 'tight-tree', 'longest-path'] as const;
 
-export type SequenceGrouping = (typeof SEQUENCE_GROUPINGS)[number];
+export type Ranker = (typeof RANKERS)[number];
+
+/** The same `DrawnSequence` field's older name, kept so a caller may use either spelling. */
+export type SequenceRanker = Ranker;
+
+/** The default ranking: what the layered layout has always done. */
+export const DEFAULT_RANKER: Ranker = 'network-simplex';
+
+export const RANKER_LABEL: Record<Ranker, string> = {
+  'network-simplex': 'Network simplex',
+  'tight-tree': 'Tight tree',
+  'longest-path': 'Longest path',
+};
+
+export const RANKER_DESCRIPTION: Record<Ranker, string> = {
+  'network-simplex': 'Balances the ranks for the fewest long edges. The default, and the tidiest for a wide branch.',
+  'tight-tree': 'Keeps every edge as short as it can, which reads well for one long call chain.',
+  'longest-path': 'Puts each step as far down as its own longest chain pushes it. Simple and very stable.',
+};
+
+/** What the sequence reading mode groups its lanes by (FR-009). */
+export const LANE_BASES = ['declaring-type', 'file', 'layer'] as const;
+
+export type LaneBasisValue = (typeof LANE_BASES)[number];
+
+/** The grouping the sequence reading mode has always used. */
+export const DEFAULT_LANE_BASIS: LaneBasisValue = 'declaring-type';
+
+export const LANE_BASIS_LABEL: Record<LaneBasisValue, string> = {
+  'declaring-type': 'By declaring type',
+  file: 'By file',
+  layer: 'By layer',
+};
+
+export const LANE_BASIS_DESCRIPTION: Record<LaneBasisValue, string> = {
+  'declaring-type': 'One lane per type the calls named, and a file-named lane when they named none.',
+  file: 'One lane per file the sequence touches, whichever type declared the member.',
+  layer: 'One lane per architectural layer, as the repository profile classifies the declaring type.',
+};
+
+/** What a frame is drawn around: nothing, one file, or one folder. */
+export const SEQUENCE_GROUPINGS = ['none', 'file', 'folder'] as const;export type SequenceGrouping = (typeof SEQUENCE_GROUPINGS)[number];
 
 export const SEQUENCE_GROUPING_LABEL: Record<SequenceGrouping, string> = {
   none: 'Off',

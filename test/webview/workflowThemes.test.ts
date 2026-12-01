@@ -60,8 +60,8 @@ const sequence = {
     file: 'Services/Service.cs',
     line: 9,
     arms: [
-      { id: 'arm-0', label: 'ready', targetStepId: 'step-1', rejoins: true },
-      { id: 'arm-1', label: 'else', targetStepId: 'step-2', rejoins: true },
+      { id: 'arm-0', label: 'ready', targetStepId: 'step-1', rejoins: true, stepIds: [] },
+      { id: 'arm-1', label: 'else', targetStepId: 'step-2', rejoins: true, stepIds: [] },
     ],
   }],
   truncated: false,

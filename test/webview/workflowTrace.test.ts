@@ -67,8 +67,8 @@ function longSequence() {
       file: 'Services/Service.cs',
       line: 25,
       arms: [
-        { id: 'arm-0', label: 'ready', targetStepId: 'step-15', rejoins: true },
-        { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false },
+        { id: 'arm-0', label: 'ready', targetStepId: 'step-15', rejoins: true, stepIds: [] },
+        { id: 'arm-1', label: 'else', targetStepId: null, rejoins: false, stepIds: [] },
       ],
     }],
     truncated: false,

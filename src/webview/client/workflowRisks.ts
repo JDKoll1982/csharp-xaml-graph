@@ -31,9 +31,14 @@ export function renderRisks(
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'risk';
-    button.dataset.recordId = spot.stepId;
+    button.dataset.recordId = spot.stepId ?? `${spot.file}:${spot.line}`;
     button.setAttribute('aria-label', `${spot.ruleId} at ${spot.file} line ${spot.line}`);
-    button.addEventListener('click', () => onSelectStep(spot.stepId));
+    // A spot with no step has no drawn record to open, so it names its place and does nothing more.
+    button.addEventListener('click', () => {
+      if (spot.stepId) {
+        onSelectStep(spot.stepId);
+      }
+    });
 
     const title = document.createElement('div');
     title.className = 'risk-rule';

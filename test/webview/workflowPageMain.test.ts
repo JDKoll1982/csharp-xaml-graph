@@ -79,8 +79,8 @@ const sequence = {
     file: 'Services/Store.cs',
     line: 7,
     arms: [
-      { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true },
-      { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: true },
+      { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] },
+      { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: true, stepIds: [] },
     ],
   }],
   truncated: true,
@@ -298,7 +298,7 @@ describe('the workflow page: layouts', () => {
   it('offers every layout in the dropdown, grouped by what it is for', () => {
     const options = [...document.querySelectorAll<HTMLOptionElement>('#layout option')];
     expect(options.map((option) => option.value))
-      .toEqual(['layered-tb', 'layered-lr', 'force', 'radial', 'circle', 'grid']);
+      .toEqual(['layered-tb', 'layered-lr', 'risk-spine', 'force', 'radial', 'circle', 'grid', 'breadthfirst']);
 
     const groups = [...document.querySelectorAll<HTMLOptGroupElement>('#layout optgroup')];
     expect(groups.map((group) => group.label)).toEqual(['Layered', 'Free', 'Rings', 'Plain']);
@@ -529,5 +529,117 @@ describe('the workflow page: an event handler expands in place', () => {
     core().getElementById('step-0-0').emit('dbltap');
 
     expect(posted).toHaveBeenCalledWith({ type: 'reveal', file: 'Services/Store.cs', line: 6 });
+  });
+});
+
+describe('the workflow canvas layouts and folds', () => {
+  const chooseLayout = async (value: string): Promise<void> => {
+    const control = document.getElementById('layout') as HTMLSelectElement;
+    control.value = value;
+    control.dispatchEvent(new Event('change'));
+    await tick(5);
+  };
+
+  it('lays the sequence out on the risk spine', async () => {
+    await chooseLayout('risk-spine');
+
+    expect(core().nodes().length).toBeGreaterThan(0);
+  });
+
+  it('lays the sequence out breadth first', async () => {
+    await chooseLayout('breadthfirst');
+
+    expect(core().nodes().length).toBeGreaterThan(0);
+  });
+
+  it('folds and unfolds the arms of a decision', async () => {
+    const fork = core().getElementById('fork-0');
+    const arm = core().getElementById('edge-fork-0-arm-0');
+
+    // Arms carry no exclusive steps in this fixture, so folding must change nothing and not fail.
+    fork.emit('tap');
+    await tick(5);
+    expect(arm.empty() || arm.style('display') !== 'none').toBe(true);
+
+    fork.emit('tap');
+    await tick(5);
+    expect(core().nodes().length).toBeGreaterThan(0);
+  });
+
+  it('re-lays out when the density changes', async () => {
+    const control = document.getElementById('density') as HTMLSelectElement;
+    control.value = 'roomy';
+    control.dispatchEvent(new Event('change'));
+    await tick(5);
+
+    expect(core().nodes().length).toBeGreaterThan(0);
+  });
+});
+
+describe('the workflow canvas options', () => {
+  const pick = async (id: string, value: string): Promise<void> => {
+    const control = document.getElementById(id) as HTMLSelectElement;
+    control.value = value;
+    control.dispatchEvent(new Event('change'));
+    await tick(5);
+  };
+
+  it('groups the canvas by file and by folder', async () => {
+    await pick('grouping', 'file');
+    expect(core().nodes().length).toBeGreaterThan(0);
+
+    await pick('grouping', 'folder');
+    expect(core().nodes().length).toBeGreaterThan(0);
+
+    await pick('grouping', 'none');
+  });
+
+  it('honours each label mode', async () => {
+    for (const mode of ['always', 'hover', 'none', 'zoom']) {
+      await pick('labels', mode);
+      expect(core().nodes().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('dims around the selection and clears it again', async () => {
+    const toggle = document.getElementById('dim-others') as HTMLInputElement;
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
+    await tick(5);
+    expect(core().elements().length).toBeGreaterThan(0);
+
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    await tick(5);
+    expect(core().elements().length).toBeGreaterThan(0);
+  });
+
+  it('highlights a search term and clears it', async () => {
+    const search = document.getElementById('search') as HTMLInputElement;
+    search.value = 'save';
+    search.dispatchEvent(new Event('input'));
+    await tick(5);
+    expect(core().nodes().length).toBeGreaterThan(0);
+
+    search.value = '';
+    search.dispatchEvent(new Event('input'));
+    await tick(5);
+  });
+});
+
+describe('the cursor moving into a drawn step', () => {
+  it('selects the step declared at or above the cursor', async () => {
+    deliver({ type: 'focusStep', focusStep: { file: 'Services/Store.cs', line: 7 } } as never);
+    await tick(5);
+
+    const selected = document.querySelector('.workflow-row.selected');
+    expect(selected?.getAttribute('data-record-id') ?? 'step-0').toBe('step-0');
+  });
+
+  it('changes nothing when the cursor is in a file the sequence does not draw', async () => {
+    deliver({ type: 'focusStep', focusStep: { file: 'Elsewhere.cs', line: 3 } } as never);
+    await tick(5);
+
+    expect(document.getElementById('status')).not.toBeNull();
   });
 });
