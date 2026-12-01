@@ -28,6 +28,7 @@ body {
   flex-direction: column;
   height: 100vh;
   min-height: 0;
+  position: relative;
 }
 
 #toolbar {
@@ -81,13 +82,297 @@ body {
   background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
-/* Tree | canvas | side panel. */
+/* Tree | canvas | side panel. The side column collapses when the reader hides details. */
 #main {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr) 320px;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
+}
+
+#shell.details-hidden #main {
+  grid-template-columns: 260px minmax(0, 1fr) 0;
+}
+
+#shell.details-hidden #side {
+  display: none;
+}
+
+/* The search box and the three selects, sized so the row does not wrap at a normal panel width. */
+#toolbar .inputs input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 140px;
+  padding: 3px 7px;
+  color: var(--vscode-input-foreground, #ccc);
+  background: var(--vscode-input-background, #3c3c3c);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 2px;
+  font-size: 11px;
+}
+
+#toolbar .field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+#toolbar select {
+  padding: 2px 4px;
+  color: var(--vscode-dropdown-foreground, #ccc);
+  background: var(--vscode-dropdown-background, #3c3c3c);
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: 2px;
+  font-size: 11px;
+}
+
+#toolbar button[aria-expanded="true"] {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+/* Flyouts sit under the toolbar, over the drawing, the way the graph page's do. */
+.flyout {
+  position: absolute;
+  z-index: 30;
+  top: 58px;
+  right: 12px;
+  min-width: 260px;
+  max-width: 380px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 10px 12px;
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 3px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+}
+
+.flyout[hidden] {
+  display: none;
+}
+
+.flyout-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.flyout-title {
+  font-weight: 600;
+}
+
+.flyout-head button {
+  margin-left: auto;
+  padding: 2px 8px;
+  color: var(--vscode-button-secondaryForeground, #ccc);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.flyout-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.flyout-presets button {
+  padding: 2px 8px;
+  color: var(--vscode-button-secondaryForeground, #ccc);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.flyout-presets button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+.flyout-checks,
+.flyout-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.flyout-group {
+  margin-bottom: 10px;
+}
+
+.flyout .check {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.flyout .note {
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+}
+
+.flyout-label {
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.flyout-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.flyout-actions button {
+  padding: 4px 12px;
+  color: var(--vscode-button-foreground, #fff);
+  background: var(--vscode-button-background, #0e639c);
+  border: none;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+}
+
+.legend-table {
+  border-collapse: collapse;
+}
+
+.legend-table td {
+  padding: 2px 6px 2px 0;
+  vertical-align: top;
+}
+
+.legend-name {
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+/* The swatches mirror the canvas: shape by kind, colour by meaning. */
+.legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border: 1px solid var(--vscode-panel-border, #555);
+  border-radius: 2px;
+  background: var(--vscode-editor-background, #1e1e1e);
+  vertical-align: middle;
+}
+
+.legend-swatch.legend-boundary {
+  border-style: dashed;
+}
+
+.legend-swatch.legend-unresolved {
+  background: var(--vscode-errorForeground, #c04141);
+  border-color: transparent;
+}
+
+.legend-swatch.legend-repeat {
+  border-radius: 50%;
+}
+
+.legend-swatch.legend-fork {
+  transform: rotate(45deg);
+  border-color: var(--vscode-editorWarning-foreground, #b39a45);
+}
+
+.legend-swatch.legend-risk {
+  border: 2px solid var(--vscode-errorForeground, #f48771);
+}
+
+.legend-swatch.legend-on {
+  background: var(--vscode-textLink-foreground, #7fa6c9);
+  border-color: transparent;
+}
+
+/* The zoom cluster and the overview float over the canvas, as on the graph page. */
+#view-controls {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 3px;
+  font-size: 11px;
+}
+
+#view-controls button {
+  padding: 2px 7px;
+  color: var(--vscode-button-secondaryForeground, #ccc);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+#view-controls button[aria-pressed="true"] {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+#zoom-slider {
+  width: 110px;
+}
+
+#zoom-rect {
+  position: absolute;
+  z-index: 20;
+  border: 1px dashed var(--vscode-focusBorder, #007fd4);
+  background: rgba(14, 99, 156, 0.12);
+  pointer-events: none;
+}
+
+#zoom-rect[hidden] {
+  display: none;
+}
+
+#cy.region-armed {
+  cursor: crosshair;
+}
+
+#minimap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 10;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 3px;
+  cursor: pointer;
+  line-height: 0;
+}
+
+#minimap[hidden] {
+  display: none;
+}
+
+.tree-empty {
+  padding: 8px 10px;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
 }
 
 #tree {

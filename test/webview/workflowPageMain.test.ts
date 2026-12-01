@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Core } from 'cytoscape';
+import { renderWorkflowHtml } from '../../src/webview/workflowHtml';
 
 /**
  * The page builds its cytoscape core inside a module that runs on import, so every core is captured
@@ -23,20 +24,15 @@ vi.mock('cytoscape', async (importOriginal) => {
 
 const posted = vi.fn();
 
-const markup = `
-<div id="shell">
-  <div id="toolbar">
-    <label><input id="risky-only" type="checkbox" />Risky only</label>
-    <button id="refresh" type="button">Refresh</button>
-  </div>
-  <div id="main">
-    <div id="tree"></div>
-    <div id="canvas"><div id="cy"></div></div>
-    <div id="side"></div>
-  </div>
-  <div id="status"></div>
-  <div id="banner" hidden></div>
-</div>`;
+/**
+ * The page the extension actually serves, not a hand-copied one: the previous copy drifted from the
+ * real markup the first time the toolbar changed.
+ */
+const markup = renderWorkflowHtml({
+  webview: { cspSource: 'vscode-webview:' } as never,
+  scriptUri: { toString: () => 'vscode-webview://workflow.js' } as never,
+  styleUri: { toString: () => 'vscode-webview://workflow.css' } as never,
+});
 
 interface StateMessage {
   type: string;
@@ -113,9 +109,7 @@ beforeAll(async () => {
 beforeEach(() => {
   posted.mockClear();
   // The page keeps the filter in module state, so reset it through the control it listens to.
-  const box = document.getElementById('risky-only') as HTMLInputElement;
-  box.checked = false;
-  box.dispatchEvent(new Event('change'));
+  document.getElementById('preset-everything')?.click();
   posted.mockClear();
 });
 
@@ -192,20 +186,118 @@ describe('the workflow page: the drawing', () => {
 });
 
 describe('the workflow page: the filter and refresh', () => {
-  it('narrows the drawing and the lists to risky steps when Risky only is on', () => {
+  it('narrows the drawing and the lists to risky steps when the Risky only preset is chosen', () => {
     deliver({ type: 'sequence', sequence });
 
-    const box = document.getElementById('risky-only') as HTMLInputElement;
-    box.checked = true;
-    box.dispatchEvent(new Event('change'));
+    document.getElementById('preset-risky')?.click();
 
     expect(core().nodes().filter((node) => !node.hasClass('fork')).map((node) => node.id())).toEqual(['step-1']);
     expect(text('side')).not.toContain('→ Save');
   });
 
+  it('brings every step back when Everything is chosen after a preset', () => {
+    deliver({ type: 'sequence', sequence });
+    document.getElementById('preset-risky')?.click();
+    document.getElementById('preset-everything')?.click();
+
+    expect(core().nodes().filter((node) => !node.hasClass('fork')).map((node) => node.id()))
+      .toEqual(['step-0', 'step-1']);
+  });
+
+  it('ties a hand-ticked kind back to the drawing, not just the box', () => {
+    deliver({ type: 'sequence', sequence });
+
+    const plain = document.getElementById('kind-plain') as HTMLInputElement;
+    const risk = document.getElementById('kind-risk') as HTMLInputElement;
+    plain.checked = false;
+    plain.dispatchEvent(new Event('change'));
+
+    expect(risk.checked).toBe(true);
+    expect(core().nodes().filter((node) => !node.hasClass('fork')).map((node) => node.id())).toEqual(['step-1']);
+  });
+
   it('asks for a re-read when Refresh is chosen', () => {
     document.getElementById('refresh')?.click();
     expect(posted).toHaveBeenCalledWith({ type: 'reanalyze' });
+  });
+});
+
+describe('the workflow page: the view controls', () => {
+  it('opens a flyout from its button and closes it again from its Close button', () => {
+    const button = document.getElementById('kinds-open') as HTMLButtonElement;
+    const panel = document.getElementById('kinds-flyout') as HTMLDivElement;
+
+    button.click();
+    expect(panel.hidden).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+
+    (document.getElementById('kinds-close') as HTMLButtonElement).click();
+    expect(panel.hidden).toBe(true);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens one flyout at a time', () => {
+    (document.getElementById('kinds-open') as HTMLButtonElement).click();
+    (document.getElementById('legend-open') as HTMLButtonElement).click();
+
+    expect((document.getElementById('kinds-flyout') as HTMLDivElement).hidden).toBe(true);
+    expect((document.getElementById('legend-flyout') as HTMLDivElement).hidden).toBe(false);
+  });
+
+  it('gives the sequence the full width and offers the way back', () => {
+    const toggle = document.getElementById('toggle-panel') as HTMLButtonElement;
+    const shell = document.getElementById('shell') as HTMLDivElement;
+
+    toggle.click();
+    expect(shell.classList.contains('details-hidden')).toBe(true);
+    expect(toggle.textContent).toBe('Show details');
+
+    toggle.click();
+    expect(shell.classList.contains('details-hidden')).toBe(false);
+    expect(toggle.textContent).toBe('Hide details');
+  });
+
+  it('shows an overview once a sequence is drawn', () => {
+    const minimap = document.getElementById('minimap') as HTMLDivElement;
+    deliver({ type: 'sequence', sequence });
+
+    expect(minimap.hidden).toBe(false);
+  });
+
+  it('leaves the drawing usable when the layout, density or labels change', () => {
+    deliver({ type: 'sequence', sequence });
+
+    for (const [id, value] of [['layout', 'layered-lr'], ['density', 'roomy'], ['labels', 'none']] as const) {
+      const control = document.getElementById(id) as HTMLSelectElement;
+      control.value = value;
+      control.dispatchEvent(new Event('change'));
+    }
+
+    expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(2);
+  });
+});
+
+describe('the workflow page: export', () => {
+  it('posts the sequence, the report, the format and the kinds on screen', () => {
+    deliver({ type: 'sequence', sequence });
+    (document.getElementById('report-decisions') as HTMLInputElement).click();
+    (document.getElementById('format-markdown') as HTMLInputElement).click();
+    (document.getElementById('preset-risky') as HTMLButtonElement).click();
+
+    (document.getElementById('export-run') as HTMLButtonElement).click();
+
+    expect(posted).toHaveBeenCalledWith({
+      type: 'export',
+      id: sequence.id,
+      report: 'decisions',
+      format: 'markdown',
+      kinds: ['risk'],
+    });
+  });
+
+  it('describes the chosen report before anything is written', () => {
+    (document.getElementById('report-risks') as HTMLInputElement).click();
+    expect(text('export-hint')).toContain('Every risk spot');
   });
 });
 
