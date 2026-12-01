@@ -755,7 +755,7 @@ missing interpreter never blocks tool use. Other tools pass through untouched.
 
 ## Tests
 
-`npm test` runs the suite: 65 files, 1427 tests, Vitest on jsdom. `npm run coverage` adds the v8
+`npm test` runs the suite: 63 files, 1424 tests, Vitest on jsdom. `npm run coverage` adds the v8
 report under `coverage/`.
 
 Nothing in the suite is a stand-in for the extension's own code. The real tree-sitter WASM grammar
