@@ -71,14 +71,14 @@ describe('the inspection reports a folder without deciding anything', () => {
 
     expect(inspection.readable).toBe(true);
     expect(inspection.problem).toBeUndefined();
-    // Re-baselined 2026-12-01 from `--inspect` on the checkout: the repository grew from 815/93
-    // while the walk itself is unchanged, which is why only the counts moved.
-    expect(inspection.structure?.csharpFiles).toBe(894);
+    // The counts track the baseline checkout beside this one, which is edited independently of this
+    // repository. Re-recorded 2026-12-01 after it gained two C# files; the walk itself is unchanged.
+    expect(inspection.structure?.csharpFiles).toBe(896);
     expect(inspection.structure?.xamlFiles).toBe(94);
     expect(inspection.structure?.projectFiles).toHaveLength(16);
     expect(inspection.structure?.solutionFiles).toHaveLength(1);
-    expect(inspection.files).toEqual({ csharp: 894, xaml: 94, truncated: false });
-    expect(inspection.evidence?.csharpFiles).toBe(894);
+    expect(inspection.files).toEqual({ csharp: 896, xaml: 94, truncated: false });
+    expect(inspection.evidence?.csharpFiles).toBe(896);
     expect(inspection.evidence?.xamlFiles).toBe(94);
   });
 

@@ -52,9 +52,9 @@ describe('the built-in selection', () => {
   it.skipIf(!hasBaseline)('reads exactly the files the baseline records for this repository', () => {
     const { csharp, xaml } = walk(repositoryRoot);
 
-    // Re-baselined 2026-12-01 from `--inspect` on the checkout: it grew from 815/93 as the
-    // repositories were extended. Recorded here so a silent shrink is still visible.
-    expect(csharp).toHaveLength(894);
+    // The counts track the baseline checkout beside this one, which is edited independently of this
+    // repository. Re-recorded 2026-12-01 after it gained two C# files; a silent shrink is still visible.
+    expect(csharp).toHaveLength(896);
     expect(xaml).toHaveLength(94);
   });
 
