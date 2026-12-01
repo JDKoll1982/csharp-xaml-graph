@@ -39,6 +39,12 @@ export interface AnalyzeOptions {
    * types, so they cannot reach the graph, but two documented conventions are about them.
    */
   projectFiles?: ConventionTextFile[];
+  /**
+   * When set, every C# file the parse produces is handed to the caller as it finishes. This is how
+   * the workflow view gets its method-level call records without a second parse, and a run with no
+   * listener collects nothing extra.
+   */
+  onCSharpParsed?: (file: CSharpFile) => void;
 }
 
 const VIEW_ROOT_KIND: Record<string, string> = {
@@ -116,10 +122,13 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
   for (let index = 0; index < options.csharp.length; index += 1) {
     const file = options.csharp[index];
     try {
-      const parsed = parseCSharpFile(file.path, file.text, conventions.serviceLocator);
+      const parsed = parseCSharpFile(file.path, file.text, conventions.serviceLocator, {
+        collectMethodCalls: Boolean(options.onCSharpParsed),
+      });
       if (parsed.hasSyntaxError) {
         parseErrors += 1;
       }
+      options.onCSharpParsed?.(parsed);
       csharpFiles.push(parsed);
     } catch (error) {
       warnings.push(`${file.path}: ${(error as Error).message}`);

@@ -135,11 +135,30 @@ export interface TypeDecl {
   mentions: TypeMention[];
 }
 
+/** One call made from a method or constructor body, recorded only when `collectMethodCalls` is set. */
+export interface MethodCallRecord {
+  /** The fully qualified declaring type. */
+  ownerType: string;
+  /** The method's name, or `ctor` for a constructor. */
+  ownerMethod: string;
+  /** 1-based line of the method or constructor declaration. */
+  ownerLine: number;
+  /** The receiver expression as written; empty for a bare call. */
+  receiver: string;
+  /** The called member's name, a constructed type's name, or an event's name. */
+  name: string;
+  /** 1-based line of the call. */
+  line: number;
+  site: 'call' | 'create' | 'subscribe' | 'invoke';
+}
+
 export interface CSharpFile {
   path: string;
   usings: string[];
   types: TypeDecl[];
   hasSyntaxError: boolean;
+  /** Populated only when parsing is given `collectMethodCalls`; every other field is unchanged. */
+  methodCalls?: MethodCallRecord[];
 }
 
 let parser: any = null;
@@ -385,6 +404,101 @@ function collectCalls(body: any): CallSite[] {
   return calls;
 }
 
+/** The block or arrow body of a method-like member; calls outside it are not owned by that member. */
+function memberBody(member: any): any {
+  return named(member).find(
+    (child: any) => child.type === 'block' || child.type === 'arrow_expression_clause',
+  );
+}
+
+/**
+ * Records every invocation, object creation and `+=` subscription inside one method body.
+ *
+ * This is the workflow view's own, opt-in walk: it runs only when `collectMethodCalls` is set, and
+ * it writes to `CSharpFile.methodCalls` rather than `TypeDecl.calls`, so the graph's calls never move.
+ */
+function collectMethodCallsFromNode(
+  node: any,
+  ownerType: string,
+  ownerMethod: string,
+  ownerLine: number,
+): MethodCallRecord[] {
+  const records: MethodCallRecord[] = [];
+  walk(node, (current: any) => {
+    if (current.type === 'invocation_expression') {
+      const fn = current.childForFieldName?.('function') ?? named(current)[0];
+      if (!fn) {
+        return;
+      }
+      if (fn.type === 'member_access_expression') {
+        const receiver = text(fn.childForFieldName?.('expression') ?? named(fn)[0]).trim();
+        const nameNode = fn.childForFieldName?.('name') ?? named(fn)[named(fn).length - 1];
+        records.push({
+          ownerType,
+          ownerMethod,
+          ownerLine,
+          receiver,
+          name: nameNode?.type === 'generic_name'
+            ? text(nameNode.childForFieldName?.('name') ?? named(nameNode)[0]).trim()
+            : text(nameNode).trim(),
+          line: lineOf(current),
+          site: 'call',
+        });
+        return;
+      }
+      records.push({
+        ownerType,
+        ownerMethod,
+        ownerLine,
+        receiver: '',
+        name: text(fn).trim(),
+        line: lineOf(current),
+        site: 'invoke',
+      });
+      return;
+    }
+
+    if (current.type === 'object_creation_expression') {
+      const typeNode = current.childForFieldName?.('type') ?? named(current)[0];
+      const typeName = normalizeTypeText(text(typeNode));
+      if (typeName) {
+        records.push({
+          ownerType,
+          ownerMethod,
+          ownerLine,
+          receiver: '',
+          name: typeName,
+          line: lineOf(current),
+          site: 'create',
+        });
+      }
+      return;
+    }
+
+    if (current.type === 'assignment_expression') {
+      if (current.childForFieldName?.('operator')?.text !== '+=') {
+        return;
+      }
+      const left = current.childForFieldName?.('left') ?? named(current)[0];
+      if (!left || left.type !== 'member_access_expression') {
+        return;
+      }
+      const receiver = text(left.childForFieldName?.('expression') ?? named(left)[0]).trim();
+      const nameNode = left.childForFieldName?.('name') ?? named(left)[named(left).length - 1];
+      records.push({
+        ownerType,
+        ownerMethod,
+        ownerLine,
+        receiver,
+        name: text(nameNode).trim(),
+        line: lineOf(current),
+        site: 'subscribe',
+      });
+    }
+  });
+  return records;
+}
+
 function collectAssignments(body: any, locatorNames: Set<string>): AssignmentSite[] {
   const sites: AssignmentSite[] = [];
   walk(body, (current: any) => {
@@ -611,7 +725,12 @@ function readRecordParameters(body: any, child: any, decl: TypeDecl): void {
   }
 }
 
-function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void {
+function readMembers(
+  body: any,
+  decl: TypeDecl,
+  locatorNames: Set<string>,
+  methodCalls: MethodCallRecord[] | undefined,
+): void {
   if (!body) {
     return;
   }
@@ -619,11 +738,12 @@ function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void
   for (const member of named(body)) {
     switch (member.type) {
       case 'constructor_declaration': {
+        const ownerLine = lineOf(member);
         decl.constructors.push({
           params: readParameters(
             member.childForFieldName?.('parameters')
               ?? named(member).find((child: any) => child.type === 'parameter_list')),
-          line: lineOf(member),
+          line: ownerLine,
         });
         // `public View() : this(App.GetService<X>())` — the chained constructor names the view model,
         // and it sits outside the body block, so the body scans would never see it.
@@ -631,6 +751,13 @@ function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void
         if (initializer) {
           decl.calls.push(...collectCalls(initializer));
           decl.assignments.push(...collectAssignments(initializer, locatorNames));
+          if (methodCalls) {
+            methodCalls.push(...collectMethodCallsFromNode(initializer, decl.fullName, 'ctor', ownerLine));
+          }
+        }
+        const bodyNode = memberBody(member);
+        if (bodyNode && methodCalls) {
+          methodCalls.push(...collectMethodCallsFromNode(bodyNode, decl.fullName, 'ctor', ownerLine));
         }
         break;
       }
@@ -715,6 +842,14 @@ function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void
           isPartial: hasModifier(member, 'partial'),
           isExtension: isExtensionMethod(parameterList),
         });
+        if (methodCalls) {
+          const bodyNode = memberBody(member);
+          if (bodyNode) {
+            methodCalls.push(
+              ...collectMethodCallsFromNode(bodyNode, decl.fullName, text(nameNode).trim(), lineOf(member)),
+            );
+          }
+        }
         break;
       }
 
@@ -737,7 +872,13 @@ function readMembers(body: any, decl: TypeDecl, locatorNames: Set<string>): void
  * `Namespace.Outer.Inner` rather than a re-ordered join of separate pieces. A file-scoped namespace
  * applies to its following siblings, not to its own (empty) body, so the scope is carried in a local.
  */
-function visitChildren(children: any[], file: CSharpFile, prefix: string, locatorNames: Set<string>): void {
+function visitChildren(
+  children: any[],
+  file: CSharpFile,
+  prefix: string,
+  locatorNames: Set<string>,
+  methodCalls: MethodCallRecord[] | undefined,
+): void {
   let scope = prefix;
 
   for (const child of children) {
@@ -758,7 +899,7 @@ function visitChildren(children: any[], file: CSharpFile, prefix: string, locato
       const combined = scope && name ? `${scope}.${name}` : (name || scope);
       const body = child.childForFieldName?.('body')
         ?? named(child).find((inner: any) => inner.type === 'declaration_list');
-      visitChildren(named(body), file, combined, locatorNames);
+      visitChildren(named(body), file, combined, locatorNames, methodCalls);
       continue;
     }
 
@@ -815,7 +956,7 @@ function visitChildren(children: any[], file: CSharpFile, prefix: string, locato
       const body = child.childForFieldName?.('body')
         ?? named(child).find((inner: any) => inner.type === 'declaration_list');
 
-      readMembers(body, decl, locatorNames);
+      readMembers(body, decl, locatorNames, methodCalls);
       readRecordParameters(body, child, decl);
 
       // A type's own attributes and generic constraints sit beside its body, not inside it, so the
@@ -830,14 +971,22 @@ function visitChildren(children: any[], file: CSharpFile, prefix: string, locato
 
       const nested = named(body).filter((inner: any) => isTypeDeclaration(inner.type));
       if (nested.length > 0) {
-        visitChildren(nested, file, decl.fullName, locatorNames);
+        visitChildren(nested, file, decl.fullName, locatorNames, methodCalls);
       }
       continue;
     }
 
     // Anything not handled above (compilation unit, preprocessor branches) is descended into.
-    visitChildren(named(child), file, scope, locatorNames);
+    visitChildren(named(child), file, scope, locatorNames, methodCalls);
   }
+}
+
+/** Parses one C# source string into a raw tree-sitter tree; the caller owns `tree.delete()`. */
+export function parseTree(source: string): any {
+  if (!parser) {
+    throw new Error('C# grammar is not loaded; call initCSharpGrammar first.');
+  }
+  return parser.parse(source);
 }
 
 /** Parses one C# file into the declarations and call sites the graph needs. */
@@ -845,6 +994,7 @@ export function parseCSharpFile(
   relativePath: string,
   source: string,
   locatorNames: Set<string> = DEFAULT_LOCATOR_NAMES,
+  options?: { collectMethodCalls?: boolean },
 ): CSharpFile {
   if (!parser) {
     throw new Error('C# grammar is not loaded; call initCSharpGrammar first.');
@@ -857,7 +1007,11 @@ export function parseCSharpFile(
     types: [],
     hasSyntaxError: tree.rootNode.hasError === true,
   };
-  visitChildren(named(tree.rootNode), file, '', locatorNames);
+  const methodCalls = options?.collectMethodCalls ? [] : undefined;
+  if (methodCalls) {
+    file.methodCalls = methodCalls;
+  }
+  visitChildren(named(tree.rootNode), file, '', locatorNames, methodCalls);
   tree.delete();
   return file;
 }

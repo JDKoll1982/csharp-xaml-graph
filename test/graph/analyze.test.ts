@@ -28,6 +28,37 @@ const edgeKeys = (model: GraphModel): string[] =>
 
 const nodeOf = (model: GraphModel, id: string) => model.nodes.find((node) => node.id === id);
 
+describe('analyzeWorkspace: the workflow listener changes nothing', () => {
+  it('returns the same nodes, edges and findings whether or not a parse listener is attached', async () => {
+    const files = {
+      'App/MainPage.xaml.cs': `namespace App
+{
+    public class MainPage
+    {
+        private Store _store;
+        public void OnSave() { _store.Save(); }
+    }
+}`,
+      'App/Store.cs': `namespace App
+{
+    public class Store
+    {
+        public void Save() { }
+    }
+}`,
+    };
+
+    const plain = await analyze(files);
+    const seen: string[] = [];
+    const watched = await analyze(files, {}, { onCSharpParsed: (file) => seen.push(file.path) });
+
+    expect(seen).toEqual(['App/MainPage.xaml.cs', 'App/Store.cs']);
+    expect(watched.nodes).toEqual(plain.nodes);
+    expect(watched.edges).toEqual(plain.edges);
+    expect(watched.findings).toEqual(plain.findings);
+  });
+});
+
 describe('analyzeWorkspace: declarations and modules', () => {
   it('turns every declared type into a node with its layer, module, kind and location', async () => {
     const model = await analyze({
