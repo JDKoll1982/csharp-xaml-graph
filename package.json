@@ -19,6 +19,7 @@
   ],
   "activationEvents": [
     "onCommand:csharpXamlGraph.show",
+    "onCommand:csharpXamlGraph.showWorkflows",
     "onCommand:csharpXamlGraph.debug",
     "onCommand:csharpXamlGraph.profile.initialize",
     "onCommand:csharpXamlGraph.profile.import",
@@ -36,6 +37,11 @@
       {
         "command": "csharpXamlGraph.refresh",
         "title": "Refresh Dependency Graph",
+        "category": "C#/XAML Graph"
+      },
+      {
+        "command": "csharpXamlGraph.showWorkflows",
+        "title": "Show Logic Workflows",
         "category": "C#/XAML Graph"
       },
       {

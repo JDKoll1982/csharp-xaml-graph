@@ -129,6 +129,7 @@ container gives it, and each type with what it injects, inherits and constructs.
 </ol>
 <div class="actions">
   <button id="show">Show dependency graph</button>
+  <button id="workflows" class="secondary">Show logic workflows</button>
   <button id="reanalyze" class="secondary">Re-analyse now</button>
   <button id="export" class="secondary">Export JSON</button>
   <button id="open-settings" class="secondary">Open VS Code settings</button>
@@ -153,6 +154,12 @@ instead of guessing. It is a file beside the code, so it can be reviewed and com
     <td class="key">Show Dependency Graph</td>
     <td>Command Palette</td>
     <td>Draws the whole workspace and opens the graph panel.</td>
+  </tr>
+  <tr>
+    <td class="key">Show Logic Workflows</td>
+    <td>Command Palette</td>
+    <td>Opens the logic workflows panel: every sequence in the repository, listed by folder and by how it
+        starts, drawn from its first call to its last with each fork labelled.</td>
   </tr>
   <tr>
     <td class="key">Refresh Dependency Graph</td>

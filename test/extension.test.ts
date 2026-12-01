@@ -13,6 +13,7 @@ const extensionRoot = process.cwd();
 const CONTRIBUTED = [
   'csharpXamlGraph.show',
   'csharpXamlGraph.refresh',
+  'csharpXamlGraph.showWorkflows',
   'csharpXamlGraph.debug',
   'csharpXamlGraph.showForSelection',
   'csharpXamlGraph.showForFile',

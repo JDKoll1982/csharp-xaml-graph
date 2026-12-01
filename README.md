@@ -232,6 +232,40 @@ The panel then opens restricted to what you chose: the type, everything within t
 type-level, so a method or field arrives as its declaring type plus the member name, and the
 dependency lines that carry that member are highlighted in white.
 
+## Logic workflows
+
+The graph answers "what depends on what". **Show Logic Workflows** from the Command Palette answers a
+different question: what happens when someone clicks Save.
+
+Its panel lists every sequence in the repository in three cuts: the folder the sequence begins in, how
+it starts (`Command`, `UI event`, `Lifecycle`, `Background`), then the sequence itself. Every branch
+shows its count.
+
+Choosing a sequence draws it top to bottom. Each call into workspace code is a step, followed to the
+end of the workspace and never into framework or package code. Every place the code can go two ways is
+drawn as a fork with both arms labelled: the `if` condition, each `case`, each `catch` with its
+exception type and filter, and an event subscription as an `on` step naming the handler it wires. A
+loop is a repeat marker on its step, not a fork. A call that leaves the workspace is drawn at the
+boundary; a call that cannot be resolved is drawn as unresolved rather than guessed.
+
+The side panel lists every decision point with its file, line, guard and where each arm leads, then
+every risk spot. Choosing a row selects that fork or step on the drawing; choosing a step opens the
+source at its line. **Risky only** narrows both the drawing and the lists to steps the risk rules
+flagged.
+
+Seven risk rules run per step: a catch that swallows the failure, a catch with no type, an async call
+that is never awaited, `async void` outside an event handler, a throw the enclosing `try` cannot catch,
+a placeholder (`NotImplementedException` or `TODO`), and a documented convention the code does not
+follow (`project.nullable-enabled`, `data.no-credentials`, `mvvm.thin-codebehind`).
+
+The limits are deliberate. The walk is static: nothing is executed, instrumented or traced. A step
+is a call, never a data flow. Resolution is by name inside the workspace, so a call whose name two
+types share is drawn unresolved rather than attached to one of them. A sequence is drawn to 300 steps
+and 200 files, and says on screen where it stopped when it hits either. Opening a sequence reads only
+the files it touches and never re-analyses the workspace, so the dependency graph is unaffected. A
+call made while a field is being initialised is not on any sequence path, so it is not drawn: the
+walk begins at a method the application calls, not at the class that owns the field.
+
 ## Export
 
 **Export** in the toolbar opens a flyout: pick a report and a format, then save it. Every report is
@@ -638,6 +672,28 @@ this repository were drawn as view models and read as "view models no view reach
 A profile replaces that list, so a repository that marks its handlers with a `Handler` suffix, or
 calls its view models `Screen`, is read by its own order instead — and still needs no change to this
 extension's source.
+
+## Brainstorming before you build
+
+[`.github/skills/brainstorm/SKILL.md`](.github/skills/brainstorm/SKILL.md) is a project skill that turns
+a vague request into an agreed design before any code is written. It reads the repository first, asks
+one plain question at a time, plays its understanding back, lays out two or three concrete approaches
+with a recommendation, and writes the design to `specs/brainstorms/YYYY-MM-DD-<topic>-design.md`. It
+will not write implementation code until that note is approved; saying "just dive in" opts out and
+names the assumption it proceeds on instead.
+
+The note stays in `specs/brainstorms/`. The hand-off is `/speckit-specify design note: <path>` — the
+file is pointed at, never copied, so there is one version to keep current.
+
+Two integrations keep it inside the spec-kit pipeline:
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| Companion step | `.specify/companion/nodes/brainstorm/_order.yml` | Declares `brainstorm` as a journalable step, so a run records start and finish in `.spec-context.json`. It carries no `after:` because it runs before `specify` and the rail can only place an added step after specify, plan, tasks or implement, so it is journaled but unplaced in the rail. |
+| Workflow overlay | `.specify/workflows/overlays/speckit/brainstorm.yml` | Adds a gate before `specify` in the Full SDD Cycle: `brainstorm` runs the skill, `skip` leaves the run exactly as it was. |
+
+`copilot skill list` should show `brainstorm` under Project skills, and `specify workflow info speckit`
+should list `brainstorm-choice [gate]` and `brainstorm [if]` ahead of `specify`.
 
 ## Tests
 

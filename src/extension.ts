@@ -4,7 +4,14 @@ import type { AnalyzeInput } from './graph/analyze';
 import { analyzeWorkspace } from './graph/analyze';
 import { compileConventions, type CompiledConventions } from './graph/conventions';
 import { collectProjectFiles } from './graph/inspect';
+import type { CSharpFile } from './graph/csharp/parser';
 import type { GraphModel, ProfileEvidence } from './graph/model';
+import type { XamlFile } from './graph/xaml/parser';
+import { parseXamlFile } from './graph/xaml/parser';
+import { buildWorkflowIndex, openSequence, type WorkflowIndexInput } from './workflow/index';
+import type { WorkflowIndex, WorkflowTree } from './workflow/model';
+import { buildTree } from './workflow/tree';
+import { WorkflowPanel } from './webview/workflowPanel';
 import {
   PROFILE_FILE_NAME,
   formatProfile,
@@ -213,10 +220,17 @@ function refusal(problems: ProfileProblem[], profile: RepositoryProfile): string
 
 type ProgressReport = (phase: string, completed: number, total: number) => void;
 
+/** The parsed facts the workflow index is built from, gathered during the one analysis pass. */
+interface WorkflowSources {
+  files: string[];
+  xaml: XamlFile[];
+}
+
 async function buildModel(
   context: vscode.ExtensionContext,
   onProgress?: ProgressReport,
-): Promise<GraphModel> {
+  onCSharpParsed?: (file: CSharpFile) => void,
+): Promise<{ model: GraphModel; sources: WorkflowSources }> {
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (!folder) {
     throw new Error('Open the workspace folder that contains the C# and XAML you want to analyse.');
@@ -240,6 +254,7 @@ async function buildModel(
     progress: onProgress,
     conventions,
     projectFiles: collectProjectFiles(folder.uri.fsPath),
+    onCSharpParsed,
   });
 
   // A profile problem costs a warning, never the graph: what could be read has already been applied,
@@ -248,7 +263,13 @@ async function buildModel(
   if (warning) {
     model.warnings.push(warning);
   }
-  return model;
+  return {
+    model,
+    sources: {
+      files: [...csharp.map((input) => input.path), ...xaml.map((input) => input.path)],
+      xaml: xaml.map((input) => parseXamlFile(input.path, input.text)),
+    },
+  };
 }
 
 /** Shows the picker when a right-click could mean more than one graph, then opens the panel. */
@@ -293,6 +314,10 @@ export function activate(context: vscode.ExtensionContext): void {
   let cached: GraphModel | undefined;
   let cachedAt: number | undefined;
   let invalidated = false;
+  let workflowInput: WorkflowIndexInput | undefined;
+  let workflowIndex: WorkflowIndex | undefined;
+  // Read once per analysis, not once per sequence: project files are not part of any sequence.
+  let workflowProjectText = '';
   const registeredCommands: string[] = [];
 
   /**
@@ -326,9 +351,15 @@ export function activate(context: vscode.ExtensionContext): void {
         GraphPanel.instance()?.showProgress(message, percent, total > 0);
       };
 
-      const model = await buildModel(context, onProgress);
+      const parsed: CSharpFile[] = [];
+      const { model, sources } = await buildModel(context, onProgress, (file) => parsed.push(file));
       // Applied on every analysis, so a reason from the compatibility gate survives a re-analyse.
       applyNotes(model);
+      workflowInput = { files: sources.files, parsed, xaml: sources.xaml };
+      workflowIndex = undefined;
+      workflowProjectText = collectProjectFiles(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '')
+        .map((file) => file.text)
+        .join('\n');
       return model;
     },
   );
@@ -354,6 +385,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if (ANALYSIS_KEYS.some((key) => event.affectsConfiguration(`csharpXamlGraph.${key}`))) {
         cached = undefined;
         cachedAt = undefined;
+        workflowInput = undefined;
+        workflowIndex = undefined;
         invalidated = true;
       }
       void GraphPanel.instance()?.pushSettings();
@@ -387,6 +420,59 @@ export function activate(context: vscode.ExtensionContext): void {
   register('csharpXamlGraph.refresh', async () => {
     const panel = GraphPanel.show(context, loader);
     await panel.refresh(true);
+  });
+
+  /** The workflow index, built once beside the graph model and rebuilt when the analysis changes. */
+  const workflowModel = async (): Promise<WorkflowIndex> => {
+    if (!workflowIndex) {
+      if (!workflowInput) {
+        await loader(false);
+      }
+      workflowIndex = buildWorkflowIndex(workflowInput!);
+    }
+    return workflowIndex;
+  };
+
+  /** Reads one workspace-relative file as utf8, for the on-demand sequence reader. */
+  const readWorkflowFile = async (file: string): Promise<string> => {
+    const current = vscode.workspace.workspaceFolders?.[0];
+    if (!current) {
+      throw new Error('Open the workspace folder that contains the C# and XAML you want to analyse.');
+    }
+    const uri = vscode.Uri.joinPath(current.uri, ...file.split('/'));
+    const bytes = await vscode.workspace.fs.readFile(uri);
+    return Buffer.from(bytes).toString('utf8');
+  };
+
+  register('csharpXamlGraph.showWorkflows', async () => {
+    const current = vscode.workspace.workspaceFolders?.[0];
+    if (!current) {
+      void vscode.window.showWarningMessage('Open the workspace folder that contains the C# and XAML you want to analyse.');
+      return;
+    }
+
+    const state = async (): Promise<{ type: 'state'; tree: WorkflowTree; folder: string; builtAt: number }> => {
+      const index = await workflowModel();
+      return {
+        type: 'state',
+        tree: buildTree(index.entryPoints, index.files),
+        folder: current.name,
+        builtAt: index.analysisAt,
+      };
+    };
+
+    WorkflowPanel.show(context, {
+      state,
+      openSequence: async (id: string) => {
+        const index = await workflowModel();
+        const sequence = await openSequence(index, id, readWorkflowFile, workflowProjectText);
+        return { type: 'sequence', sequence };
+      },
+      refresh: async () => {
+        await loader(true);
+        return state();
+      },
+    });
   });
 
   register('csharpXamlGraph.debug', async () => {
@@ -631,6 +717,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const invalidate = (): void => {
       cached = undefined;
       cachedAt = undefined;
+      workflowInput = undefined;
+      workflowIndex = undefined;
       invalidated = true;
       void GraphPanel.instance()?.refresh(true);
       // The command panel offers Update only once a profile exists, so it has to hear about this.
@@ -686,6 +774,9 @@ export function activate(context: vscode.ExtensionContext): void {
     cached = undefined;
     cachedAt = undefined;
     invalidated = true;
+    workflowInput = undefined;
+    workflowIndex = undefined;
+    workflowProjectText = '';
     await GraphPanel.instance()?.refresh(true);
 
     // The message says what the merge could not carry over, so nothing is dropped without a word.

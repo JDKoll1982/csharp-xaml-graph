@@ -60,10 +60,23 @@ const webview = {
   logLevel: 'info',
 };
 
+/** The Logic Workflows page: its own bundle, sharing only the conventions of the graph client. */
+const workflow = {
+  entryPoints: [join(root, 'src/webview/client/workflow.ts')],
+  outfile: join(root, 'out/webview/workflow.js'),
+  bundle: true,
+  platform: 'browser',
+  format: 'iife',
+  target: 'es2022',
+  sourcemap: true,
+  logLevel: 'info',
+};
+
 function copyAssets() {
   mkdirSync(join(root, 'out/webview'), { recursive: true });
   mkdirSync(join(root, 'media'), { recursive: true });
   copyFileSync(join(root, 'src/webview/client/style.css'), join(root, 'out/webview/style.css'));
+  copyFileSync(join(root, 'src/webview/client/workflow.css'), join(root, 'out/webview/workflow.css'));
 
   const grammar = join(root, 'node_modules/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
   if (!existsSync(grammar)) {
@@ -75,7 +88,7 @@ function copyAssets() {
 copyAssets();
 
 if (watch) {
-  for (const options of [extension, selftest, validate, webview]) {
+  for (const options of [extension, selftest, validate, webview, workflow]) {
     const ctx = await esbuild.context(options);
     await ctx.watch();
   }
@@ -86,5 +99,6 @@ if (watch) {
     esbuild.build(selftest),
     esbuild.build(validate),
     esbuild.build(webview),
+    esbuild.build(workflow),
   ]);
 }

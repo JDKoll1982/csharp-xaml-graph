@@ -19,6 +19,7 @@ import { DEFAULT_GRAPH_SETTINGS, toUnpackedLayout } from '../graph/settings';
  */
 const COMMANDS: Record<string, string> = {
   show: 'csharpXamlGraph.show',
+  workflows: 'csharpXamlGraph.showWorkflows',
   refresh: 'csharpXamlGraph.refresh',
   export: 'csharpXamlGraph.export',
   openSettings: 'csharpXamlGraph.openSettings',
