@@ -83,8 +83,8 @@ Files: none in source; the commits themselves.
 
 **Wave 1:**
 
-- [ ] **T019** [US4] Commit the extension in sections and push · `git`
-- [ ] **T020** [US4] Commit the profile change in the analysed repository and push · `git`
+- [x] **T019** [US4] Commit the extension in sections and push · `git`
+- [x] **T020** [US4] Commit the profile change in the analysed repository and push · `git`
 
 **Checkpoint**: both branches report clean and in sync.
 

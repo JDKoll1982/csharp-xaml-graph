@@ -3,7 +3,7 @@
   "specName": "Extension validation against MTM_Waitlist — specification",
   "branch": "main",
   "currentStep": "converge",
-  "status": "implemented",
+  "status": "completed",
   "history": [
     {
       "step": "specify",
@@ -242,6 +242,22 @@
       "kind": "complete",
       "by": "extension",
       "at": "2026-12-01T12:49:17.398Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T019",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T12:49:52.248Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T020",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T12:49:52.249Z"
     }
   ],
   "telemetryInstanceId": "db91e828-a193-40ad-a0df-85dfa7d189c7",
@@ -490,7 +506,7 @@
       "step": "implement"
     }
   ],
-  "currentTask": "T023",
+  "currentTask": null,
   "task_summaries": {
     "T001": {
       "status": "DONE",
@@ -679,6 +695,22 @@
       "files": [
         "specs/004-extension-validation-mtm-waitlist/validation.md"
       ]
+    },
+    "T019": {
+      "status": "DONE",
+      "did": "Extension committed in five sections and pushed; the analysed repository needed no change and is clean and in sync",
+      "files": [
+        "git"
+      ],
+      "wave": "T019-T020"
+    },
+    "T020": {
+      "status": "DONE",
+      "did": "Extension committed in five sections and pushed; the analysed repository needed no change and is clean and in sync",
+      "files": [
+        "git"
+      ],
+      "wave": "T019-T020"
     }
   },
   "risk": {
