@@ -1,0 +1,26 @@
+id: brainstorm
+extends: speckit
+priority: 10
+enabled: true
+edits:
+- insert_before: specify
+  step:
+    id: brainstorm-choice
+    type: gate
+    message: Brainstorm the design before it becomes a spec?
+    options:
+    - brainstorm
+    - skip
+    on_reject: skip
+- insert_before: specify
+  step:
+    id: brainstorm
+    type: if
+    condition: '{{ steps.brainstorm-choice.output.choice == ''brainstorm'' }}'
+    then:
+    - id: brainstorm-session
+      type: prompt
+      integration: '{{ inputs.integration }}'
+      prompt: 'Read .github/skills/brainstorm/SKILL.md and follow it for this request:
+        {{ inputs.spec }} Ask one question at a time, write the design note under
+        specs/brainstorms/, and stop for approval. Do not write implementation code.'

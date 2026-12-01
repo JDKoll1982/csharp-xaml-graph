@@ -1,0 +1,18 @@
+{
+  "workflow": "companion",
+  "specName": "brainstorms",
+  "branch": "brainstorms",
+  "selectedAt": "2026-12-01T03:08:36.103Z",
+  "currentStep": "specify",
+  "status": "completed",
+  "history": [
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T03:17:17.360Z"
+    }
+  ],
+  "telemetryInstanceId": "4a2c734d-a714-4d44-9747-0b92e958588f"
+}

@@ -1,0 +1,10 @@
+# Declares `.specify/companion/nodes/brainstorm/` as a step the Companion records.
+#
+# No `after:` key on purpose: brainstorm runs *before* `specify`, and the Companion
+# rail can only place a project step after one of specify / plan / tasks / implement.
+# An absent `after:` leaves the step unplaced in the rail while the writer still
+# accepts `--step brainstorm` (known_steps() reads this directory) and journals it
+# into .spec-context.json history.
+#
+# Do not rename this directory: the name is the step id and must match
+# [a-z][a-z0-9-]* and the `name:` in ../../../../.github/skills/brainstorm/SKILL.md.
