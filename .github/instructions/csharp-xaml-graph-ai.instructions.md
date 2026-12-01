@@ -1,0 +1,52 @@
+---
+description: 'Use the C#/XAML Dependency Graph extension tools and CLI to search C#/XAML repositories faster across Dependency, Conventions, and Workflow Logic.'
+applyTo: '**/*.cs,**/*.xaml,**/*.csproj'
+---
+<!-- csharp-xaml-graph: generated AI resource; edits are replaced on the next update. -->
+
+# Fast C#/XAML Repository Search with C#/XAML Dependency Graph
+
+When exploring, searching, or reviewing a C# / XAML / WinUI 3 repository, prefer the
+extension's indexed tools or headless CLI over broad text greps. They give you resolved
+types, XAML bindings, DI registrations, convention violations, and call-chain workflows
+in one call.
+
+## 1. VS Code Language Model Tools (Copilot Chat / Agent Mode)
+
+- `csharpXamlGraph_summary` — Overview of node layers, edge kinds, dependency findings,
+  convention violations, and workflow entry points across the workspace.
+- `csharpXamlGraph_searchTypes` — Search types by name, file, layer (`view`, `viewmodel`,
+  `service`, `model`, `external`), or module, or inspect a type's `hops`-deep dependency
+  neighborhood.
+- `csharpXamlGraph_findings` — Query dependency graph findings (`cycle`, `dead-binding`,
+  `unbound-view`, `unused-type`, `unused-member`).
+- `csharpXamlGraph_conventions` — Query Microsoft-cited convention violations by category,
+  rule, severity, or file.
+- `csharpXamlGraph_workflows` — List/search entry points (`Command`, `UI event`, `Lifecycle`,
+  `Background`) or trace a sequence's steps, decision forks, and risk spots.
+- `csharpXamlGraph_auditSnapshot` — Collect findings from all 3 features (dependency,
+  conventions, workflow logic) in one snapshot for codebase validation.
+
+## 2. Headless CLI (Terminal / Copilot CLI)
+
+If `out/query.js` is available (either in this repo or in the installed extension folder),
+run it directly against any checkout path:
+
+```bash
+node out/query.js <repo-path> --summary
+node out/query.js <repo-path> --search <term> [--layer view|viewmodel|service|model|external] [--limit 25]
+node out/query.js <repo-path> --type <TypeName> [--hops 2]
+node out/query.js <repo-path> --findings [--kind cycle|dead-binding|unbound-view|unused-type|unused-member] [--severity high|medium|low]
+node out/query.js <repo-path> --conventions [--category naming|layout|async|xaml|mvvm|dependency-injection|data|project] [--rule <substr>] [--file <substr>]
+node out/query.js <repo-path> --workflows [--query <term>]
+node out/query.js <repo-path> --sequence <id-or-label>
+node out/query.js <repo-path> --validate-all [--out csharp-xaml-graph.snapshot.json]
+```
+
+## 3. Validating Findings Against the Codebase
+
+When asked to validate the extension's findings, use the `csharp-xaml-graph-validate` skill
+(or `.github/prompts/csharp-xaml-graph-validate.prompt.md`): verify each reported finding
+against the actual C#/XAML files across **all three features** and write a report of any
+false findings. Do **not** investigate why the extension failed—only report **where** it
+failed so the extension can be updated.
