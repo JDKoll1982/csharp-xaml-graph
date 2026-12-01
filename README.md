@@ -210,6 +210,20 @@ container registers, a red ring marks a cycle, and an amber dashed ring marks a 
 The **Legend** button opens a panel that shows every shape, ring and line with the same swatches the
 canvas uses.
 
+## Moving around the graph
+
+| Control | What it does |
+| --- | --- |
+| **Find Path to...** | On a type's right-click menu. The next type you click becomes the target: the shortest directed route between them is highlighted and everything off it fades. `Esc`, or **Show everything** in the focus bar, clears it. |
+| **Back** / **Forward** | Return to the view you were in, pan and zoom included. `Alt+Left` and `Alt+Right` do the same. |
+| **Arrow keys** | With a type selected, `Down` follows a dependency, `Up` follows a caller, and `Left`/`Right` step between the types it is linked to. `Enter` opens the source, `Space` hides or shows the details pane. |
+| **Sync with editor** | Follows the cursor: move into a type and the graph focuses it. Off by default, and it does nothing for a file the graph has not read. |
+| **Changed in Git only** | Narrows the graph to the types your working-tree changes touch. Every changed type also carries a **Changed in Git** badge. Without Git, nothing is badged and nothing is reported. |
+
+Each type's details pane also carries a short read-only excerpt of its source, centred on the
+declaration, so a hop does not cost a trip to the editor. **Copy AI Fix Prompt** on a finding copies a
+Markdown prompt naming the file, the line, the edges involved and the rules in force.
+
 ## Show the graph for one thing
 
 Right-click in a C# or XAML file and choose one of two commands.
@@ -262,8 +276,18 @@ arm leads, and the **Risks** tab lists every risk spot, naming how many spots be
 current filter hides. Choosing a row selects that record everywhere; a single click selects a step and a
 double click opens its source at the line.
 
-### Reading modes
+### Quick fixes and the copied prompt
 
+Four convention violations have one deterministic correction, so the editor offers it as a quick fix
+(`Ctrl+.`) on the reported line: a private field missing its `_` prefix, an asynchronous method missing
+its `Async` suffix, a block-scoped namespace where a file-scoped one is the convention, and a raw XAML
+colour where the file defines a matching theme resource. Nothing else is offered, because a guessed
+replacement is worse than none.
+
+Every other finding is answered with **Copy AI Fix Prompt**, which copies a Markdown prompt naming the
+file, the line, the edges or guard involved, and the rules in force.
+
+### Reading modes
 One sequence can be read four ways. The **View** selector in the toolbar switches between them, and the
 selection, the search text and the kind filter follow you across.
 
@@ -594,6 +618,23 @@ does not exist, the prompt goes to the clipboard instead and the notification sa
 it. The extension never calls a model itself.
 
 ### The file, by hand
+
+A repository can also record the findings it has decided to live with, so a deliberate deviation is
+auditable rather than invisible:
+
+```json
+{
+  "findings": {
+    "exemptions": [
+      { "rule": "cycle", "file": "App.xaml.cs", "reason": "the compositions root builds the page" },
+      { "rule": "data.no-credentials", "file": "Startup/Profile.cs", "line": 90, "reason": "a template, reviewed" }
+    ]
+  }
+}
+```
+
+A suppressed finding is still reported, marked `suppressed` with the reason beside it. An exception that
+matches nothing is named as unused, so a stale decision is visible.
 
 This is a complete example for a repository whose services end in `Handler`, whose view models live in
 a `Screens` folder, and whose registrations run through a `Wire<TScreen, TPage>()` call:
