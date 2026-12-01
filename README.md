@@ -254,14 +254,48 @@ exception type and filter, and an event subscription as an `on` step naming the 
 loop is a repeat marker on its step, not a fork. A call that leaves the workspace is drawn at the
 boundary; a call that cannot be resolved is drawn as unresolved rather than guessed.
 
-The side panel lists every decision point with its file, line, guard and where each arm leads, then
-every risk spot. Choosing a row selects that fork or step on the drawing; choosing a step opens the
-source at its line.
+The side panel carries an inspector above two tabs. The inspector describes whatever is selected: the
+full type and method where the call site named them, the exact file and line, the boundary, unresolved,
+repeat and caller flags, and every risk spot attached to that step; a decision shows its guard and each
+arm's target. The **Decisions** tab lists every decision point with its file, line, guard and where each
+arm leads, and the **Risks** tab lists every risk spot, naming how many spots belong to steps the
+current filter hides. Choosing a row selects that record everywhere; a single click selects a step and a
+double click opens its source at the line.
+
+### Reading modes
+
+One sequence can be read four ways. The **View** selector in the toolbar switches between them, and the
+selection, the search text and the kind filter follow you across.
+
+- **Flow** is the default drawing. A stretch of the sequence can stand behind one card: an event
+  handler's body, a step the walk marked as a repeat, or four or more consecutive steps that share both
+  a file and a declaring type without crossing a branch arm. Each card states its step, file, decision
+  and risk counts, and opening it restores every original step in its original order. Nothing is grouped
+  because two names look alike, so a card never invents a phase the analysis did not record. The strip
+  above the canvas counts the entry point, the steps, the decisions, the unresolved and boundary calls
+  and the risks; choosing a figure filters to it. **Show all steps** opens every card again.
+- **Trace** lists one numbered row per record in walk order: a short name, its kind, its exact file and
+  line, and only the flags it actually carries. A decision sits above the step that opens its first arm
+  and states each arm's target, saying "unknown step" where the model recorded none. **Next step**,
+  **Previous step**, **Next decision** and **Next risk** move through the sequence, and **Open source**
+  opens the selected record.
+- **Decisions** makes decisions the structure. Each recorded decision shows its guard and its arms, a
+  stretch between decisions stands as one row that opens to its exact steps, and the focus choices
+  **All paths**, **Risk paths**, **Unresolved or boundary** and **Clean path** filter through the same
+  presets the **Kinds** flyout uses. **Show complete sequence** returns to Flow with the same selection.
+- **Sequence** draws one lane per declaring type the calls actually named, with the next call in walk
+  order as a message and an arrow only when both ends are known. A call whose owner is unknown joins a
+  lane named by its file rather than a guessed type, and an unresolved or boundary call keeps that
+  state instead of gaining a destination.
+
+Every mode reports the same figures for the same projection, and no mode claims to know anything the
+static walk did not record.
 
 **The view is customizable in the same way the dependency graph is.** The toolbar carries a search box
 that narrows the tree by sequence or step name and highlights matching steps on the drawing; Layout,
 Groups, Density and Labels; a **Dim others** box that fades every step not linked to the selected one;
-and buttons for **Kinds**, **Legend**, **Fit**, **Hide details** and **Export**.
+and buttons for **Kinds**, **Legend**, **Fit**, **Hide details** and **Export**. In a narrow panel the
+side column becomes a drawer over the view rather than squeezing it.
 
 **Layout** offers six arrangements in four option groups: *Layered* (down, the default, or right),
 *Free* (force), *Rings* (radial or circle) and *Plain* (grid). Every option carries the same sentence

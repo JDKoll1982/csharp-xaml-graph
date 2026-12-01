@@ -1,0 +1,1266 @@
+{
+  "workflow": "companion",
+  "specName": "Logic Workflows — Multiple Views over One Static Sequence",
+  "branch": "refactor-workflow-logic",
+  "currentStep": "converge",
+  "status": "completed",
+  "history": [
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T13:57:14.999Z"
+    },
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T13:59:13.536Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T13:59:23.387Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:02:33.129Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T14:03:31.059Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:04:29.757Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T14:04:40.192Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:06:50.936Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:07:21.908Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:08:42.414Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:08:42.845Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:08:47.539Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:09:45.573Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:13:33.462Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T008",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:13:33.463Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T009",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:13:33.464Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T014",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.009Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T015",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.010Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.176Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T011",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.176Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T016",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.407Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T012",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.604Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T017",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:51.860Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T013",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:21:52.058Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T018",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:03.736Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T019",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:03.736Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T020",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:04.170Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T021",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:04.170Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T022",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:04.617Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T023",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:09.095Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T024",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:09.096Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T025",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:09.514Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T026",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:09.940Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T027",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:14.076Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T028",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:14.077Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T029",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:14.532Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T030",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:22:15.007Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T031",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:34:04.828Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T032",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:34:04.829Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T033",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:34:05.250Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T034",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:34:05.652Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T14:34:05.738Z"
+    },
+    {
+      "step": "converge",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:01:55.347Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T035",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:02:47.977Z"
+    },
+    {
+      "step": "converge",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T15:03:43.564Z"
+    }
+  ],
+  "telemetryInstanceId": "54bef95f-11bb-4ef7-ac05-4a9237298e07",
+  "request": "[C# XAML Graph Visualization Concepts.png](file:///c%3A/Users/jkoll/source/repos/csharp-xaml-graph/major_refactor/images/workflow_logic/C%23%20XAML%20Graph%20Visualization%20Concepts.png) [C# XAML Graph Visualization Options (1).png](file:///c%3A/Users/jkoll/source/repos/csharp-xaml-graph/major_refactor/images/workflow_logic/C%23%20XAML%20Graph%20Visualization%20Options%20%281%29.png) [C# XAML Graph Visualization Options.png](file:///c%3A/Users/jkoll/source/repos/csharp-xaml-graph/major_refactor/images/workflow_logic/C%23%20XAML%20Graph%20Visualization%20Options.png) [csharp-xaml-graph-visualization-proposals.md](file:///c%3A/Users/jkoll/source/repos/csharp-xaml-graph/major_refactor/images/workflow_logic/csharp-xaml-graph-visualization-proposals.md) [VS Code C# Logic Workflow Graph.png](file:///c%3A/Users/jkoll/source/repos/csharp-xaml-graph/major_refactor/images/workflow_logic/VS%20Code%20C%23%20Logic%20Workflow%20Graph.png) fully refactor the workflow logic feature to following the following workflows",
+  "unattended": true,
+  "expectations": [
+    "No runtime tracing, profiling, or claims about execution order beyond the static walk.",
+    "No new analysis pass, and no change to entry-point discovery, call resolution, or risk rules.",
+    "No change to the dependency-graph or conventions views.",
+    "No new graph or charting library.",
+    "No redesign of the sequence picker tree or the folder, kind, sequence hierarchy."
+  ],
+  "context": [
+    "area: src/workflow/model.ts, walk.ts, detail.ts, decisions.ts (drawn sequence projection and step/decision identity)",
+    "area: src/webview/client/workflow.ts, workflowCanvas.ts, workflowStyle.ts, workflow.css, workflowTree.ts, workflowDecisions.ts, workflowRisks.ts",
+    "area: src/webview/workflowHtml.ts and workflowPanel.ts (markup ids and host to webview message protocol)",
+    "area: test/workflow and test/webview (vitest jsdom, real cytoscape in support harness, inline C# sources as fixtures)",
+    "constraint: static analysis only, preserve unresolved, boundary, repeat and truncation facts",
+    "constraint: no new runtime dependency, reuse Cytoscape and VS Code theme variables",
+    "constraint: coverage thresholds lines 94 statements 94 branches 85 functions 94 must not be lowered"
+  ],
+  "coverage": {
+    "FR-001": {
+      "title": "Four view modes Flow, Trace, Decisions, Sequence with Flow default",
+      "tasks": [
+        "T004",
+        "T005",
+        "T006",
+        "T009"
+      ],
+      "tests": [
+        "test/webview/workflowModes.test.ts",
+        "test/webview/workflowStyle.test.ts"
+      ]
+    },
+    "FR-002": {
+      "title": "All modes project one selected sequence and keep selection and filters",
+      "tasks": [
+        "T004",
+        "T009",
+        "T018"
+      ],
+      "tests": [
+        "test/webview/workflowModes.test.ts"
+      ]
+    },
+    "FR-003": {
+      "title": "Flow collapses only defensible groups and never infers phases",
+      "tasks": [
+        "T010",
+        "T012",
+        "T013"
+      ],
+      "tests": [
+        "test/workflow/viewsFlow.test.ts"
+      ]
+    },
+    "FR-004": {
+      "title": "Group card counts and lossless expand and collapse",
+      "tasks": [
+        "T010",
+        "T012",
+        "T013"
+      ],
+      "tests": [
+        "test/webview/workflowRenderers.test.ts",
+        "test/webview/workflowFlow.test.ts"
+      ]
+    },
+    "FR-005": {
+      "title": "Decisions distinct from steps with arm labels and model-only rejoins",
+      "tasks": [
+        "T010",
+        "T012",
+        "T013"
+      ],
+      "tests": [
+        "test/webview/workflowPath.test.ts"
+      ]
+    },
+    "FR-006": {
+      "title": "Unresolved boundary repeat risk distinguishable without colour",
+      "tasks": [
+        "T010",
+        "T012",
+        "T014",
+        "T016"
+      ],
+      "tests": [
+        "test/webview/workflowRenderers.test.ts",
+        "test/webview/workflowTrace.test.ts"
+      ]
+    },
+    "FR-007": {
+      "title": "Clickable overview strip metrics",
+      "tasks": [
+        "T006",
+        "T010",
+        "T012",
+        "T013"
+      ],
+      "tests": [
+        "test/webview/workflowControls.test.ts"
+      ]
+    },
+    "FR-008": {
+      "title": "Show all steps restores full expansion",
+      "tasks": [
+        "T013"
+      ],
+      "tests": [
+        "test/webview/workflowControls.test.ts"
+      ]
+    },
+    "FR-009": {
+      "title": "Trace numbered rows in walk order with essential badges",
+      "tasks": [
+        "T014",
+        "T016",
+        "T017"
+      ]
+    },
+    "FR-010": {
+      "title": "Trace expands handler steps and inline decisions",
+      "tasks": [
+        "T014",
+        "T016",
+        "T017"
+      ]
+    },
+    "FR-011": {
+      "title": "Trace inspector with type, location, flags, counts, risks",
+      "tasks": [
+        "T020"
+      ]
+    },
+    "FR-012": {
+      "title": "Trace navigation and open source actions",
+      "tasks": [
+        "T014",
+        "T016",
+        "T017"
+      ]
+    },
+    "FR-013": {
+      "title": "Decisions and risks as compact tabs with counts and selection",
+      "tasks": [
+        "T015",
+        "T019",
+        "T021",
+        "T022"
+      ]
+    },
+    "FR-014": {
+      "title": "Decisions branch-first structure with linear segments",
+      "tasks": [
+        "T023",
+        "T025",
+        "T026"
+      ]
+    },
+    "FR-015": {
+      "title": "Path segments retain and expand original steps in order",
+      "tasks": [
+        "T023",
+        "T025",
+        "T026"
+      ]
+    },
+    "FR-016": {
+      "title": "Decisions show only model facts, unknown targets, loops as repeats",
+      "tasks": [
+        "T014",
+        "T023",
+        "T025",
+        "T026"
+      ]
+    },
+    "FR-017": {
+      "title": "Decisions path focus choices agree across modes",
+      "tasks": [
+        "T023",
+        "T025",
+        "T026"
+      ]
+    },
+    "FR-018": {
+      "title": "Sequence lanes per verified declaring type with file fallback",
+      "tasks": [
+        "T027",
+        "T029",
+        "T030"
+      ]
+    },
+    "FR-019": {
+      "title": "Sequence arrows only when both participants known",
+      "tasks": [
+        "T027",
+        "T029",
+        "T030"
+      ]
+    },
+    "FR-020": {
+      "title": "Sequence fragments for branches, exceptions, loops, subscriptions",
+      "tasks": [
+        "T027",
+        "T029",
+        "T030"
+      ]
+    },
+    "FR-021": {
+      "title": "Every aggregate retains original step and decision ids",
+      "tasks": [
+        "T010",
+        "T012",
+        "T023",
+        "T025",
+        "T027",
+        "T029"
+      ]
+    },
+    "FR-022": {
+      "title": "Selection synchronized across all views",
+      "tasks": [
+        "T004",
+        "T009",
+        "T018",
+        "T020",
+        "T026"
+      ]
+    },
+    "FR-023": {
+      "title": "Source reveal through existing editor path",
+      "tasks": [
+        "T009",
+        "T020"
+      ]
+    },
+    "FR-024": {
+      "title": "Search highlights across views with consistent counts",
+      "tasks": [
+        "T018",
+        "T019",
+        "T022"
+      ]
+    },
+    "FR-025": {
+      "title": "Keyboard activation, escape and visible focus",
+      "tasks": [
+        "T015",
+        "T017"
+      ]
+    },
+    "FR-026": {
+      "title": "Light and dark themes and narrow and wide panel layouts",
+      "tasks": [
+        "T008",
+        "T031"
+      ]
+    },
+    "FR-027": {
+      "title": "Static analysis framing preserved",
+      "tasks": [
+        "T002",
+        "T003",
+        "T007"
+      ]
+    },
+    "FR-028": {
+      "title": "Export output unchanged unless separately tested",
+      "tasks": [
+        "T032"
+      ]
+    },
+    "FR-029": {
+      "title": "No new runtime dependency",
+      "tasks": [
+        "T001",
+        "T034"
+      ]
+    },
+    "FR-030": {
+      "title": "Same-name calls at distinct sites stay distinct",
+      "tasks": [
+        "T027",
+        "T029"
+      ]
+    }
+  },
+  "classification": {
+    "projectedFiles": 14,
+    "projectedTasks": 30,
+    "scopeSignal": "larger",
+    "verdict": "oversized"
+  },
+  "intent": "Refactor the Logic Workflows panel into four evidence-preserving views over one static sequence",
+  "size": "oversized",
+  "planBlocks": [
+    "calls",
+    "states",
+    "screens"
+  ],
+  "planBlocksPicked": [
+    "calls",
+    "states",
+    "screens"
+  ],
+  "verified": [
+    {
+      "what": "plan blocks check out",
+      "command": "python3 .specify/extensions/companion/scripts/check_plan.py --feature-dir specs/005-workflow-visualization-modes --strict",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 0.1,
+      "result": "[plan-check] plan.md: 3 call paths, 15 lines, 2 screens, 21 parts, 2 state blocks (6 states). Every cited file and line checks out."
+    },
+    {
+      "what": "handler expansion on the real page",
+      "result": "opening a Flow handler card expands the same step the canvas draws, and Show all steps opens every handler"
+    },
+    {
+      "what": "requirement check against the diff",
+      "result": "a fresh worker reviewed FR-001..FR-030, found no missing requirement and 12 at-risk ones; each was closed with code plus a test"
+    },
+    {
+      "what": "behaviour preserved on the sample checkout",
+      "result": "validate reads 1107 types, 84 links and 1 finding, identical to the recorded baseline"
+    },
+    {
+      "what": "types",
+      "command": "npm run typecheck",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 0.8,
+      "result": "> csharp-xaml-graph@0.8.2 typecheck · > tsc --noEmit && tsc -p tsconfig.test.json",
+      "commit": "8d78722",
+      "tree": "78b2cd0af0b99139d7b44b2cfb1756ff982ba86b"
+    },
+    {
+      "what": "tests",
+      "command": "npx vitest run --silent",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 33.2,
+      "result": "   Duration  32.44s (tests 61%, environment 37%, import 1%, setup 1%) ·     Isolate  81 workers spawned Â· ~955ms startup each (spawn + environment, per file) ·              at least ~3.12s faster with isolate: false â€” reuses workers across files instead of one per file",
+      "commit": "8d78722",
+      "tree": "85e18d18b1e06a8b97edbc211e21e01f3af045a0"
+    },
+    {
+      "what": "coverage",
+      "command": "npx vitest run --coverage --silent",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 39.5,
+      "result": "Functions    : 95.03% ( 1780/1873 ) · Lines        : 94.64% ( 8809/9307 ) · ================================================================================",
+      "commit": "8d78722",
+      "tree": "71b7d12a10bc01a3c5ecf9cd70205e3892d0f254"
+    },
+    {
+      "what": "selftest",
+      "command": "npm run selftest",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 5.6,
+      "result": "  out\\selftest.js      1.5mb ·   out\\selftest.js.map  2.9mb · Done in 111ms",
+      "commit": "8d78722",
+      "tree": "22b1a712a9a8273142f08b545fbd4d0d9e6fe816"
+    },
+    {
+      "what": "validate",
+      "command": "node out/validate.js ../MTM_Waitlist --expected specs/004-extension-validation-mtm-waitlist/expected/mtm-waitlist.json",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 3.0,
+      "result": "findings: 1 · by finding kind: cycle=1 · record: C:\\Users\\jkoll\\source\\repos\\csharp-xaml-graph\\specs\\004-extension-validation-mtm-waitlist\\expected\\mtm-waitlist.json",
+      "commit": "8d78722",
+      "tree": "bb5f186e76f75e84350d0a5713cb5f0e63b3fa02"
+    },
+    {
+      "what": "tests-after-review",
+      "command": "npx vitest run --silent",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 30.4,
+      "result": "   Duration  29.62s (tests 57%, environment 41%, import 1%, transform 1%) ·     Isolate  81 workers spawned Â· ~1.12s startup each (spawn + environment, per file) ·              at least ~3.65s faster with isolate: false â€” reuses workers across files instead of one per file",
+      "commit": "8d78722",
+      "tree": "a324551775ed9d0c2b35da15e78ebafc50acc750"
+    },
+    {
+      "what": "coverage-after-review",
+      "command": "npx vitest run --coverage --silent",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 39.3,
+      "result": "Functions    : 94.94% ( 1786/1881 ) · Lines        : 94.61% ( 8820/9322 ) · ================================================================================",
+      "commit": "8d78722",
+      "tree": "ce6993b907f4b6dc3acc7ac8a5072f724cdceec0"
+    },
+    {
+      "what": "selftest-after-review",
+      "command": "npm run selftest",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 5.9,
+      "result": "  out\\selftest.js      1.5mb ·   out\\selftest.js.map  2.9mb · Done in 221ms",
+      "commit": "8d78722",
+      "tree": "61e1a7239630b5da87b30be79290db03fc79784f"
+    },
+    {
+      "what": "validate-after-review",
+      "command": "node out/validate.js ../MTM_Waitlist --expected specs/004-extension-validation-mtm-waitlist/expected/mtm-waitlist.json",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 3.2,
+      "result": "findings: 1 · by finding kind: cycle=1 · record: C:\\Users\\jkoll\\source\\repos\\csharp-xaml-graph\\specs\\004-extension-validation-mtm-waitlist\\expected\\mtm-waitlist.json",
+      "commit": "8d78722",
+      "tree": "d5588fab9fb8cfb9efa4205b069dfdc03a4345c4"
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "Add src/workflow/views.ts with four pure projections over one DrawnSequence",
+      "why": "keeps every rule about what may be shown in the headless layer the constitution requires and lets each view be tested from literals",
+      "rejected": "four walkers, or view logic inside the webview client",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Add optional declaringType to DrawnStep, copied from MethodCall.ownerType where the call is created",
+      "why": "the value is already parsed and discarded; the swimlane view has nothing else to read",
+      "rejected": "reconstructing ownership from typeFiles or from labels",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Add kind to DrawnFork and leave loops as a repeat marker with no extent",
+      "why": "fork kind is a parsed fact the walk drops; loop bounds are genuinely absent and inventing them would break the evidence rule",
+      "rejected": "recording loop start and end in the walk",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Lift selection into page state and switch the canvas to select on click, reveal on double click",
+      "why": "cross-view selection is impossible while the canvas owns the value, and dbltap is already used elsewhere in the extension",
+      "rejected": "a selection store threaded through every renderer",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Collapse only handler children, recorded repeats, and runs of four or more consecutive steps sharing file and declaring type",
+      "why": "each rests on a recorded fact, which is what the spec forbids guessing around",
+      "rejected": "grouping by label prefix or inferred phases",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Map the four Decisions focus labels onto the existing kind presets",
+      "why": "one filter vocabulary keeps counts consistent across modes",
+      "rejected": "renaming the presets and breaking the Kinds flyout copy",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Counts describe the visible projection and the Risks tab names how many spots belong to hidden steps",
+      "why": "counts must describe what is on screen without letting a filter imply a clean sequence",
+      "rejected": "filtering findings out with their steps",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "Narrow panels turn the side column into a drawer under the existing Hide details control",
+      "why": "no new toolbar row and no squeezed outline",
+      "rejected": "a toolbar tab, which competes with the mode selector",
+      "by": "agent",
+      "at": "2026-12-01T14:02:25.801Z"
+    },
+    {
+      "decision": "An ownership card is closed by its own id, a handler card is closed when its on step is not open",
+      "why": "one fact per card, so the rail and the canvas can never disagree about what is hidden",
+      "rejected": "two independent sets and a translation layer",
+      "by": "agent",
+      "at": "2026-12-01T14:44:05.897Z"
+    },
+    {
+      "decision": "Search selects the first matching record in the visible projection",
+      "why": "the requirement says search navigates, and selection is already the page-wide navigation verb",
+      "rejected": "a second next-match cursor that no other surface would follow",
+      "by": "agent",
+      "at": "2026-12-01T14:44:05.897Z"
+    },
+    {
+      "decision": "A lane arrow points at the next record the walk drew, and only when both ends name a declaring type",
+      "why": "the drawn model carries no callee id, and a file-named lane is not a participant",
+      "rejected": "guessing a callee from the file name",
+      "by": "agent",
+      "at": "2026-12-01T14:44:05.897Z"
+    },
+    {
+      "decision": "Fragment chips render above the first step they cover",
+      "why": "a chip detached at the top of the view does not say which steps it encloses",
+      "rejected": "a separate fragments list",
+      "by": "agent",
+      "at": "2026-12-01T14:44:05.897Z"
+    },
+    {
+      "decision": "Carry the callee's first drawn step on DrawnStep instead of inferring it from walk adjacency",
+      "why": "two independent reviews showed the adjacency rule draws arrows the model never recorded; the walk already knows the answer at the moment it walks the body",
+      "rejected": "keeping adjacency and documenting the inaccuracy",
+      "by": "agent",
+      "at": "2026-12-01T15:01:48.948Z"
+    },
+    {
+      "decision": "Emit a decision exactly once, at its first arm that drew a step, and state an unopened decision at the end",
+      "why": "both reviews found duplicate decision nodes for multi-arm forks and silent drops for forks whose arms drew nothing",
+      "rejected": "one row per arm, which broke the identity the panels select by",
+      "by": "agent",
+      "at": "2026-12-01T15:01:48.948Z"
+    }
+  ],
+  "step_summaries": {
+    "plan": {
+      "summary": "Planned four evidence-preserving projections with two additive model fields and one page-level selection",
+      "key_finding": "the walk discards the declaring type and the fork kind it has already parsed, which is the only model change the views need"
+    },
+    "tasks": {
+      "summary": "34 tasks across Setup, Foundational, four story phases plus the cross-view phase, and Polish, each laid out in waves with one owner per file"
+    },
+    "implement": {
+      "summary": "Four reading modes over one static sequence, reviewed twice and fixed, with 1632 tests and every gate green"
+    }
+  },
+  "approach": "Add views.ts projecting one DrawnSequence into groups, trace rows, path nodes and lanes; populate declaringType and fork kind in the walk; hold mode and selection in page state; render four modes into the existing webview shell with a narrow-panel drawer.",
+  "currentTask": null,
+  "task_summaries": {
+    "T002": {
+      "status": "DONE",
+      "did": "Added the two model fields and view-data types, shared projection helpers, page state, style tables and the shell markup",
+      "files": [
+        "src/workflow/model.ts",
+        "src/workflow/views/shared.ts",
+        "src/webview/client/workflowState.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/workflowHtml.ts"
+      ],
+      "wave": "T002-T006"
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Added the two model fields and view-data types, shared projection helpers, page state, style tables and the shell markup",
+      "files": [
+        "src/workflow/model.ts",
+        "src/workflow/views/shared.ts",
+        "src/webview/client/workflowState.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/workflowHtml.ts"
+      ],
+      "wave": "T002-T006"
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added the two model fields and view-data types, shared projection helpers, page state, style tables and the shell markup",
+      "files": [
+        "src/workflow/model.ts",
+        "src/workflow/views/shared.ts",
+        "src/webview/client/workflowState.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/workflowHtml.ts"
+      ],
+      "wave": "T002-T006"
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Added the two model fields and view-data types, shared projection helpers, page state, style tables and the shell markup",
+      "files": [
+        "src/workflow/model.ts",
+        "src/workflow/views/shared.ts",
+        "src/webview/client/workflowState.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/workflowHtml.ts"
+      ],
+      "wave": "T002-T006"
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Added the two model fields and view-data types, shared projection helpers, page state, style tables and the shell markup",
+      "files": [
+        "src/workflow/model.ts",
+        "src/workflow/views/shared.ts",
+        "src/webview/client/workflowState.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/workflowHtml.ts"
+      ],
+      "wave": "T002-T006"
+    },
+    "T001": {
+      "status": "DONE",
+      "did": "Baseline gates: tsc clean, 66 files and 1453 tests passing before any change",
+      "files": [
+        "none"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Walk now keeps the declaring type and fork kind; the stylesheet lays out four hosts, tabs and the narrow drawer; the page shell dispatches by mode and holds one selection",
+      "files": [
+        "src/workflow/walk.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/client/workflowCanvas.ts",
+        "src/webview/client/workflow.css",
+        "src/webview/client/workflowState.ts",
+        "test/webview/workflowPage.test.ts",
+        "test/workflow/decisions.test.ts",
+        "test/workflow/export.test.ts",
+        "test/workflow/filterKinds.test.ts"
+      ],
+      "wave": "T007-T009"
+    },
+    "T008": {
+      "status": "DONE",
+      "did": "Walk now keeps the declaring type and fork kind; the stylesheet lays out four hosts, tabs and the narrow drawer; the page shell dispatches by mode and holds one selection",
+      "files": [
+        "src/workflow/walk.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/client/workflowCanvas.ts",
+        "src/webview/client/workflow.css",
+        "src/webview/client/workflowState.ts",
+        "test/webview/workflowPage.test.ts",
+        "test/workflow/decisions.test.ts",
+        "test/workflow/export.test.ts",
+        "test/workflow/filterKinds.test.ts"
+      ],
+      "wave": "T007-T009"
+    },
+    "T009": {
+      "status": "DONE",
+      "did": "Walk now keeps the declaring type and fork kind; the stylesheet lays out four hosts, tabs and the narrow drawer; the page shell dispatches by mode and holds one selection",
+      "files": [
+        "src/workflow/walk.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/client/workflowCanvas.ts",
+        "src/webview/client/workflow.css",
+        "src/webview/client/workflowState.ts",
+        "test/webview/workflowPage.test.ts",
+        "test/workflow/decisions.test.ts",
+        "test/workflow/export.test.ts",
+        "test/workflow/filterKinds.test.ts"
+      ],
+      "wave": "T007-T009"
+    },
+    "T014": {
+      "status": "DONE",
+      "did": "Wrote the Trace projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsTrace.test.ts",
+        "test/webview/workflowTrace.test.ts"
+      ],
+      "wave": "T014-T015"
+    },
+    "T015": {
+      "status": "DONE",
+      "did": "Wrote the Trace projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsTrace.test.ts",
+        "test/webview/workflowTrace.test.ts"
+      ],
+      "wave": "T014-T015"
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Wrote the Flow projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsFlow.test.ts",
+        "test/webview/workflowFlow.test.ts"
+      ],
+      "wave": "T010-T011"
+    },
+    "T011": {
+      "status": "DONE",
+      "did": "Wrote the Flow projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsFlow.test.ts",
+        "test/webview/workflowFlow.test.ts"
+      ],
+      "wave": "T010-T011"
+    },
+    "T016": {
+      "status": "DONE",
+      "did": "projectTrace numbers rows in walk order, shares a decision's number with its opening step and nests handler rows at depth one",
+      "files": [
+        "src/workflow/views/trace.ts"
+      ]
+    },
+    "T012": {
+      "status": "DONE",
+      "did": "projectFlow groups only handler bodies, repeats and four-step ownership runs, with per-card counts and a canvas map that drops closed members",
+      "files": [
+        "src/workflow/views/flow.ts"
+      ]
+    },
+    "T017": {
+      "status": "DONE",
+      "did": "Trace outline renders numbered buttons with badges, inline arms and selection into the shared pipeline",
+      "files": [
+        "src/webview/client/workflowTrace.ts"
+      ]
+    },
+    "T013": {
+      "status": "DONE",
+      "did": "Flow rail renders group cards with counts, toggles them in place and reports the collapsed sequence to the canvas",
+      "files": [
+        "src/webview/client/workflowFlow.ts"
+      ]
+    },
+    "T018": {
+      "status": "DONE",
+      "did": "Wrote the mode-switch and tab tests first, failing",
+      "files": [
+        "test/webview/workflowModes.test.ts",
+        "test/webview/workflowTabs.test.ts"
+      ],
+      "wave": "T018-T019"
+    },
+    "T019": {
+      "status": "DONE",
+      "did": "Wrote the mode-switch and tab tests first, failing",
+      "files": [
+        "test/webview/workflowModes.test.ts",
+        "test/webview/workflowTabs.test.ts"
+      ],
+      "wave": "T018-T019"
+    },
+    "T020": {
+      "status": "DONE",
+      "did": "Shared inspector names the record, its type, location, flags and risks, and says when a filter hides the selection; decisions tab carries counts and selection",
+      "files": [
+        "src/webview/client/workflowInspector.ts",
+        "src/webview/client/workflowDecisions.ts"
+      ],
+      "wave": "T020-T021"
+    },
+    "T021": {
+      "status": "DONE",
+      "did": "Shared inspector names the record, its type, location, flags and risks, and says when a filter hides the selection; decisions tab carries counts and selection",
+      "files": [
+        "src/webview/client/workflowInspector.ts",
+        "src/webview/client/workflowDecisions.ts"
+      ],
+      "wave": "T020-T021"
+    },
+    "T022": {
+      "status": "DONE",
+      "did": "Risks tab renders rows as buttons and names the spots a filter hides",
+      "files": [
+        "src/webview/client/workflowRisks.ts"
+      ]
+    },
+    "T023": {
+      "status": "DONE",
+      "did": "Wrote the Decisions projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsPaths.test.ts",
+        "test/webview/workflowPath.test.ts"
+      ],
+      "wave": "T023-T024"
+    },
+    "T024": {
+      "status": "DONE",
+      "did": "Wrote the Decisions projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsPaths.test.ts",
+        "test/webview/workflowPath.test.ts"
+      ],
+      "wave": "T023-T024"
+    },
+    "T025": {
+      "status": "DONE",
+      "did": "projectDecisions puts each recorded fork before the stretch it opens and keeps every step id inside one owner",
+      "files": [
+        "src/workflow/views/paths.ts"
+      ]
+    },
+    "T026": {
+      "status": "DONE",
+      "did": "Decisions view draws decision cards with guards and unknown arms, segments that open, and Show complete sequence",
+      "files": [
+        "src/webview/client/workflowPath.ts"
+      ]
+    },
+    "T027": {
+      "status": "DONE",
+      "did": "Wrote the Sequence projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsLanes.test.ts",
+        "test/webview/workflowSequence.test.ts"
+      ],
+      "wave": "T027-T028"
+    },
+    "T028": {
+      "status": "DONE",
+      "did": "Wrote the Sequence projection and page tests first, failing",
+      "files": [
+        "test/workflow/viewsLanes.test.ts",
+        "test/webview/workflowSequence.test.ts"
+      ],
+      "wave": "T027-T028"
+    },
+    "T029": {
+      "status": "DONE",
+      "did": "projectSequence builds lanes from verified declaring types with a file fallback, arrows only when both ends are known, and recorded fragments",
+      "files": [
+        "src/workflow/views/lanes.ts"
+      ]
+    },
+    "T030": {
+      "status": "DONE",
+      "did": "Sequence view draws lanes, message arrows, unresolved badges and expandable handler steps",
+      "files": [
+        "src/webview/client/workflowSequence.ts"
+      ]
+    },
+    "T031": {
+      "status": "DONE",
+      "did": "Documented the four reading modes, their pinned actions and the narrow drawer; proved the export keeps its shape",
+      "files": [
+        "README.md",
+        "test/workflow/export.test.ts"
+      ],
+      "wave": "T031-T032"
+    },
+    "T032": {
+      "status": "DONE",
+      "did": "Documented the four reading modes, their pinned actions and the narrow drawer; proved the export keeps its shape",
+      "files": [
+        "README.md",
+        "test/workflow/export.test.ts"
+      ],
+      "wave": "T031-T032"
+    },
+    "T033": {
+      "status": "DONE",
+      "did": "Ran the self-test against the sample checkout: all checks passed and no expectation needed changing",
+      "files": [
+        "none"
+      ]
+    },
+    "T034": {
+      "status": "DONE",
+      "did": "Typecheck, 1608 tests, coverage 94.67/85.01/95.04/94.63, build, self-test and validate all pass",
+      "files": [
+        "repository root"
+      ]
+    },
+    "T035": {
+      "status": "DONE",
+      "did": "Added a test that drives all four modes under light and dark themes inside a narrow viewport and proves the drawer starts closed",
+      "files": [
+        "test/webview/workflowThemes.test.ts"
+      ]
+    }
+  },
+  "concerns": [
+    {
+      "note": "Selection ids are walk positions, so a re-analysis of a changed file can point an open card at a different step; open cards and the selection are dropped when a new sequence arrives.",
+      "step": "implement"
+    },
+    {
+      "note": "A lane message points at the next record the walk drew because the drawn model carries no callee id; the limit is stated in the view by drawing no arrow when either end is unverified.",
+      "step": "implement"
+    },
+    {
+      "note": "Loop extent is not in the drawn model, so a loop appears as a repeat mark rather than a drawn loop box in every mode.",
+      "step": "implement"
+    },
+    {
+      "note": "The Decisions projection reads the sequence body only, so a handler's own decisions appear in Trace and Sequence but not inside a Decisions segment.",
+      "step": "implement"
+    },
+    {
+      "note": "A lane message points at the next record the walk drew because the drawn model carries no callee id; no arrow is drawn when either end is unverified.",
+      "step": "implement"
+    },
+    {
+      "note": "Two independent reviews at high depth found seven defects (duplicate decision rows per arm, a dropped second handler decision, dropped empty-arm decisions, an ownership card swallowing a handler step, a nested button, segment state leaking across sequences, and a double-tap toggling expansion twice). All are fixed and covered by tests; tap now selects only, and expansion is the card or toggle.",
+      "step": "implement"
+    },
+    {
+      "note": "-"
+    }
+  ],
+  "last_action": "Ran typecheck, the full suite, coverage, self-test and the recorded validation baseline",
+  "risk": {
+    "tier": "high",
+    "computed": "high",
+    "reasons": [
+      "42 files changed"
+    ]
+  },
+  "convergeStartedAt": "2026-12-01T15:03:36.836Z",
+  "convergePasses": [
+    {
+      "startedAt": "2026-12-01T15:01:55.607Z",
+      "by": "extension",
+      "finishedAt": "2026-12-01T15:03:43.814Z",
+      "added": [
+        "T035"
+      ],
+      "completed": true
+    }
+  ]
+}
