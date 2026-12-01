@@ -247,6 +247,44 @@ describe('risks: a thick code-behind', () => {
     const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
     const source = `namespace N
 {
+    public class MainPage : Page
+    {
+        public void Run()
+        {
+${calls}
+        }
+
+        private void Work() { }
+    }
+}`;
+
+    const spots = scan('src/MainPage.xaml.cs', source, [4]);
+    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(true);
+  });
+
+  it('leaves the shell window alone, because the convention excludes the compositions root', () => {
+    const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
+    const source = `namespace N
+{
+    public class ServiceShellWindow : Window
+    {
+        public void Run()
+        {
+${calls}
+        }
+
+        private void Work() { }
+    }
+}`;
+
+    const spots = scan('src/Views/ServiceShellWindow.xaml.cs', source, [4]);
+    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
+  });
+
+  it('leaves a plain .cs type alone even when its name ends in Page', () => {
+    const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
+    const source = `namespace N
+{
     public class MainPage
     {
         public void Run()
@@ -259,7 +297,7 @@ ${calls}
 }`;
 
     const spots = scan('src/MainPage.cs', source, [4]);
-    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(true);
+    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
   });
 
   it('leaves a thin page alone', () => {
@@ -277,5 +315,46 @@ ${calls}
 }`;
 
     expect(scan('src/MainPage.cs', source, [4]).some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
+  });
+});
+
+describe('risks: the spot is tied to the method that owns its line', () => {
+  const source = `namespace N
+{
+    public class Keeper
+    {
+        public void First()
+        {
+            try { Work(); } catch { }
+        }
+
+        public void Second()
+        {
+            try { Work(); } catch { }
+        }
+
+        private void Work() { }
+    }
+}`;
+
+  it('names a step whose own method contains the flagged line', () => {
+    const steps = stepsAt('src/Keeper.cs', [6, 11]);
+    const spots = evaluateRisks(steps, new Map([['src/Keeper.cs', source]]));
+
+    const first = spots.find((spot) => spot.line === 7);
+    const second = spots.find((spot) => spot.line === 12);
+
+    expect(first?.stepId).toBe('step-0');
+    expect(second?.stepId).toBe('step-1');
+  });
+
+  it('reports without a step when no drawn method contains the line', () => {
+    const steps = stepsAt('src/Keeper.cs', [6]);
+    const spots = evaluateRisks(steps, new Map([['src/Keeper.cs', source]]));
+
+    const orphan = spots.find((spot) => spot.line === 12);
+
+    expect(orphan).toBeDefined();
+    expect(orphan?.stepId).toBeUndefined();
   });
 });

@@ -113,6 +113,10 @@ export interface Finding {
   /** Edge ids that form the cycle, when the finding is a cycle. */
   edgeIds?: string[];
   location?: SourceLocation;
+  /** True when a documented exception covers this finding; it stays in the report (FR-076). */
+  suppressed?: boolean;
+  /** The reason the repository recorded, copied onto the finding so the report carries it. */
+  suppressionReason?: string;
 }
 
 export interface CleanupSummary {

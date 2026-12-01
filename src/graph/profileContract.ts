@@ -18,6 +18,7 @@ export type SectionName =
   | 'links'
   | 'findings'
   | 'findings.generatedMembers[]'
+  | 'findings.exemptions[]'
   | 'files';
 
 /** The four layers a profile can place a type in, and the closed set `layers.default` accepts. */
@@ -263,6 +264,53 @@ export const PROFILE_CONTRACT: ProfileField[] = [
         absent: 'The built-in transparent base names apply.',
       },
       {
+        path: 'findings.exemptions',
+        key: 'exemptions',
+        section: 'findings',
+        shape: 'a list of exceptions',
+        required: false,
+        meaning: 'Findings this repository documents as deliberate. Each suppressed finding is still listed, marked with the reason.',
+        absent: 'Nothing is suppressed.',
+        fields: [
+          {
+            path: 'findings.exemptions[].rule',
+            key: 'rule',
+            section: 'findings.exemptions[]',
+            shape: 'text',
+            required: false,
+            meaning: 'The finding kind or convention rule id the exception answers.',
+            absent: 'An exception with no rule is skipped and named.',
+          },
+          {
+            path: 'findings.exemptions[].file',
+            key: 'file',
+            section: 'findings.exemptions[]',
+            shape: 'text',
+            required: false,
+            meaning: 'The workspace-relative file the exception applies to.',
+            absent: 'An exception with no file is skipped and named.',
+          },
+          {
+            path: 'findings.exemptions[].line',
+            key: 'line',
+            section: 'findings.exemptions[]',
+            shape: 'a whole number',
+            required: false,
+            meaning: 'The line to suppress. Absent suppresses every finding of that rule in that file.',
+            absent: 'Every finding of that rule in that file is suppressed.',
+          },
+          {
+            path: 'findings.exemptions[].reason',
+            key: 'reason',
+            section: 'findings.exemptions[]',
+            shape: 'text',
+            required: false,
+            meaning: 'Why the deviation is deliberate, so the report carries an audit trail.',
+            absent: 'An exception with no reason is skipped and named.',
+          },
+        ],
+      },
+      {
         path: 'findings.generatedMembers',
         key: 'generatedMembers',
         section: 'findings',
@@ -355,11 +403,13 @@ const SECTION_TITLE: Record<SectionName, string> = {
   links: 'In links, which recognises how a type is registered, resolved or bound',
   findings: 'In findings, which changes what the cleanup report counts',
   'findings.generatedMembers[]': 'Inside each entry of findings.generatedMembers',
+  'findings.exemptions[]': 'Inside each entry of findings.exemptions',
   files: 'In files, which decides which files are read',
 };
 
 const SECTION_ORDER: SectionName[] = [
-  'root', 'layers', 'layers.rules[]', 'links', 'findings', 'findings.generatedMembers[]', 'files',
+  'root', 'layers', 'layers.rules[]', 'links', 'findings', 'findings.generatedMembers[]',
+  'findings.exemptions[]', 'files',
 ];
 
 /**

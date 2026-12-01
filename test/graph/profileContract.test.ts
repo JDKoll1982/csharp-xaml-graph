@@ -79,6 +79,13 @@ function minimalProfile(row: ProfileField): Record<string, unknown> {
           generatedMembers: [{ attribute: 'RelayCommand', on: 'method', form: 'commandSuffix', [row.key]: value }],
         },
       };
+    case 'findings.exemptions[]':
+      return {
+        version: 1,
+        findings: {
+          exemptions: [{ rule: 'cycle', file: 'App.xaml.cs', reason: 'documented', [row.key]: value }],
+        },
+      };
     case 'files':
       return { version: 1, files: { [row.key]: value } };
     default:

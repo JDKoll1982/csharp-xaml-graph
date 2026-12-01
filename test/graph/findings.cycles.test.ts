@@ -252,3 +252,54 @@ describe('computeFindings: cycles are unaffected by how types are classified', (
     expect(after[0]).toContain('A,B,C');
   });
 });
+
+describe('computeFindings: a compositions root is not a cycle', () => {
+  const seam = (entryPoints: readonly string[]) => makeInput({
+    decls: [typeDecl({ name: 'App', namespace: 'N' }), typeDecl({ name: 'SignInPage', namespace: 'N' })],
+    edges: [
+      graphEdge({ source: 'N.App', target: 'N.SignInPage', kind: 'constructs', confidence: 'high' }),
+      graphEdge({ source: 'N.SignInPage', target: 'N.App', kind: 'reference', confidence: 'low' }),
+    ],
+    conventions: compileConventions({ findings: { entryPoints: [...entryPoints] } } as never),
+  });
+
+  it('does not report the entry point and the page it builds as a cycle', () => {
+    const { findings } = computeFindings(seam(['App']));
+
+    expect(findings.filter((entry) => entry.kind === 'cycle')).toEqual([]);
+  });
+
+  it('still reports the same pair when the profile names no entry point', () => {
+    const { findings } = computeFindings(seam([]));
+
+    expect(findings.some((entry) => entry.kind === 'cycle')).toBe(true);
+  });
+});
+
+describe('computeFindings: a seam recorded as a construction reference', () => {
+  it('still recognises the entry point building the page when the edge is a reference', () => {
+    const input = makeInput({
+      decls: [typeDecl({ name: 'App', namespace: 'N' }), typeDecl({ name: 'SignInPage', namespace: 'N' })],
+      edges: [
+        graphEdge({ source: 'N.App', target: 'N.SignInPage', kind: 'reference', confidence: 'low', label: 'new SignInPage' }),
+        graphEdge({ source: 'N.SignInPage', target: 'N.App', kind: 'reference', confidence: 'low' }),
+      ],
+      conventions: compileConventions({ findings: { entryPoints: ['App'] } } as never),
+    });
+
+    expect(computeFindings(input).findings.filter((entry) => entry.kind === 'cycle')).toEqual([]);
+  });
+
+  it('still reports a pair of plain references that no entry point builds', () => {
+    const input = makeInput({
+      decls: [typeDecl({ name: 'A', namespace: 'N' }), typeDecl({ name: 'B', namespace: 'N' })],
+      edges: [
+        graphEdge({ source: 'N.A', target: 'N.B', kind: 'reference', confidence: 'low' }),
+        graphEdge({ source: 'N.B', target: 'N.A', kind: 'reference', confidence: 'low' }),
+      ],
+      conventions: compileConventions({ findings: { entryPoints: ['App'] } } as never),
+    });
+
+    expect(computeFindings(input).findings.some((entry) => entry.kind === 'cycle')).toBe(true);
+  });
+});

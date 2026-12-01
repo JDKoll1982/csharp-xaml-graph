@@ -247,8 +247,42 @@ function locationOf(files: Map<string, string>, fullName: string, decls: Map<str
  * loop (nothing in it can be built first) from a group that merely contains a few construction
  * edges alongside references.
  */
-function hasCycleWithin(component: string[], edges: GraphEdge[]): boolean {
-  if (edges.length === 0) {
+/**
+ * True when the group is a compositions root and the type it builds, each pointing at the other.
+ *
+ * The entry point constructs a stage page — the edge a compositions root exists to make — and the
+ * page holds a reference back to it. There is no action for a reader to take, so the group is not a
+ * cycle (FR-073).
+ */
+function isIntendedSeam(
+  component: string[],
+  edges: GraphEdge[],
+  entryPoints: ReadonlySet<string>,
+  labelOf: (id: string) => string,
+): boolean {
+  // A seam is a pair: the entry point and the one type it builds. A larger group is a real knot.
+  if (component.length !== 2 || entryPoints.size === 0) {
+    return false;
+  }
+  const isEntry = (id: string): boolean => entryPoints.has(labelOf(id));
+  const entries = component.filter(isEntry);
+  if (entries.length !== 1) {
+    return false;
+  }
+  const [entry] = entries;
+  const other = component.find((id) => id !== entry) as string;
+  // The build is what makes this a seam. The analysis records `new SignInPage` as a low-confidence
+  // reference, so the label decides, not the kind (FR-073).
+  return edges.some((edge) =>
+    edge.source === entry
+    && edge.target === other
+    && (CONSTRUCTION_KINDS.has(edge.kind) || /^new\b/i.test(edge.label ?? '')));
+}
+
+/** The edge kinds that mean "this type builds that one". */
+const CONSTRUCTION_KINDS = new Set<string>(['constructs', 'composes']);
+
+function hasCycleWithin(component: string[], edges: GraphEdge[]): boolean {  if (edges.length === 0) {
     return false;
   }
   const adjacency = new Map<string, string[]>();
@@ -437,6 +471,11 @@ export function computeFindings(input: FindingInput): FindingResult {
     }
 
     const members = new Set(component);
+    // A compositions root building a page it is referenced back from is the seam it exists to make,
+    // not a knot to untie, so that pair is left out of this pass (FR-073).
+    if (isIntendedSeam(component, edges, conventions.entryPoints, (id) => nodeById.get(id)?.label ?? id)) {
+      continue;
+    }
     // Only the reference edges belong to this finding: the group is defined by them, and mixing in
     // construction edges would make a low-severity reference note look like a construction loop.
     const loopEdges = edges.filter((edge) =>

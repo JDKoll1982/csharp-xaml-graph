@@ -206,8 +206,44 @@ function containsNotImplemented(node: any): boolean {
   return found;
 }
 
-function findingsIn(file: string, source: string, projectText: string | undefined): Finding[] {
-  const findings: Finding[] = [];
+/** The declared base types of a class, as their last segment, so `Windows.UI.Xaml.Window` reads `Window`. */
+function declaredBases(node: any): string[] {
+  const list = named(node).find((entry: any) => entry.type === 'base_list');
+  if (!list) {
+    return [];
+  }
+  return named(list).map((entry: any) => {
+    const plain = text(entry).split('<')[0].trim();
+    const cut = Math.max(plain.lastIndexOf('.'), plain.lastIndexOf('::'));
+    return cut >= 0 ? plain.slice(cut + 1) : plain;
+  });
+}
+
+/** A compositions root, which the shared convention treats as out of scope (FR-063). */
+const SHELL_BASES = new Set(['Application', 'Window', 'WindowEx']);
+
+/**
+ * The node kinds the conventions scan counts as logic, so the two features measure the same thing
+ * (FR-065). A bare expression statement alone under-reports by design: branches, loops, try blocks,
+ * returns and throws all count here.
+ */
+const LOGIC_STATEMENTS = new Set([
+  'expression_statement',
+  'local_declaration_statement',
+  'if_statement',
+  'for_statement',
+  'foreach_statement',
+  'while_statement',
+  'do_statement',
+  'switch_statement',
+  'try_statement',
+  'catch_clause',
+  'lock_statement',
+  'return_statement',
+  'throw_statement',
+]);
+
+function findingsIn(file: string, source: string, projectText: string | undefined): Finding[] {  const findings: Finding[] = [];
 
   if (/(credential|secret|password)s?\./i.test(file)) {
     findings.push({
@@ -281,10 +317,17 @@ function findingsIn(file: string, source: string, projectText: string | undefine
 
       if (node.type === 'class_declaration') {
         const name = text(node.childForFieldName?.('name') ?? named(node)[0]).trim();
-        if (/(Page|Window|UserControl)$/.test(name)) {
+        const bases = declaredBases(node);
+        // The compositions root is out of scope, exactly as the conventions scan decides it: an
+        // application or a shell window is not a page behind markup (FR-063, FR-064).
+        const shell = bases.some((base) => SHELL_BASES.has(base));
+        const pageLike = bases.some((base) => base === 'Page' || base === 'UserControl');
+        const codeBehind = file.endsWith('.xaml.cs') || pageLike;
+
+        if (!shell && codeBehind) {
           let statements = 0;
           walk(node.childForFieldName?.('body') ?? node, (inner: any) => {
-            if (inner.type === 'expression_statement') {
+            if (LOGIC_STATEMENTS.has(inner.type)) {
               statements += 1;
             }
           });
@@ -292,7 +335,8 @@ function findingsIn(file: string, source: string, projectText: string | undefine
             findings.push({
               ruleId: 'workflow.unenforced-convention',
               line: lineOf(node),
-              detail: `${name} code-behind holds ${statements} statements; the repository's convention keeps page logic in a view model.`,
+              detail: `${name} code-behind holds ${statements} logic statements; the repository's convention keeps page logic in a view model.`
+                + ' (The Conventions feature phrases the same subject as a branch inside code-behind, and counts branches; this counts statements.)',
               subject: 'mvvm.thin-codebehind',
             });
           }
@@ -365,6 +409,56 @@ function nearestStep(steps: DrawnStep[], file: string, line: number): DrawnStep 
   return best;
 }
 
+/** The line span each method, constructor and local function in a file occupies (FR-069). */
+function methodSpans(source: string): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  let tree: any;
+  try {
+    tree = parseTree(source);
+  } catch {
+    return spans;
+  }
+  if (!tree?.rootNode) {
+    return spans;
+  }
+
+  const visit = (node: any): void => {
+    if (SPAN_NODES.has(node.type) && node.startPosition && node.endPosition) {
+      spans.push({ start: node.startPosition.row + 1, end: node.endPosition.row + 1 });
+    }
+    for (const child of node.namedChildren ?? []) {
+      visit(child);
+    }
+  };
+  visit(tree.rootNode);
+  return spans;
+}
+
+/** The node kinds that own a body, which is what a finding can belong to. */
+const SPAN_NODES = new Set(['method_declaration', 'constructor_declaration', 'local_function_statement']);
+
+/**
+ * The drawn step that owns a finding, or `undefined` when no drawn method contains its line.
+ *
+ * A step belongs to a method, and the finding must be in that same method: the nearest line is not
+ * evidence of that, which is why a finding in a method the sequence never draws is reported on its
+ * own rather than pinned to a step it does not reach (FR-069, FR-070).
+ */
+function stepOwning(
+  steps: DrawnStep[],
+  file: string,
+  line: number,
+  spans: { start: number; end: number }[],
+): DrawnStep | undefined {
+  const span = spans.find((entry) => line >= entry.start && line <= entry.end);
+  if (!span) {
+    return undefined;
+  }
+  return steps.find(
+    (step) => step.file === file && step.line >= span.start && step.line <= span.end,
+  );
+}
+
 /**
  * Evaluates the seven rules over the sources a sequence touched, and ties each finding to the step a
  * reader would look at. One spot per rule and step.
@@ -379,15 +473,16 @@ export function evaluateRisks(
 
   for (const [file, source] of sources) {
     const findings = findingsIn(file, source, projectText);
+    if (findings.length === 0) {
+      continue;
+    }
+    const spans = methodSpans(source);
     for (const finding of findings) {
       if (!RULE_BY_ID.has(finding.ruleId)) {
         continue;
       }
-      const step = nearestStep(steps, file, finding.line);
-      if (!step) {
-        continue;
-      }
-      const key = `${finding.ruleId}:${step.id}`;
+      const step = stepOwning(steps, file, finding.line, spans);
+      const key = `${finding.ruleId}:${step ? step.id : `${file}:${finding.line}`}`;
       if (seen.has(key)) {
         continue;
       }
@@ -395,12 +490,12 @@ export function evaluateRisks(
       spots.push({
         ruleId: finding.ruleId,
         subject: finding.subject ?? ruleSubject(finding.ruleId),
-        stepId: step.id,
+        ...(step ? { stepId: step.id } : {}),
         file,
         line: finding.line,
         detail: finding.detail,
       });
-      if (!step.riskIds.includes(finding.ruleId)) {
+      if (step && !step.riskIds.includes(finding.ruleId)) {
         step.riskIds.push(finding.ruleId);
       }
     }

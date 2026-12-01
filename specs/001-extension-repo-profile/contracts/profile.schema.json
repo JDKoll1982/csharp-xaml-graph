@@ -82,6 +82,32 @@
         "generatedMembers": {
           "type": "array",
           "items": { "$ref": "#/$defs/generatedMembersRule" }
+        },
+        "exemptions": {
+          "type": "array",
+          "description": "Findings this repository documents as deliberate. A suppressed finding is still reported, marked with the reason a reviewer can read.",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "The finding kind or convention rule id the exception answers."
+              },
+              "file": {
+                "type": "string",
+                "description": "The workspace-relative file the exception applies to."
+              },
+              "line": {
+                "type": "integer",
+                "description": "The line to suppress. Absent suppresses every finding of that rule in that file."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why the deviation is deliberate. Required in practice: an exception with no reason is skipped and named."
+              }
+            }
+          }
         }
       }
     },

@@ -84,6 +84,20 @@ export interface FindingsSection {
   /** Base types that add no bindable members. */
   transparentBases?: string[];
   generatedMembers?: GeneratedMembersRule[];
+  /** Findings this repository documents as deliberate, so they are reported as suppressed (FR-075). */
+  exemptions?: Exemption[];
+}
+
+/** One documented exception: what is suppressed, and why the repository chose it. */
+export interface Exemption {
+  /** The finding kind or convention rule id the exception answers. */
+  rule: string;
+  /** The workspace-relative file it applies to. */
+  file: string;
+  /** The line it applies to, or absent for every finding of that rule in that file. */
+  line?: number;
+  /** Why the deviation is deliberate. Required: the reason is the audit trail. */
+  reason: string;
 }
 
 export interface FilesSection {
@@ -615,7 +629,64 @@ function readFindingsSection(value: unknown, problems: ProfileProblem[]): Findin
   if (generated) {
     section.generatedMembers = generated;
   }
+  const exemptions = readExemptions(value.exemptions, problems);
+  if (exemptions) {
+    section.exemptions = exemptions;
+  }
   return section;
+}
+
+/**
+ * The documented exceptions a repository records.
+ *
+ * An entry without a reason is skipped and named: an exception with no reason is not an audit trail,
+ * it is a silent mute (FR-075).
+ */
+function readExemptions(value: unknown, problems: ProfileProblem[]): Exemption[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    problems.push({
+      path: 'findings.exemptions',
+      message: `Expected a list of exceptions, found ${describe(value)}. No finding was suppressed.`,
+      severity: 'warning',
+    });
+    return undefined;
+  }
+
+  const exemptions: Exemption[] = [];
+  value.forEach((entry, index) => {
+    const path = `findings.exemptions[${index}]`;
+    if (!isRecord(entry)) {
+      problems.push({
+        path,
+        message: `Expected an exception naming a rule and a file, found ${describe(entry)}. This exception was skipped.`,
+        severity: 'warning',
+      });
+      return;
+    }
+
+    const rule = typeof entry.rule === 'string' ? entry.rule.trim() : '';
+    const file = typeof entry.file === 'string' ? entry.file.trim().replace(/\\/g, '/') : '';
+    const reason = typeof entry.reason === 'string' ? entry.reason.trim() : '';
+    const line = typeof entry.line === 'number' && Number.isFinite(entry.line) ? entry.line : undefined;
+
+    if (!rule || !file || !reason) {
+      problems.push({
+        path,
+        message: 'An exception needs a rule, a file and a reason, so a reader knows what was muted and why'
+          + ` (missing: ${[!rule && 'rule', !file && 'file', !reason && 'reason'].filter(Boolean).join(', ')}).`
+          + ' This exception was skipped.',
+        severity: 'warning',
+      });
+      return;
+    }
+
+    exemptions.push({ rule, file, ...(line === undefined ? {} : { line }), reason });
+  });
+
+  return exemptions;
 }
 
 function readFilesSection(value: unknown, problems: ProfileProblem[]): FilesSection | undefined {

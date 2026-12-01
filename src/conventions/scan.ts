@@ -878,19 +878,32 @@ function scanText(input: ConventionInput, collector: Collector): void {
 }
 
 /**
- * A connection string is several `key=value` pairs in one literal. Requiring two pairs keeps a lone
- * `Password=` in a log message from being read as a credential.
+ * A connection string is several `key=value` pairs in one literal, and it carries a secret.
+ *
+ * Two pairs keep a lone `Password=` in a log message from being read as a credential, and a literal
+ * with no password key names a host and a database rather than a secret, so it is not one (FR-067).
+ * A literal whose every value is an interpolation hole composes its values at run time, so nothing
+ * literal in it is a credential (FR-068).
  */
 function looksLikeConnectionString(line: string): boolean {
-  const literals = line.match(/"[^"]*"|@\$?"[^"]*"/g);
+  const literals = line.match(/\$?"[^"]*"|@\$?"[^"]*"/g);
   if (!literals) {
     return false;
   }
   return literals.some((literal) => {
     const keys = literal.match(new RegExp(CREDENTIAL_KEY.source, 'gi'));
-    return (keys?.length ?? 0) >= 2;
+    if ((keys?.length ?? 0) < 2) {
+      return false;
+    }
+    // A credential names one. Without a password key the literal is a host and a database name, which
+    // is not a secret, so it is not reported (FR-067). A template with no literal value in it at all is
+    // likewise not a credential (FR-068).
+    return SECRET_KEY.test(literal);
   });
 }
+
+/** The keys that carry a secret. Without one of these the literal is a template, not a credential. */
+const SECRET_KEY = /(?:^|[";{\s])(?:Password|Pwd)\s*=/i;
 
 /* ---------------------------------------------------------------- project */
 

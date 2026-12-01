@@ -626,6 +626,22 @@ describe('conventions: data access', () => {
 
     expect(only(violations, 'data.no-credentials')).toEqual([]);
   });
+
+  it('does not read a runtime template with no secret key as a credential', async () => {
+    const violations = await scan({
+      'Src/Settings.cs': 'public class S { private string C(string s, string d) => $"Server={s};Database={d};"; }',
+    });
+
+    expect(only(violations, 'data.no-credentials')).toEqual([]);
+  });
+
+  it('still reads a template that carries a password key as a credential', async () => {
+    const violations = await scan({
+      'Src/Settings.cs': 'public class S { private string C(string s, string d, string p) => $"Server={s};Database={d};Password={p}"; }',
+    });
+
+    expect(only(violations, 'data.no-credentials')).toHaveLength(1);
+  });
 });
 
 describe('conventions: project files', () => {
