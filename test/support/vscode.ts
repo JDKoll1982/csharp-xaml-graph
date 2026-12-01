@@ -122,7 +122,26 @@ export const state = {
   extensionMode: 2,
   packageJSON: {} as Record<string, unknown>,
   subscriptionSink: [] as { dispose: () => void }[],
+  /** Code action providers registered through `languages`, in registration order. */
+  codeActionProviders: [] as { selector: unknown; provider: unknown; metadata: unknown }[],
+  /** Listeners registered through `window.onDidChangeTextEditorSelection`. */
+  selectionListeners: [] as ((event: { textEditor?: unknown; selections?: unknown }) => void)[],
+  /** When false, `extensions.getExtension` answers `undefined` for every id. */
+  extensionsAvailable: true,
+  /** Extension exports keyed by id, handed back by `extensions.getExtension`. */
+  extensionExports: {} as Record<string, unknown>,
+  /** Repositories the Git API double reports; empty means "not a repository". */
+  gitRepositories: [] as FakeGitRepository[],
+  /** Every `WorkspaceEdit` a provider built, in construction order. */
+  workspaceEdits: [] as WorkspaceEdit[],
 };
+
+/** One repository the Git API double reports, with the two change lists the host reads. */
+export interface FakeGitRepository {
+  rootUri: Uri;
+  state: { workingTreeChanges: { uri: Uri }[]; indexChanges: { uri: Uri }[] };
+}
+
 
 export function resetVscodeState(): void {
   state.folders = [];
@@ -164,6 +183,12 @@ export function resetVscodeState(): void {
   state.extensionMode = 2;
   state.packageJSON = {};
   state.subscriptionSink = [];
+  state.codeActionProviders = [];
+  state.selectionListeners = [];
+  state.extensionsAvailable = true;
+  state.extensionExports = {};
+  state.gitRepositories = [];
+  state.workspaceEdits = [];
 }
 
 /* -------------------------------------------------------------------- uri */
@@ -332,6 +357,62 @@ export const FileType = { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 } 
 export const StatusBarAlignment = { Left: 1, Right: 2 } as const;
 
 export const version = '1.99.0-test';
+
+/* ---------------------------------------------------------------- actions */
+
+/** A stand-in for `vscode.CodeActionKind`, enough for a provider to tag what it offers. */
+export const CodeActionKind = {
+  QuickFix: 'quickfix',
+  Refactor: 'refactor',
+  Empty: '',
+} as const;
+
+/** A stand-in for `vscode.CodeAction`: what a provider hands back, holding its edit. */
+export class CodeAction {
+  diagnostics: unknown[] = [];
+
+  edit: WorkspaceEdit | undefined;
+
+  isPreferred = false;
+
+  constructor(
+    public title: string,
+    public kind?: unknown,
+  ) {}
+}
+
+/** One recorded replacement, in the shape a test asserts against. */
+export interface RecordedReplacement {
+  path: string;
+  line: number;
+  character: number;
+  endLine: number;
+  endCharacter: number;
+  text: string;
+}
+
+/**
+ * A stand-in for `vscode.WorkspaceEdit`. It records every replacement instead of applying it, so a
+ * test asserts on the edit the provider built rather than on a file the mock does not own.
+ */
+export class WorkspaceEdit {
+  readonly replacements: RecordedReplacement[] = [];
+
+  constructor() {
+    state.workspaceEdits.push(this);
+  }
+
+  replace(uri: Uri, range: { start: { line: number; character: number }; end: { line: number; character: number } }, text: string): void {
+    this.replacements.push({
+      path: uri.path,
+      line: range.start.line,
+      character: range.start.character,
+      endLine: range.end.line,
+      endCharacter: range.end.character,
+      text,
+    });
+  }
+}
 
 /* ------------------------------------------------------------------ config */
 
@@ -515,6 +596,13 @@ export function fireConfigurationChange(keys: string[]): void {
   }
 }
 
+export function fireSelectionChange(textEditor: unknown, selections?: unknown): void {
+  const event = { textEditor, selections };
+  for (const listener of [...state.selectionListeners]) {
+    listener(event);
+  }
+}
+
 /* ------------------------------------------------------------------ window */
 
 function createWebviewPanel(viewType: string, title: string, viewColumn: unknown, options: Record<string, unknown>): FakeWebviewPanel {
@@ -605,14 +693,58 @@ export const window = {
     state.shownDocuments.push({ path: uri?.path ?? '', options });
     return document;
   },
-  async withProgress(options: unknown, task: (progress: unknown, token: unknown) => Promise<unknown>): Promise<unknown> {
-    state.progressOptions = options;
+  onDidChangeTextEditorSelection(listener: (event: { textEditor?: unknown; selections?: unknown }) => void): FakeDisposable {
+    state.selectionListeners.push(listener);
+    return { dispose: () => undefined };
+  },
+  async withProgress(options: unknown, task: (progress: unknown, token: unknown) => Promise<unknown>): Promise<unknown> {    state.progressOptions = options;
     const progress = {
       report(value: { message?: string; increment?: number }) {
         state.progressReports.push(value);
       },
     };
     return task(progress, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) });
+  },
+};
+
+/* ---------------------------------------------------------------- languages */
+
+/**
+ * A stand-in for `vscode.languages`. It records the provider and its selector and nothing more:
+ * a test calls the provider directly with the document and range it wants answered, which is what
+ * the editor does.
+ */
+export const languages = {
+  registerCodeActionsProvider(selector: unknown, provider: unknown, metadata?: unknown): FakeDisposable {
+    state.codeActionProviders.push({ selector, provider, metadata });
+    return { dispose: () => undefined };
+  },
+};
+
+/* --------------------------------------------------------------- extensions */
+
+/**
+ * A stand-in for `vscode.extensions`. `state.extensionExports` supplies the exports per id, so a
+ * test can hand back the Git API double, and `state.extensionsAvailable` makes the registry answer
+ * `undefined` the way it does when an extension is not installed (FR-056).
+ */
+export const extensions = {
+  getExtension(id: string): { id: string; isActive: boolean; exports: unknown } | undefined {
+    if (!state.extensionsAvailable) {
+      return undefined;
+    }
+    const exportsValue = state.extensionExports[id];
+    if (exportsValue === undefined) {
+      return undefined;
+    }
+    return { id, isActive: true, exports: exportsValue };
+  },
+};
+
+/** The Git API double the host asks the extension registry for. */
+export const gitApi = {
+  getAPI(_version: number): { repositories: FakeGitRepository[] } {
+    return { repositories: state.gitRepositories };
   },
 };
 
