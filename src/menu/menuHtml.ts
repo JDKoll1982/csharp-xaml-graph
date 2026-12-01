@@ -268,6 +268,7 @@ setting at its default and it follows the extension instead.</p>
   const post = (type, payload) => vscode.postMessage(Object.assign({ type }, payload));
 
   document.getElementById('show').addEventListener('click', () => post('command', { command: 'show' }));
+  document.getElementById('workflows').addEventListener('click', () => post('command', { command: 'workflows' }));
   document.getElementById('reanalyze').addEventListener('click', () => post('command', { command: 'refresh' }));
   document.getElementById('export').addEventListener('click', () => post('command', { command: 'export' }));
   document.getElementById('profile-initialize').addEventListener('click', () => post('command', { command: 'profileInitialize' }));

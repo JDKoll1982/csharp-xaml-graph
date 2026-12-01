@@ -149,6 +149,7 @@ describe('MenuViewProvider: commands and settings messages', () => {
     open();
     const cases: [string, string][] = [
       ['show', 'csharpXamlGraph.show'],
+      ['workflows', 'csharpXamlGraph.showWorkflows'],
       ['refresh', 'csharpXamlGraph.refresh'],
       ['openSettings', 'csharpXamlGraph.openSettings'],
       ['debug', 'csharpXamlGraph.debug'],

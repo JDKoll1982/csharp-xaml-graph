@@ -47,7 +47,7 @@ describe('renderMenuHtml', () => {
   it('offers every contributed shortcut, including the two profile actions', () => {
     const page = html();
     for (const id of [
-      'show', 'reanalyze', 'export', 'profile-initialize', 'profile-refresh', 'profile-import',
+      'show', 'workflows', 'reanalyze', 'export', 'profile-initialize', 'profile-refresh', 'profile-import',
       'open-settings', 'debug',
     ]) {
       expect(page).toContain(`id="${id}"`);
@@ -79,6 +79,25 @@ describe('renderMenuHtml', () => {
     expect(page).toContain("post('command', { command: 'profileInitialize' })");
     expect(page).toContain("post('command', { command: 'profileRefresh' })");
     expect(page).toContain("post('command', { command: 'profileImport' })");
+  });
+
+  it('posts a command for the logic workflows shortcut', () => {
+    const page = html();
+    expect(page).toContain("document.getElementById('workflows').addEventListener('click', () => post('command', { command: 'workflows' }))");
+  });
+
+  it('wires every rendered button to a click handler', () => {
+    const page = html();
+    const buttons = [...page.matchAll(/<button id="([^"]+)"([^>]*)>/g)];
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const [, id, attributes] of buttons) {
+      if (attributes.includes('type="submit"')) {
+        continue;
+      }
+      expect(page, `button #${id} has no click handler`).toContain(
+        `document.getElementById('${id}').addEventListener('click'`,
+      );
+    }
   });
 
   it('shows the include and exclude patterns one per line', () => {
