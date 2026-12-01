@@ -24,12 +24,14 @@ import {
   queryConventionViolations,
   queryDependencyFindings,
   queryDependencySearch,
+  queryRepoRisks,
   querySummary,
   queryTypeNeighborhood,
   queryWorkflowList,
   queryWorkflowTrace,
 } from './ai/query';
 import { installAiResources } from './ai/resources';
+import { scanRepoRisks } from './workflow/repoRisks';
 
 const extensionRoot = resolve(__dirname, '..');
 const grammarWasmPath = join(extensionRoot, 'media', 'tree-sitter-c_sharp.wasm');
@@ -43,6 +45,7 @@ type Mode =
   | 'conventions'
   | 'workflows'
   | 'sequence'
+  | 'risks'
   | 'validate-all'
   | 'install-ai-resources'
   | 'help';
@@ -81,6 +84,7 @@ function parseArgs(argv: string[]): Args {
       case '--conventions': args.mode = 'conventions'; break;
       case '--workflows': args.mode = 'workflows'; break;
       case '--sequence': args.mode = 'sequence'; args.value = next(); break;
+      case '--risks': args.mode = 'risks'; break;
       case '--validate-all': args.mode = 'validate-all'; break;
       case '--install-ai-resources': args.mode = 'install-ai-resources'; break;
       case '--layer': args.layer = next() as NodeLayer; break;
@@ -124,6 +128,7 @@ function usage(): string {
     '  --conventions             List convention violations (--category, --rule, --severity, --file, --query)',
     '  --workflows               List workflow entry points (--query, --start-kind, --file)',
     '  --sequence <id-or-label>  Trace a workflow sequence (steps, forks, riskSpots)',
+    '  --risks                   List every risk spot in the repository (--rule, --severity, --file, --query, --limit)',
     '  --validate-all            Collect all 3 features for codebase validation (--out file)',
     '  --install-ai-resources    Install AI instructions, hooks, skill, and prompt into <repo>/.github/',
   ].join('\n');
@@ -168,8 +173,9 @@ async function analyzeRepo(root: string) {
   });
   const projectText = projectFiles.map((f) => f.text).join('\n');
   const readFile = async (rel: string): Promise<string> => readFileSync(join(root, rel), 'utf8');
+  const repoRisks = scanRepoRisks(sources.csharp, projectText);
 
-  return { model, workflowIndex, projectText, readFile };
+  return { model, workflowIndex, projectText, readFile, repoRisks };
 }
 
 export async function runQueryCli(argv: string[]): Promise<number> {
@@ -199,7 +205,7 @@ export async function runQueryCli(argv: string[]): Promise<number> {
     return result.error ? 1 : 0;
   }
 
-  const { model, workflowIndex, projectText, readFile } = await analyzeRepo(root);
+  const { model, workflowIndex, projectText, readFile, repoRisks } = await analyzeRepo(root);
   const conventions = conventionsFromModel(model);
 
   let payload: unknown;
@@ -255,6 +261,15 @@ export async function runQueryCli(argv: string[]): Promise<number> {
         return 1;
       }
       payload = await queryWorkflowTrace(workflowIndex, args.value, readFile, projectText);
+      break;
+    case 'risks':
+      payload = queryRepoRisks(repoRisks, {
+        rule: args.rule,
+        severity: args.severity as 'high' | 'medium' | 'low' | undefined,
+        file: args.file,
+        query: args.query,
+        limit: args.limit,
+      });
       break;
     case 'validate-all':
       payload = await buildValidationSnapshot(model, conventions, workflowIndex, readFile, projectText, {

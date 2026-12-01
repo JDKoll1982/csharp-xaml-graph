@@ -126,4 +126,51 @@ describe('the Decisions and Risks tabs', () => {
 
     expect(text('risk-hidden-note')).toContain('1 spot belongs to steps the current filter hides');
   });
+
+  it('asks for every risk in the repository when the scope switches, then lists them all', async () => {
+    posted.mockClear();
+    document.getElementById('tab-risks')?.click();
+    document.getElementById('risk-scope-repo')?.click();
+    await tick();
+
+    expect(posted).toHaveBeenCalledWith({ type: 'repoRisks' });
+
+    deliver({
+      type: 'repoRisks',
+      riskSpots: [{
+        ruleId: 'workflow.placeholder',
+        file: 'Services/Other.cs',
+        line: 4,
+        detail: 'This step is still a placeholder.',
+      }],
+      filesScanned: 6,
+      truncated: false,
+    });
+    await tick();
+
+    expect(document.getElementById('risk-scope-repo')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('#risks button.risk')?.textContent).toContain('Services/Other.cs:4');
+    expect(text('risk-repo-note')).toBe('1 risk in 6 C# files.');
+    expect(text('tab-risks-count')).toBe('1');
+
+    posted.mockClear();
+    (document.querySelector('#risks button.risk') as HTMLButtonElement | null)?.click();
+    expect(posted).toHaveBeenCalledWith({ type: 'reveal', file: 'Services/Other.cs', line: 4 });
+  });
+
+  it('exports the whole repository rather than the open sequence when that scope is picked', async () => {
+    posted.mockClear();
+    document.getElementById('export')?.click();
+    (document.getElementById('scope-repo') as HTMLInputElement).click();
+
+    expect((document.getElementById('report-sequence') as HTMLInputElement).disabled).toBe(true);
+    (document.getElementById('export-run') as HTMLButtonElement).click();
+
+    expect(posted).toHaveBeenCalledWith({
+      type: 'export',
+      scope: 'repo',
+      report: 'risks',
+      format: 'json',
+    });
+  });
 });

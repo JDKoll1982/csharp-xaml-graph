@@ -9,13 +9,14 @@ import {
 } from '../../workflow/decisions';
 import {
   WORKFLOW_FORMAT_LABEL,
+  WORKFLOW_REPO_RISKS_DESCRIPTION,
   WORKFLOW_REPORT_DESCRIPTION,
   WORKFLOW_REPORT_KINDS,
   WORKFLOW_REPORT_TITLE,
   type WorkflowReportFormat,
   type WorkflowReportKind,
 } from '../../workflow/export';
-import type { DrawnSequence, DrawnStep, ViewMode, WorkflowTree } from '../../workflow/model';
+import type { DrawnSequence, DrawnStep, RiskSpot, ViewMode, WorkflowTree } from '../../workflow/model';
 import { PATH_FOCUS_PRESET, recordById, visibleCounts, type ViewRecord } from '../../workflow/views/shared';
 import { renderMinimap } from './minimap';
 import { isLayeredLayout } from './workflowLayout';
@@ -26,7 +27,7 @@ import { renderFlow } from './workflowFlow';
 import { renderInspector } from './workflowInspector';
 import { renderLanes } from './workflowSequence';
 import { renderPath } from './workflowPath';
-import { renderRisks } from './workflowRisks';
+import { renderRisks, type RiskScope, type RiskScopeOptions } from './workflowRisks';
 import { renderTrace } from './workflowTrace';
 import { renderTree } from './workflowTree';
 import {
@@ -73,7 +74,15 @@ interface FocusStepMessage {
   focusStep: { file: string; line: number };
 }
 
-type HostMessage = StateMessage | SequenceMessage | ErrorMessage | FocusStepMessage;
+/** Every risk spot the rules found in the repository, not just the files the open sequence touched. */
+interface RepoRisksMessage {
+  type: 'repoRisks';
+  riskSpots: RiskSpot[];
+  filesScanned: number;
+  truncated: boolean;
+}
+
+type HostMessage = StateMessage | SequenceMessage | ErrorMessage | FocusStepMessage | RepoRisksMessage;
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -500,7 +509,17 @@ cyHost.addEventListener('wheel', () => {
 
 /* ------------------------------------------------------------------ export */
 
+/** Whether the export covers the open sequence or every C# file in the repository. */
+function chosenScope(): 'sequence' | 'repo' {
+  const picked = document.querySelector<HTMLInputElement>('input[name="workflow-scope"]:checked');
+  return picked?.value === 'repo' ? 'repo' : 'sequence';
+}
+
 function chosenReport(): WorkflowReportKind {
+  // A repository-wide export has one subject — its risks — so the report choice cannot contradict it.
+  if (chosenScope() === 'repo') {
+    return 'risks';
+  }
   const picked = document.querySelector<HTMLInputElement>('input[name="workflow-report"]:checked');
   const value = picked?.value as WorkflowReportKind | undefined;
   return value && WORKFLOW_REPORT_KINDS.includes(value) ? value : 'sequence';
@@ -512,10 +531,15 @@ function chosenFormat(): WorkflowReportFormat {
 }
 
 function updateExportHint(): void {
+  const scope = chosenScope();
   const report = chosenReport();
-  element<HTMLParagraphElement>('export-hint').textContent =
-    `${WORKFLOW_REPORT_TITLE[report]} as ${WORKFLOW_FORMAT_LABEL[chosenFormat()]}: `
-    + `${WORKFLOW_REPORT_DESCRIPTION[report]} What is on screen is what gets written.`;
+  for (const kind of WORKFLOW_REPORT_KINDS) {
+    input(`report-${kind}`).disabled = scope === 'repo';
+  }
+  element<HTMLParagraphElement>('export-hint').textContent = scope === 'repo'
+    ? `Repository risks as ${WORKFLOW_FORMAT_LABEL[chosenFormat()]}: ${WORKFLOW_REPO_RISKS_DESCRIPTION}`
+    : `${WORKFLOW_REPORT_TITLE[report]} as ${WORKFLOW_FORMAT_LABEL[chosenFormat()]}: `
+      + `${WORKFLOW_REPORT_DESCRIPTION[report]} What is on screen is what gets written.`;
 }
 
 for (const kind of WORKFLOW_REPORT_KINDS) {
@@ -524,9 +548,17 @@ for (const kind of WORKFLOW_REPORT_KINDS) {
 for (const format of ['json', 'csv', 'markdown'] as const) {
   input(`format-${format}`).addEventListener('change', updateExportHint);
 }
+for (const scope of ['sequence', 'repo'] as const) {
+  input(`scope-${scope}`).addEventListener('change', updateExportHint);
+}
 updateExportHint();
 
 element<HTMLButtonElement>('export-run').addEventListener('click', () => {
+  if (chosenScope() === 'repo') {
+    vscode.postMessage({ type: 'export', scope: 'repo', report: 'risks', format: chosenFormat() });
+    closeFlyouts();
+    return;
+  }
   if (!currentSequence) {
     element<HTMLParagraphElement>('export-hint').textContent = 'Choose a sequence first.';
     return;
@@ -684,8 +716,64 @@ function showTab(tab: (typeof WORKFLOW_TABS)[number]): void {
   }
 }
 
+/* ---------------------------------------------------------------- risks */
+
+/** Which risks the tab lists, and the repository-wide answer once the host has sent it. */
+let riskScope: RiskScope = 'sequence';
+let repoRiskSpots: RiskSpot[] | undefined;
+let repoRiskNote = '';
+
+function riskScopeOptions(): RiskScopeOptions {
+  return {
+    scope: riskScope,
+    onScope: (scope) => {
+      riskScope = scope;
+      if (scope === 'repo' && !repoRiskSpots) {
+        repoRiskNote = 'Reading every C# file…';
+        vscode.postMessage({ type: 'repoRisks' });
+      }
+      drawRisks(currentSequence);
+    },
+    onReveal: (file, line) => vscode.postMessage({ type: 'reveal', file, line }),
+    ...(riskScope === 'repo' ? { repoNote: repoRiskNote } : {}),
+  };
+}
+
+/**
+ * Draws the risk list for the chosen scope.
+ *
+ * A sequence's list is filtered by the kinds on screen, and the spots its filter hides are counted.
+ * The repository list is not filtered: it exists to show every spot, including those no open
+ * sequence draws (FR-013, FR-024).
+ */
+function drawRisks(view?: DrawnSequence): void {
+  if (riskScope === 'repo') {
+    const spots = repoRiskSpots ?? [];
+    renderRisks(risksHost, { riskSpots: spots }, (stepId) => selectRecord(stepId), 0, riskScopeOptions());
+    element<HTMLSpanElement>('tab-risks-count').textContent = String(spots.length);
+    return;
+  }
+
+  const visibleSteps = new Set(view?.steps.map((step) => step.id) ?? []);
+  // A spot with no step belongs to no drawn method, so it is always shown rather than hidden.
+  const visibleSpots = (view?.riskSpots ?? []).filter(
+    (spot) => !spot.stepId || visibleSteps.has(spot.stepId),
+  );
+  const hiddenSpots = currentSequence
+    ? currentSequence.riskSpots.filter((spot) => spot.stepId && !visibleSteps.has(spot.stepId)).length
+    : 0;
+  renderRisks(risksHost, { riskSpots: visibleSpots }, (stepId) => selectRecord(stepId), hiddenSpots, riskScopeOptions());
+  element<HTMLSpanElement>('tab-risks-count').textContent = String(visibleSpots.length);
+}
+
 for (const tab of WORKFLOW_TABS) {
-  element<HTMLButtonElement>(`tab-${tab}`).addEventListener('click', () => showTab(tab));
+  element<HTMLButtonElement>(`tab-${tab}`).addEventListener('click', () => {
+    showTab(tab);
+    // Without a sequence the risk panel is still readable, so the scope bar is drawn on demand.
+    if (tab === 'risks' && !currentSequence) {
+      drawRisks();
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ navigation */
@@ -840,15 +928,8 @@ function render(view: DrawnSequence): void {
   renderDecisions(decisionsHost, view, (forkId) => selectRecord(forkId), state.selectedId);
 
   // Counts describe what is on screen; spots belonging to hidden steps are named, never dropped.
-  const visibleSteps = new Set(view.steps.map((step) => step.id));
-  // A spot with no step belongs to no drawn method, so it is always shown rather than hidden.
-  const visibleSpots = view.riskSpots.filter((spot) => !spot.stepId || visibleSteps.has(spot.stepId));
-  const hiddenSpots = currentSequence
-    ? currentSequence.riskSpots.filter((spot) => spot.stepId && !visibleSteps.has(spot.stepId)).length
-    : 0;
-  renderRisks(risksHost, { ...view, riskSpots: visibleSpots }, (stepId) => selectRecord(stepId), hiddenSpots);
+  drawRisks(view);
   element<HTMLSpanElement>('tab-decisions-count').textContent = String(view.forks.length);
-  element<HTMLSpanElement>('tab-risks-count').textContent = String(visibleSpots.length);
 
   showTab(activeTab);
   renderOverview(view);
@@ -918,6 +999,14 @@ window.addEventListener('message', (event: MessageEvent) => {
     case 'sequence':
       lastLayers = message.layers ?? {};
       drawSequence(message.sequence);
+      break;
+
+    case 'repoRisks':
+      repoRiskSpots = message.riskSpots;
+      repoRiskNote = `${message.truncated ? 'Stopped at the scan cap: ' : ''}`
+        + `${message.riskSpots.length} ${message.riskSpots.length === 1 ? 'risk' : 'risks'} `
+        + `in ${message.filesScanned} ${message.filesScanned === 1 ? 'C# file' : 'C# files'}.`;
+      drawRisks(currentSequence);
       break;
 
     case 'error':

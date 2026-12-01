@@ -317,6 +317,16 @@ describe('VS Code Language Model Tools registration', () => {
       getWorkflowIndex: async () => sampleWorkflowIndex,
       readWorkflowFile: async () => 'class MainPage { void OnSave() {} }',
       getProjectText: () => '',
+      getRepoRisks: async () => ({
+        riskSpots: [{
+          ruleId: 'workflow.catch-all',
+          file: 'Views/MainPage.xaml.cs',
+          line: 9,
+          detail: 'This catch names no exception type, so it catches everything.',
+        }],
+        filesScanned: 2,
+        truncated: false,
+      }),
     });
 
     const toolNames = Object.keys(state.lmTools).sort();
@@ -324,6 +334,7 @@ describe('VS Code Language Model Tools registration', () => {
       'csharpXamlGraph_auditSnapshot',
       'csharpXamlGraph_conventions',
       'csharpXamlGraph_findings',
+      'csharpXamlGraph_risks',
       'csharpXamlGraph_searchTypes',
       'csharpXamlGraph_summary',
       'csharpXamlGraph_workflows',
@@ -336,11 +347,19 @@ describe('VS Code Language Model Tools registration', () => {
     expect(parsed.dependency.totalFindings).toBe(1);
     expect(parsed.conventions.totalViolations).toBe(1);
     expect(parsed.workflows.totalEntryPoints).toBe(1);
+
+    const risks = await state.lmTools['csharpXamlGraph_risks'].invoke({ input: { severity: 'high' } }) as {
+      content: { value: string }[];
+    };
+    const riskPayload = JSON.parse(risks.content[0].value);
+    expect(riskPayload.totalSpots).toBe(1);
+    expect(riskPayload.riskSpots[0].rule).toBe('workflow.catch-all');
+    expect(riskPayload.byRule[0].count).toBe(1);
   });
 });
 
 describe('Headless CLI (runQueryCli)', () => {
-  it('runs --summary, --search, --findings, --conventions, --workflows, and --validate-all against a repo', async () => {
+  it('runs --summary, --search, --findings, --conventions, --workflows, --risks and --validate-all against a repo', async () => {
     const repo = makeTempRepo();
     const outFile = join(repo, 'snapshot.json');
 
@@ -351,6 +370,7 @@ describe('Headless CLI (runQueryCli)', () => {
     expect(await runQueryCli([repo, '--conventions'])).toBe(0);
     expect(await runQueryCli([repo, '--workflows'])).toBe(0);
     expect(await runQueryCli([repo, '--sequence', 'OnSave'])).toBe(0);
+    expect(await runQueryCli([repo, '--risks'])).toBe(0);
     expect(await runQueryCli([repo, '--validate-all', '--out', outFile])).toBe(0);
 
     const snapshot = JSON.parse(readFileSync(outFile, 'utf8'));

@@ -2,12 +2,14 @@ import * as vscode from 'vscode';
 import type { ConventionCategory, ConventionSeverity } from '../conventions/catalog';
 import type { FindingKind, FindingSeverity, GraphModel, NodeLayer } from '../graph/model';
 import type { StartKind, WorkflowIndex } from '../workflow/model';
+import type { RepoRiskScan } from '../workflow/repoRisks';
 import {
   buildValidationSnapshot,
   conventionsFromModel,
   queryConventionViolations,
   queryDependencyFindings,
   queryDependencySearch,
+  queryRepoRisks,
   querySummary,
   queryTypeNeighborhood,
   queryWorkflowList,
@@ -19,6 +21,8 @@ export interface AiToolContext {
   getWorkflowIndex: () => Promise<WorkflowIndex>;
   readWorkflowFile: (path: string) => Promise<string>;
   getProjectText: () => string;
+  /** Every C# file in the repository, scanned by the risk rules — not one sequence's files. */
+  getRepoRisks: () => Promise<RepoRiskScan>;
 }
 
 function jsonResult(payload: unknown): vscode.LanguageModelToolResult {
@@ -122,6 +126,18 @@ export function registerAiTools(
         file: input.file,
         limit: input.limit,
       }));
+    },
+  });
+
+  register<{
+    rule?: string;
+    severity?: 'high' | 'medium' | 'low';
+    file?: string;
+    query?: string;
+    limit?: number;
+  }>('csharpXamlGraph_risks', {
+    async invoke(options) {
+      return jsonResult(queryRepoRisks(await deps.getRepoRisks(), options.input ?? {}));
     },
   });
 

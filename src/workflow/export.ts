@@ -1,4 +1,6 @@
-import type { DrawnSequence, DrawnStep } from './model';
+import type { DrawnSequence, DrawnStep, RiskRuleId } from './model';
+import type { RepoRiskScan } from './repoRisks';
+import { RISK_RULES } from './riskCatalog';
 
 /**
  * The files a drawn sequence exports to.
@@ -20,6 +22,20 @@ export const WORKFLOW_REPORT_TITLE: Record<WorkflowReportKind, string> = {
   decisions: 'Decisions',
   risks: 'Risks',
 };
+
+/** The scope a report covers: the sequence on screen, or every C# file in the repository. */
+export type WorkflowReportScope = 'sequence' | 'repo';
+
+/** The file name a repository-wide risk report is saved under, before its extension. */
+export const REPO_RISKS_FILE_STEM = 'repo-risks';
+
+const RULE_BY_ID = new Map<RiskRuleId, (typeof RISK_RULES)[number]>(
+  RISK_RULES.map((rule) => [rule.id, rule]),
+);
+
+/** One line describing what a repository-wide risk report covers, for the export hint. */
+export const WORKFLOW_REPO_RISKS_DESCRIPTION =
+  'Every risk spot the rules found in every C# file, not just the open sequence.';
 
 export const WORKFLOW_REPORT_DESCRIPTION: Record<WorkflowReportKind, string> = {
   sequence: 'Every step and decision as drawn, with the marks the canvas shows.',
@@ -347,5 +363,93 @@ export function buildWorkflowReport(
     format,
     content,
     summary,
+  };
+}
+
+/* ---------------------------------------------------------------- repository-wide risks */
+
+interface RepoRiskRow {
+  rule: RiskRuleId;
+  title: string;
+  severity: string;
+  file: string;
+  line: number;
+  subject: string | null;
+  detail: string;
+}
+
+/** The spots as flat rows, each naming its rule's title and severity so a reader needs no lookup. */
+function repoRiskRows(scan: RepoRiskScan): RepoRiskRow[] {
+  return scan.riskSpots.map((spot) => ({
+    rule: spot.ruleId,
+    title: RULE_BY_ID.get(spot.ruleId)?.title ?? '',
+    severity: RULE_BY_ID.get(spot.ruleId)?.severity ?? '',
+    file: spot.file,
+    line: spot.line,
+    subject: spot.subject ?? null,
+    detail: spot.detail,
+  }));
+}
+
+function repoRisksJson(scan: RepoRiskScan): string {
+  return `${JSON.stringify({
+    filesScanned: scan.filesScanned,
+    truncated: scan.truncated,
+    totalRisks: scan.riskSpots.length,
+    riskSpots: repoRiskRows(scan),
+  }, null, 2)}\n`;
+}
+
+function repoRisksCsv(scan: RepoRiskScan): string {
+  const rows: (string | number | boolean)[][] = [['rule', 'severity', 'file', 'line', 'subject', 'detail']];
+  for (const row of repoRiskRows(scan)) {
+    rows.push([row.rule, row.severity, row.file, row.line, row.subject ?? '', row.detail]);
+  }
+  return csv(rows);
+}
+
+function repoRisksMarkdown(scan: RepoRiskScan): string {
+  const lines = [
+    '# Repository risks',
+    '',
+    `- C# files scanned: ${scan.filesScanned}`,
+    `- Risks: ${scan.riskSpots.length}`,
+  ];
+  if (scan.truncated) {
+    lines.push(`- Cut short at: the first ${scan.riskSpots.length} spots`);
+  }
+
+  lines.push('');
+  if (scan.riskSpots.length === 0) {
+    lines.push('None found by the risk rules.');
+    return `${lines.join('\n')}\n`;
+  }
+  for (const row of repoRiskRows(scan)) {
+    lines.push(`- **${row.severity}** \`${row.rule}\` at ${row.file}:${row.line} — ${row.detail}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Builds the repository-wide risk report.
+ *
+ * It answers a different question from a sequence's risks — what the rules find anywhere in the
+ * checkout — so it has its own file name and never claims to describe an entry point.
+ */
+export function buildRepoRisksReport(
+  format: WorkflowReportFormat,
+  scan: RepoRiskScan,
+): WorkflowExport {
+  const content = format === 'json'
+    ? repoRisksJson(scan)
+    : format === 'csv' ? repoRisksCsv(scan) : repoRisksMarkdown(scan);
+
+  return {
+    title: 'Repository risks',
+    fileName: `${REPO_RISKS_FILE_STEM}.${WORKFLOW_FORMAT_EXTENSION[format]}`,
+    format,
+    content,
+    summary: `${scan.riskSpots.length} ${scan.riskSpots.length === 1 ? 'risk' : 'risks'} `
+      + `across ${scan.filesScanned} ${scan.filesScanned === 1 ? 'C# file' : 'C# files'}`,
   };
 }

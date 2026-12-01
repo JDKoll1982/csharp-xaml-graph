@@ -185,6 +185,23 @@
         }
       },
       {
+        "name": "csharpXamlGraph_risks",
+        "displayName": "C#/XAML Repository Risks",
+        "modelDescription": "List every workflow risk spot the rules found in every C# file of the repository — swallowed catches, catch-alls, fire-and-forget async, async void, uncovered throws, placeholders and unenforced conventions — not just the files one sequence touched. Filter by `rule`, `severity`, `file` or `query`.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgRisks",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "rule": { "type": "string", "description": "Rule id substring, e.g. workflow.catch-all." },
+            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+            "file": { "type": "string", "description": "Filter by file path substring." },
+            "query": { "type": "string", "description": "Search text across rule, title, file, subject and detail." },
+            "limit": { "type": "number", "description": "Maximum results (default 200)." }
+          }
+        }
+      },
+      {
         "name": "csharpXamlGraph_auditSnapshot",
         "displayName": "C#/XAML All-Features Audit Snapshot",
         "modelDescription": "Collect findings across all 3 features (dependency findings, convention violations, workflow logic risk spots) in one payload for validating against the codebase.",

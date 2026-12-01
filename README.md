@@ -273,7 +273,9 @@ full type and method where the call site named them, the exact file and line, th
 repeat and caller flags, and every risk spot attached to that step; a decision shows its guard and each
 arm's target. The **Decisions** tab lists every decision point with its file, line, guard and where each
 arm leads, and the **Risks** tab lists every risk spot, naming how many spots belong to steps the
-current filter hides. Choosing a row selects that record everywhere; a single click selects a step and a
+current filter hides. The Risks tab also has a scope switch: **This sequence** lists the spots its walk
+touched, and **Whole repository** lists every spot the rules found in every C# file, including files no
+open sequence draws. Choosing a row selects that record everywhere; a single click selects a step and a
 double click opens its source at the line.
 
 ### Quick fixes and the copied prompt
@@ -347,13 +349,23 @@ drawn step. **Risky only** is exactly what the old checkbox showed.
 Over the canvas sit a region-zoom button, a zoom slider and **Reset**; the overview beside them is
 drawn from the canvas's own positions and pans the view when clicked. **Export** saves what is on
 screen — the projection after the kinds and the expansion in force — as the sequence, its decisions or
-its risks, in JSON, CSV or Markdown. The canvas follows the editor theme, so a light theme draws light
+its risks, in JSON, CSV or Markdown. Its **Scope** switch exports either that screen or **Whole
+repository (risks only)**, which writes every risk spot in the checkout to `repo-risks.<ext>`. The canvas follows the editor theme, so a light theme draws light
 nodes rather than white text on a dark fill.
 
-Seven risk rules run per step: a catch that swallows the failure, a catch with no type, an async call
-that is never awaited, `async void` outside an event handler, a throw the enclosing `try` cannot catch,
-a placeholder (`NotImplementedException` or `TODO`), and a documented convention the code does not
-follow (`project.nullable-enabled`, `data.no-credentials`, `mvvm.thin-codebehind`).
+Seven risk rules run per file: a catch that swallows the failure, a catch that names no type and
+handles nothing, an async call that is never awaited, `async void` outside a handler or framework
+override, a throw the enclosing `try` cannot catch, a placeholder (`NotImplementedException`, or a
+`TODO` that is the whole body), and a documented convention the code does not follow
+(`project.nullable-enabled`, `data.no-credentials`).
+
+Each rule leaves a failure alone when something else already answers it: an empty catch inside a loop
+that tries the next candidate, a cancelled wait, a step nested in another handler, or a statement after
+the `try` that states the default. A `catch (Exception)` covers every throw, a throw written inside a
+`catch` is that handler wrapping its own failure, and a `try` whose catches only rethrow is a
+normalising wrapper rather than an error handler. Code-behind thickness is left to the Conventions
+feature, which documents that rule: a statement count cannot tell control-tree work from logic a view
+model could own.
 
 The limits are deliberate. The walk is static: nothing is executed, instrumented or traced. A step
 is a call, never a data flow. Resolution is by name inside the workspace, so a call whose name two

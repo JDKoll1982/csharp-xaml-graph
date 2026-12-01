@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { WorkflowReportFormat, WorkflowReportKind } from '../workflow/export';
+import type { WorkflowReportFormat, WorkflowReportKind, WorkflowReportScope } from '../workflow/export';
 import { renderWorkflowHtml } from './workflowHtml';
 
 /**
@@ -18,12 +18,16 @@ export interface WorkflowHost {
    * showing, so the file describes the screen rather than the whole sequence.
    */
   exportReport(request: WorkflowExportChoice): Promise<void>;
+  /** Every risk spot in the repository, not just the files the open sequence touched. */
+  repoRisks(): Promise<unknown>;
 }
 
 /** What the page sends when the reader confirms an export. */
 export interface WorkflowExportChoice {
-  /** The sequence on screen, so the host writes the one the reader is looking at. */
-  id: string;
+  /** The scope the reader picked; a sequence report is the default. */
+  scope?: WorkflowReportScope;
+  /** The sequence on screen; required for a sequence report, absent for a repository report. */
+  id?: string;
   report: WorkflowReportKind;
   format: WorkflowReportFormat;
   /** The kinds the page was showing; the host applies the same projection before writing. */
@@ -38,6 +42,8 @@ interface PanelMessage {
   report?: WorkflowReportKind;
   format?: WorkflowReportFormat;
   kinds?: string[];
+  /** Present on `export`: whether the report covers the open sequence or the whole repository. */
+  scope?: WorkflowReportScope;
   /** Present on `excerpt`: the source excerpt a step details pane asked for (FR-042). */
   excerpt?: { file: string; line: number; text: string; from: number };
   /** Present on `sync`: whether the reader turned cursor syncing on (FR-038). */
@@ -129,6 +135,10 @@ export class WorkflowPanel {
         await this.deliver(() => this.host.refresh());
         break;
 
+      case 'repoRisks':
+        await this.deliver(() => this.host.repoRisks());
+        break;
+
       case 'export':
         await this.exportReport(message);
         break;
@@ -158,12 +168,24 @@ export class WorkflowPanel {
 
   /** Forwards the export choice, and reports a failure the way every other host call is reported. */
   private async exportReport(message: PanelMessage): Promise<void> {
+    if (message.scope === 'repo') {
+      // A repository-wide report does not describe a sequence, so no sequence has to be chosen first.
+      await this.deliver(() => this.host.exportReport({
+        scope: 'repo',
+        report: 'risks',
+        format: message.format ?? 'json',
+        kinds: [],
+      }));
+      return;
+    }
+
     const id = message.id;
     if (!id) {
       void vscode.window.showWarningMessage('Choose a sequence before exporting it.');
       return;
     }
     await this.deliver(() => this.host.exportReport({
+      scope: 'sequence',
       id,
       report: message.report ?? 'sequence',
       format: message.format ?? 'json',

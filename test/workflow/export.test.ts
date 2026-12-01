@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildRepoRisksReport,
   buildWorkflowReport,
   reportFileName,
   WORKFLOW_REPORT_FORMATS,
   WORKFLOW_REPORT_KINDS,
 } from '../../src/workflow/export';
 import type { DrawnSequence } from '../../src/workflow/model';
+import type { RepoRiskScan } from '../../src/workflow/repoRisks';
 
 const sequence: DrawnSequence = {
   id: 'seq',
@@ -201,5 +203,54 @@ describe('buildWorkflowReport: Markdown', () => {
     const empty: DrawnSequence = { ...sequence, forks: [], riskSpots: [] };
     expect(buildWorkflowReport('decisions', 'markdown', empty).content).toContain('runs straight through');
     expect(buildWorkflowReport('risks', 'markdown', empty).content).toContain('None found by the risk rules');
+  });
+});
+
+const repoScan: RepoRiskScan = {
+  filesScanned: 7,
+  truncated: false,
+  riskSpots: [{
+    ruleId: 'workflow.catch-all',
+    file: 'Views/MainPage.xaml.cs',
+    line: 9,
+    detail: 'This catch names no exception type, so it catches everything, "quoted".',
+  }],
+};
+
+describe('buildRepoRisksReport', () => {
+  it('names itself after the repository-wide subject, not an entry point', () => {
+    for (const format of WORKFLOW_REPORT_FORMATS) {
+      const file = buildRepoRisksReport(format, repoScan);
+      expect(file.title).toBe('Repository risks');
+      expect(file.fileName).toBe(`repo-risks.${format === 'markdown' ? 'md' : format}`);
+      expect(file.summary).toBe('1 risk across 7 C# files');
+    }
+  });
+
+  it('writes the rule, its severity and its place in JSON and CSV', () => {
+    const parsed = JSON.parse(buildRepoRisksReport('json', repoScan).content) as {
+      filesScanned: number;
+      totalRisks: number;
+      riskSpots: { rule: string; severity: string; file: string }[];
+    };
+    expect(parsed.filesScanned).toBe(7);
+    expect(parsed.totalRisks).toBe(1);
+    expect(parsed.riskSpots[0]).toMatchObject({
+      rule: 'workflow.catch-all',
+      severity: 'high',
+      file: 'Views/MainPage.xaml.cs',
+    });
+
+    const lines = buildRepoRisksReport('csv', repoScan).content.trimEnd().split('\n');
+    expect(lines[0]).toBe('rule,severity,file,line,subject,detail');
+    expect(lines[1]).toContain('workflow.catch-all,high,Views/MainPage.xaml.cs,9');
+  });
+
+  it('says plainly when the rules found nothing, and when the scan stopped at its cap', () => {
+    const empty: RepoRiskScan = { filesScanned: 0, truncated: false, riskSpots: [] };
+    expect(buildRepoRisksReport('markdown', empty).content).toContain('None found by the risk rules');
+
+    const cut: RepoRiskScan = { ...repoScan, truncated: true };
+    expect(buildRepoRisksReport('markdown', cut).content).toContain('Cut short at');
   });
 });

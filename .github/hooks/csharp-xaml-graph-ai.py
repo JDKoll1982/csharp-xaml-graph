@@ -37,8 +37,9 @@ def main() -> int:
         emit(
             'C#/XAML Dependency Graph AI tools (csharpXamlGraph_summary, csharpXamlGraph_searchTypes, '
             'csharpXamlGraph_findings, csharpXamlGraph_conventions, csharpXamlGraph_workflows, '
-            'csharpXamlGraph_auditSnapshot) and CLI (node out/query.js <repo> ...) are available for '
-            'fast C#/XAML search and false-finding validation. See .github/instructions/csharp-xaml-graph-ai.instructions.md.'
+            'csharpXamlGraph_risks, csharpXamlGraph_auditSnapshot) and CLI (node out/query.js <repo> ...) '
+            'are available for fast C#/XAML search and false-finding validation. '
+            'See .github/instructions/csharp-xaml-graph-ai.instructions.md.'
         )
         return 0
 
@@ -46,7 +47,7 @@ def main() -> int:
     if any(k in prompt_text for k in KEYWORDS) or has_csharp_or_xaml():
         emit(
             'Reminder: for C#/XAML search, dependencies, conventions, or workflow logic, prefer '
-            'csharpXamlGraph_* tools or `node out/query.js <repo> --summary|--search|--type|--findings|--conventions|--workflows|--validate-all`. '
+            'csharpXamlGraph_* tools or `node out/query.js <repo> --summary|--search|--type|--findings|--conventions|--workflows|--sequence|--risks|--validate-all`. '
             'For finding validation, use `.github/skills/csharp-xaml-graph-validate/SKILL.md` and report where false findings occur without debugging why.'
         )
     else:

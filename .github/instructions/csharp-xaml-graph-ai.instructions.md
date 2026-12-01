@@ -24,6 +24,8 @@ in one call.
   rule, severity, or file.
 - `csharpXamlGraph_workflows` — List/search entry points (`Command`, `UI event`, `Lifecycle`,
   `Background`) or trace a sequence's steps, decision forks, and risk spots.
+- `csharpXamlGraph_risks` — List every risk spot the rules found in every C# file of the
+  repository, not just one sequence's files; filter by rule, severity, file or text.
 - `csharpXamlGraph_auditSnapshot` — Collect findings from all 3 features (dependency,
   conventions, workflow logic) in one snapshot for codebase validation.
 
@@ -40,6 +42,7 @@ node out/query.js <repo-path> --findings [--kind cycle|dead-binding|unbound-view
 node out/query.js <repo-path> --conventions [--category naming|layout|async|xaml|mvvm|dependency-injection|data|project] [--rule <substr>] [--file <substr>]
 node out/query.js <repo-path> --workflows [--query <term>]
 node out/query.js <repo-path> --sequence <id-or-label>
+node out/query.js <repo-path> --risks [--rule <substr>] [--severity high|medium|low] [--file <substr>]
 node out/query.js <repo-path> --validate-all [--out csharp-xaml-graph.snapshot.json]
 ```
 

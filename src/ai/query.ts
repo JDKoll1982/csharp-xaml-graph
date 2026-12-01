@@ -24,11 +24,20 @@ import type {
   DrawnSequence,
   DrawnStep,
   EntryPoint,
+  RiskRuleId,
   RiskSpot,
   StartKind,
   WorkflowIndex,
 } from '../workflow/model';
+import type { RepoRiskScan } from '../workflow/repoRisks';
+import { RISK_RULES } from '../workflow/riskCatalog';
 import { sequenceId } from '../workflow/tree';
+
+type RiskSeverity = 'high' | 'medium' | 'low';
+
+const RISK_RULE_BY_ID = new Map<RiskRuleId, (typeof RISK_RULES)[number]>(
+  RISK_RULES.map((rule) => [rule.id, rule]),
+);
 
 export interface SummaryResult {
   dependency: {
@@ -447,6 +456,108 @@ export async function queryWorkflowTrace(
     steps: drawn.steps,
     forks: drawn.forks,
     riskSpots: drawn.riskSpots,
+  };
+}
+
+export interface RepoRiskQueryOptions {
+  rule?: string;
+  severity?: RiskSeverity;
+  file?: string;
+  query?: string;
+  limit?: number;
+}
+
+export interface RepoRiskRow {
+  rule: RiskRuleId;
+  title: string;
+  severity: RiskSeverity;
+  subject?: string;
+  file: string;
+  line: number;
+  detail: string;
+}
+
+export interface RepoRisksResult {
+  /** How many C# files the scan read. */
+  filesScanned: number;
+  /** True when the scan stopped at its cap. */
+  truncated: boolean;
+  /** The number of spots the scan found, before any filter. */
+  totalSpots: number;
+  /** How many spots the filters matched. */
+  totalMatches: number;
+  /** One row per rule that fired, worst count first, so a reader sees the shape at a glance. */
+  byRule: { rule: RiskRuleId; title: string; severity: RiskSeverity; count: number }[];
+  riskSpots: RepoRiskRow[];
+}
+
+/**
+ * Filters and shapes a repository-wide risk scan for an agent.
+ *
+ * The filters name what a spot is instead of where a reader is: a rule, a severity, a file. The
+ * `byRule` counts describe the whole scan, so a filtered answer still says how much was left out.
+ */
+export function queryRepoRisks(
+  scan: RepoRiskScan,
+  options: RepoRiskQueryOptions = {},
+): RepoRisksResult {
+  const limit = Math.max(1, options.limit ?? 200);
+  const ruleNeedle = options.rule?.trim().toLowerCase() ?? '';
+  const fileNeedle = options.file?.trim().toLowerCase() ?? '';
+  const needle = options.query?.trim().toLowerCase() ?? '';
+
+  const rows: RepoRiskRow[] = scan.riskSpots.map((spot) => {
+    const rule = RISK_RULE_BY_ID.get(spot.ruleId);
+    return {
+      rule: spot.ruleId,
+      title: rule?.title ?? '',
+      severity: rule?.severity ?? 'low',
+      ...(spot.subject ? { subject: spot.subject } : {}),
+      file: spot.file,
+      line: spot.line,
+      detail: spot.detail,
+    };
+  });
+
+  const matched = rows.filter((row) => {
+    if (ruleNeedle && !row.rule.toLowerCase().includes(ruleNeedle)) {
+      return false;
+    }
+    if (options.severity && row.severity !== options.severity) {
+      return false;
+    }
+    if (fileNeedle && !row.file.toLowerCase().includes(fileNeedle)) {
+      return false;
+    }
+    if (needle) {
+      const hay = `${row.rule} ${row.title} ${row.file} ${row.subject ?? ''} ${row.detail}`.toLowerCase();
+      if (!hay.includes(needle)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const counts = new Map<RiskRuleId, number>();
+  for (const row of rows) {
+    counts.set(row.rule, (counts.get(row.rule) ?? 0) + 1);
+  }
+  const byRule = [...counts.entries()]
+    .map(([rule, count]) => ({
+      rule,
+      title: RISK_RULE_BY_ID.get(rule)?.title ?? '',
+      severity: RISK_RULE_BY_ID.get(rule)?.severity ?? ('low' as RiskSeverity),
+      count,
+    }))
+    .sort((left, right) => right.count - left.count || left.rule.localeCompare(right.rule));
+
+  return {
+    filesScanned: scan.filesScanned,
+    truncated: scan.truncated,
+    totalSpots: rows.length,
+    totalMatches: matched.length,
+    byRule,
+    riskSpots: matched.slice(0, limit),
   };
 }
 

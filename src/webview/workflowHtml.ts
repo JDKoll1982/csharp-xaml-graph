@@ -106,6 +106,16 @@ function presetButtons(): string {
     .join('\n        ');
 }
 
+/** What an export covers: the sequence on screen, or every C# file in the repository. */
+function scopeRows(): string {
+  return [
+    '<label class="check"><input type="radio" name="workflow-scope" id="scope-sequence"'
+      + ' value="sequence" checked />This sequence</label>',
+    '<label class="check"><input type="radio" name="workflow-scope" id="scope-repo"'
+      + ' value="repo" />Whole repository (risks only)</label>',
+  ].join('\n        ');
+}
+
 function reportRows(): string {
   return WORKFLOW_REPORT_KINDS.map((kind) => `<label class="check">`
     + `<input type="radio" name="workflow-report" id="report-${kind}" value="${kind}"`
@@ -339,6 +349,10 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
       <button id="export-close" type="button" title="Close (Esc)">Close</button>
     </div>
     <div class="flyout-group">
+      <span class="flyout-label">Scope</span>
+        ${scopeRows()}
+    </div>
+    <div class="flyout-group" id="report-group">
       <span class="flyout-label">Report</span>
         ${reportRows()}
     </div>

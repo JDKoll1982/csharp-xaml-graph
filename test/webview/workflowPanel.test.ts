@@ -14,6 +14,7 @@ function host(overrides: Partial<WorkflowHost> = {}): WorkflowHost {
     openSequence: vi.fn(async (id: string) => ({ type: 'sequence', id })),
     refresh: vi.fn(async () => ({ type: 'state', tree: [], folder: 'work', builtAt: 1 })),
     exportReport: vi.fn(async () => undefined),
+    repoRisks: vi.fn(async () => ({ type: 'repoRisks', riskSpots: [], filesScanned: 0, truncated: false })),
     ...overrides,
   };
 }
@@ -115,11 +116,41 @@ describe('WorkflowPanel messages', () => {
     });
 
     expect(withHost.exportReport).toHaveBeenCalledWith({
+      scope: 'sequence',
       id: 'seq-1',
       report: 'decisions',
       format: 'markdown',
       kinds: ['plain', 'risk'],
     });
+  });
+
+  it('forwards a repository-wide risk export without needing a sequence', async () => {
+    const withHost = host();
+    open(withHost);
+    await state.panels[0].send({ type: 'export', scope: 'repo', report: 'risks', format: 'csv' });
+
+    expect(withHost.exportReport).toHaveBeenCalledWith({
+      scope: 'repo',
+      report: 'risks',
+      format: 'csv',
+      kinds: [],
+    });
+  });
+
+  it('posts every repository risk spot when the page asks for them', async () => {
+    const repoRisks = {
+      type: 'repoRisks',
+      riskSpots: [{ ruleId: 'workflow.catch-all', file: 'Services/Other.cs', line: 4, detail: 'Catches everything.' }],
+      filesScanned: 3,
+      truncated: false,
+    };
+    const withHost = host({ repoRisks: vi.fn(async () => repoRisks) });
+    open(withHost);
+    await state.panels[0].send({ type: 'ready' });
+    await state.panels[0].send({ type: 'repoRisks' });
+
+    expect(withHost.repoRisks).toHaveBeenCalledTimes(1);
+    expect(state.panels[0].posted.at(-1)).toEqual(repoRisks);
   });
 
   it('refuses an export with no sequence chosen, rather than exporting nothing', async () => {
@@ -137,6 +168,7 @@ describe('WorkflowPanel messages', () => {
     await state.panels[0].send({ type: 'export', id: 'seq-9' });
 
     expect(withHost.exportReport).toHaveBeenCalledWith({
+      scope: 'sequence',
       id: 'seq-9',
       report: 'sequence',
       format: 'json',

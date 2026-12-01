@@ -57,6 +57,8 @@ export function aiInstructionsMarkdown(): string {
       '  rule, severity, or file.',
       '- `csharpXamlGraph_workflows` — List/search entry points (`Command`, `UI event`, `Lifecycle`,',
       '  `Background`) or trace a sequence\'s steps, decision forks, and risk spots.',
+      '- `csharpXamlGraph_risks` — List every risk spot the rules found in every C# file of the',
+      '  repository, not just one sequence\'s files; filter by rule, severity, file or text.',
       '- `csharpXamlGraph_auditSnapshot` — Collect findings from all 3 features (dependency,',
       '  conventions, workflow logic) in one snapshot for codebase validation.',
       '',
@@ -73,6 +75,7 @@ export function aiInstructionsMarkdown(): string {
       'node out/query.js <repo-path> --conventions [--category naming|layout|async|xaml|mvvm|dependency-injection|data|project] [--rule <substr>] [--file <substr>]',
       'node out/query.js <repo-path> --workflows [--query <term>]',
       'node out/query.js <repo-path> --sequence <id-or-label>',
+      'node out/query.js <repo-path> --risks [--rule <substr>] [--severity high|medium|low] [--file <substr>]',
       'node out/query.js <repo-path> --validate-all [--out csharp-xaml-graph.snapshot.json]',
       '```',
       '',
@@ -221,8 +224,9 @@ def main() -> int:
         emit(
             'C#/XAML Dependency Graph AI tools (csharpXamlGraph_summary, csharpXamlGraph_searchTypes, '
             'csharpXamlGraph_findings, csharpXamlGraph_conventions, csharpXamlGraph_workflows, '
-            'csharpXamlGraph_auditSnapshot) and CLI (node out/query.js <repo> ...) are available for '
-            'fast C#/XAML search and false-finding validation. See .github/instructions/csharp-xaml-graph-ai.instructions.md.'
+            'csharpXamlGraph_risks, csharpXamlGraph_auditSnapshot) and CLI (node out/query.js <repo> ...) '
+            'are available for fast C#/XAML search and false-finding validation. '
+            'See .github/instructions/csharp-xaml-graph-ai.instructions.md.'
         )
         return 0
 
@@ -230,7 +234,7 @@ def main() -> int:
     if any(k in prompt_text for k in KEYWORDS) or has_csharp_or_xaml():
         emit(
             'Reminder: for C#/XAML search, dependencies, conventions, or workflow logic, prefer '
-            'csharpXamlGraph_* tools or \`node out/query.js <repo> --summary|--search|--type|--findings|--conventions|--workflows|--validate-all\`. '
+            'csharpXamlGraph_* tools or \`node out/query.js <repo> --summary|--search|--type|--findings|--conventions|--workflows|--sequence|--risks|--validate-all\`. '
             'For finding validation, use \`.github/skills/csharp-xaml-graph-validate/SKILL.md\` and report where false findings occur without debugging why.'
         )
     else:

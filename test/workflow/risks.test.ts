@@ -51,7 +51,7 @@ describe('risks: the catalogue', () => {
 });
 
 describe('risks: catches', () => {
-  it('flags a catch that swallows the failure and a catch with no type', () => {
+  it('flags a catch that swallows the failure and a catch with no type and no reason', () => {
     const source = `namespace N
 {
     public class S
@@ -62,12 +62,16 @@ describe('risks: catches', () => {
             {
                 Work();
             }
-            catch (System.IO.IOException)
-            {
-            }
             catch
             {
+            }
+
+            try
+            {
                 Work();
+            }
+            catch (System.IO.IOException)
+            {
             }
         }
 
@@ -75,9 +79,9 @@ describe('risks: catches', () => {
     }
 }`;
 
-    const spots = scan('src/S.cs', source, [4, 9, 13]);
-    expect(rules(spots)).toContain('workflow.swallowed-catch');
+    const spots = scan('src/S.cs', source, [4, 9, 17]);
     expect(rules(spots)).toContain('workflow.catch-all');
+    expect(rules(spots)).toContain('workflow.swallowed-catch');
   });
 
   it('does not flag a catch that names a type and handles it', () => {
@@ -225,7 +229,6 @@ describe('risks: reporting', () => {
             }
             catch
             {
-                Work();
             }
         }
 
@@ -238,12 +241,12 @@ describe('risks: reporting', () => {
 
     expect(spots).toHaveLength(1);
     expect(steps.flatMap((step) => step.riskIds)).toContain('workflow.catch-all');
-    expect(spots[0].detail).toContain('catches everything');
+    expect(spots[0].detail).toContain('passes as success');
   });
 });
 
-describe('risks: a thick code-behind', () => {
-  it('flags a page that keeps its logic in the code-behind', () => {
+describe('risks: a code-behind is the Conventions feature\'s subject', () => {
+  it('reports nothing for a page that keeps every line of its logic in the code-behind', () => {
     const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
     const source = `namespace N
 {
@@ -259,62 +262,252 @@ ${calls}
 }`;
 
     const spots = scan('src/MainPage.xaml.cs', source, [4]);
-    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(true);
-  });
-
-  it('leaves the shell window alone, because the convention excludes the compositions root', () => {
-    const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
-    const source = `namespace N
-{
-    public class ServiceShellWindow : Window
-    {
-        public void Run()
-        {
-${calls}
-        }
-
-        private void Work() { }
-    }
-}`;
-
-    const spots = scan('src/Views/ServiceShellWindow.xaml.cs', source, [4]);
+    // A statement count cannot tell control-tree work from logic a view model could own, so the
+    // risk feature leaves this subject to the convention rule that documents it.
     expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
+    expect(rules(spots)).not.toContain('workflow.unenforced-convention');
   });
+});
 
-  it('leaves a plain .cs type alone even when its name ends in Page', () => {
-    const calls = Array.from({ length: 40 }, () => '            Work();').join('\n');
+describe('risks: a failure that is handled or resolved elsewhere is not a finding', () => {
+  it('leaves a fluent chain alone, because its inner call did the work', () => {
     const source = `namespace N
 {
-    public class MainPage
+    public class S
     {
         public void Run()
         {
-${calls}
+            core.Setup(x => x.GetSettingAsync("a", null, null)).ReturnsAsync(1);
+            SaveAsync();
+        }
+
+        private System.Threading.Tasks.Task<int> SaveAsync() => System.Threading.Tasks.Task.FromResult(1);
+    }
+}`;
+
+    const spots = scan('src/S.cs', source, [4, 8, 9]);
+    const fireAndForget = spots.filter((spot) => spot.ruleId === 'workflow.fire-and-forget');
+    expect(fireAndForget).toHaveLength(1);
+    expect(fireAndForget[0].line).toBe(8);
+  });
+
+  it('treats a catch that names Exception as covering any throw', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        public void Run()
+        {
+            try
+            {
+                throw new System.InvalidOperationException("boom");
+            }
+            catch (System.Exception ex)
+            {
+                System.Console.WriteLine(ex.Message);
+            }
+        }
+    }
+}`;
+
+    expect(rules(scan('src/S.cs', source, [4, 9]))).not.toContain('workflow.uncovered-throw');
+  });
+
+  it('leaves a throw inside a catch alone, because that is the handler wrapping its own failure', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        public void Run()
+        {
+            try
+            {
+                Work();
+            }
+            catch (System.Exception ex)
+            {
+                throw new System.InvalidOperationException("Failed", ex);
+            }
         }
 
         private void Work() { }
     }
 }`;
 
-    const spots = scan('src/MainPage.cs', source, [4]);
-    expect(spots.some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
+    expect(rules(scan('src/S.cs', source, [4, 9]))).not.toContain('workflow.uncovered-throw');
   });
 
-  it('leaves a thin page alone', () => {
+  it('leaves a try that only rethrows alone, because escaping is what it is for', () => {
     const source = `namespace N
 {
-    public class MainPage
+    public class S
+    {
+        public void Validate(string value)
+        {
+            try
+            {
+                throw new System.InvalidOperationException("guard");
+            }
+            catch (System.ArgumentException ex)
+            {
+                throw new System.InvalidOperationException("wrapped", ex);
+            }
+        }
+    }
+}`;
+
+    expect(rules(scan('src/S.cs', source, [4, 9]))).not.toContain('workflow.uncovered-throw');
+  });
+
+  it('leaves an empty catch in a candidate loop alone, because the loop falls back', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        public bool Run(string[] paths)
+        {
+            foreach (var path in paths)
+            {
+                try
+                {
+                    Work(path);
+                }
+                catch (System.IO.IOException) { }
+            }
+
+            return false;
+        }
+
+        private void Work(string path) { }
+    }
+}`;
+
+    expect(rules(scan('src/S.cs', source, [4, 9]))).not.toContain('workflow.swallowed-catch');
+  });
+
+  it('leaves a cancellation alone and an empty catch with a defined outcome after it', () => {
+    const cancelled = `namespace N
+{
+    public class S
+    {
+        public async System.Threading.Tasks.Task RunAsync()
+        {
+            try
+            {
+                await WorkAsync();
+            }
+            catch (System.OperationCanceledException) { }
+        }
+
+        private System.Threading.Tasks.Task WorkAsync() => System.Threading.Tasks.Task.CompletedTask;
+    }
+}`;
+    expect(rules(scan('src/S.cs', cancelled, [4, 9]))).not.toContain('workflow.swallowed-catch');
+
+    const fallback = `namespace N
+{
+    public class S
+    {
+        public int Run()
+        {
+            try
+            {
+                Work();
+            }
+            catch (System.IO.IOException) { }
+
+            return 0;
+        }
+
+        private void Work() { }
+    }
+}`;
+    expect(rules(scan('src/S.cs', fallback, [4, 9]))).not.toContain('workflow.swallowed-catch');
+  });
+
+  it('leaves a catch-all alone when the block states why it is safe', () => {
+    const source = `namespace N
+{
+    public class S
     {
         public void Run()
         {
-            Work();
+            try
+            {
+                Work();
+            }
+            catch
+            {
+                // Logging must never mask or replace the original failure.
+            }
         }
 
         private void Work() { }
     }
 }`;
 
-    expect(scan('src/MainPage.cs', source, [4]).some((spot) => spot.subject === 'mvvm.thin-codebehind')).toBe(false);
+    expect(rules(scan('src/S.cs', source, [4, 9]))).not.toContain('workflow.catch-all');
+  });
+
+  it('leaves the one-way arm of a converter alone and a TODO beside working code alone', () => {
+    const converter = `namespace N
+{
+    public class Converter_BooleanToVisibility : IValueConverter
+    {
+        public object Convert(object value, System.Type type, object parameter, string language) => value;
+
+        public object ConvertBack(object value, System.Type type, object parameter, string language)
+        {
+            throw new System.NotImplementedException();
+        }
+    }
+}`;
+    expect(rules(scan('src/Converter_BooleanToVisibility.cs', converter, [4, 7]))).not.toContain('workflow.placeholder');
+
+    const tracking = `namespace N
+{
+    public class Audit
+    {
+        public void Run()
+        {
+            var userId = System.Environment.UserName; // TODO: replace with the authenticated user
+            Work(userId);
+        }
+
+        private void Work(string userId) { }
+    }
+}`;
+    expect(rules(scan('src/Audit.cs', tracking, [4, 8]))).not.toContain('workflow.placeholder');
+  });
+
+  it('leaves a framework override and an On* callback alone, without losing a real async void', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        protected override async void OnLaunched(LaunchActivatedEventArgs args)
+        {
+            await WorkAsync();
+        }
+
+        private async void OnCompleted(object sender, Result result)
+        {
+            await WorkAsync();
+        }
+
+        private async void Run()
+        {
+            await WorkAsync();
+        }
+
+        private System.Threading.Tasks.Task WorkAsync() => System.Threading.Tasks.Task.CompletedTask;
+    }
+}`;
+
+    const spots = scan('src/S.cs', source, [4, 9, 14]);
+    const asyncVoid = spots.filter((spot) => spot.ruleId === 'workflow.async-void');
+    expect(asyncVoid).toHaveLength(1);
+    expect(asyncVoid[0].line).toBe(15);
   });
 });
 

@@ -13,12 +13,14 @@ import { parseXamlFile } from './graph/xaml/parser';
 import { buildWorkflowIndex, openSequence, type WorkflowIndexInput } from './workflow/index';
 import { filterByKinds, STEP_KINDS, type StepKind } from './workflow/decisions';
 import {
+  buildRepoRisksReport,
   buildWorkflowReport,
   WORKFLOW_FORMAT_EXTENSION,
   WORKFLOW_FORMAT_LABEL,
   type WorkflowExport,
 } from './workflow/export';
 import type { WorkflowIndex, WorkflowTree } from './workflow/model';
+import { scanRepoRisks, type RepoRiskScan, type RepoRiskSource } from './workflow/repoRisks';
 import { buildTree } from './workflow/tree';
 import { WorkflowPanel } from './webview/workflowPanel';
 import {
@@ -340,6 +342,8 @@ type ProgressReport = (phase: string, completed: number, total: number) => void;
 /** The parsed facts the workflow index is built from, gathered during the one analysis pass. */
 interface WorkflowSources {
   files: string[];
+  /** The C# text as it was read, so the repository-wide risk scan needs no second read. */
+  csharp: RepoRiskSource[];
   xaml: XamlFile[];
   /** The type names the profile (or the built-in conventions) say start the application. */
   entryTypes: string[];
@@ -386,6 +390,7 @@ async function buildModel(
     model,
     sources: {
       files: [...csharp.map((input) => input.path), ...xaml.map((input) => input.path)],
+      csharp: csharp.map((input) => ({ path: input.path, text: input.text })),
       xaml: xaml.map((input) => parseXamlFile(input.path, input.text)),
       // The workflow pass shares the graph's reading of what starts the application, so a profile
       // that names an entry type places that type's constructor in both views.
@@ -438,6 +443,10 @@ export function activate(context: vscode.ExtensionContext): void {
   let invalidated = false;
   let workflowInput: WorkflowIndexInput | undefined;
   let workflowIndex: WorkflowIndex | undefined;
+  // The C# text as read, so the repository-wide risk scan needs no second read.
+  let workflowCsharp: RepoRiskSource[] = [];
+  // The repository-wide risk scan, built once per analysis and rebuilt with the index.
+  let repoRiskScan: RepoRiskScan | undefined;
   // Read once per analysis, not once per sequence: project files are not part of any sequence.
   let workflowProjectText = '';
   const registeredCommands: string[] = [];
@@ -491,6 +500,8 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       workflowInput = { files: sources.files, parsed, xaml: sources.xaml, entryTypes: sources.entryTypes };
       workflowIndex = undefined;
+      workflowCsharp = sources.csharp;
+      repoRiskScan = undefined;
       workflowProjectText = collectProjectFiles(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '')
         .map((file) => file.text)
         .join('\n');
@@ -528,6 +539,7 @@ export function activate(context: vscode.ExtensionContext): void {
         cachedAt = undefined;
         workflowInput = undefined;
         workflowIndex = undefined;
+        repoRiskScan = undefined;
         invalidated = true;
       }
       void GraphPanel.instance()?.pushSettings();
@@ -648,6 +660,22 @@ export function activate(context: vscode.ExtensionContext): void {
     return workflowIndex;
   };
 
+  /**
+   * The repository-wide risk scan, built once per analysis.
+   *
+   * It answers what the rules find anywhere in the checkout, so it reads every C# file the analysis
+   * read rather than the files one sequence's walk touched.
+   */
+  const repoRisks = async (): Promise<RepoRiskScan> => {
+    if (!repoRiskScan) {
+      if (!workflowInput) {
+        await loader(false);
+      }
+      repoRiskScan = scanRepoRisks(workflowCsharp, workflowProjectText);
+    }
+    return repoRiskScan;
+  };
+
   /** Reads one workspace-relative file as utf8, for the on-demand sequence reader. */
   const readWorkflowFile = async (file: string): Promise<string> => {
     const current = vscode.workspace.workspaceFolders?.[0];
@@ -692,11 +720,18 @@ export function activate(context: vscode.ExtensionContext): void {
         await loader(true);
         return state();
       },
+      repoRisks: async () => ({ type: 'repoRisks', ...await repoRisks() }),
       exportReport: async (choice) => {
+        // A repository-wide report names no sequence: it lists every spot the rules found, so it is
+        // built from the scan rather than from one walk.
+        if (choice.scope === 'repo') {
+          await saveWorkflowReport(buildRepoRisksReport(choice.format, await repoRisks()));
+          return;
+        }
         const index = await workflowModel();
         // The page names the sequence and the kinds it was showing, so the file is the projection on
         // screen rather than the whole sequence the reader had filtered out of.
-        const drawn = await openSequence(index, choice.id, readWorkflowFile, workflowProjectText);
+        const drawn = await openSequence(index, choice.id as string, readWorkflowFile, workflowProjectText);
         const chosen = new Set(choice.kinds.filter(isStepKind));
         const shown = chosen.size > 0 ? filterByKinds(drawn, chosen) : drawn;
         await saveWorkflowReport(buildWorkflowReport(choice.report, choice.format, shown));
@@ -949,6 +984,7 @@ export function activate(context: vscode.ExtensionContext): void {
       cachedAt = undefined;
       workflowInput = undefined;
       workflowIndex = undefined;
+      repoRiskScan = undefined;
       invalidated = true;
       void GraphPanel.instance()?.refresh(true);
       // The command panel offers Update only once a profile exists, so it has to hear about this.
@@ -1006,6 +1042,7 @@ export function activate(context: vscode.ExtensionContext): void {
     invalidated = true;
     workflowInput = undefined;
     workflowIndex = undefined;
+    repoRiskScan = undefined;
     workflowProjectText = '';
     await GraphPanel.instance()?.refresh(true);
 
@@ -1081,6 +1118,7 @@ export function activate(context: vscode.ExtensionContext): void {
     getWorkflowIndex: workflowModel,
     readWorkflowFile,
     getProjectText: () => workflowProjectText,
+    getRepoRisks: repoRisks,
   });
 
   register('csharpXamlGraph.ai.installResources', async () => {

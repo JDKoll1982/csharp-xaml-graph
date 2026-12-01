@@ -1,118 +1,9 @@
 import { parseTree } from '../graph/csharp/parser';
 import type { DrawnStep, RiskRule, RiskRuleId, RiskSpot } from './model';
 
-/**
- * The seven risk rules. They copy the convention catalogue's shape on purpose, so a reader meets one
- * family of rules rather than two, and every entry carries the document it rests on.
- */
-export const RISK_RULES: RiskRule[] = [
-  {
-    id: 'workflow.swallowed-catch',
-    title: 'A catch that does nothing hides the failure',
-    category: 'project',
-    severity: 'high',
-    statement: 'A catch clause that handles nothing lets a failure pass as success.',
-    location: 'the catch clause',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'Best practices for exceptions',
-      url: 'https://learn.microsoft.com/dotnet/standard/exceptions/best-practices-for-exceptions',
-      quote: 'Catch only the exceptions that you can handle, and handle them.',
-    }],
-    measure: 'A catch clause whose body declares no statement.',
-  },
-  {
-    id: 'workflow.catch-all',
-    title: 'A catch with no type catches everything',
-    category: 'project',
-    severity: 'high',
-    statement: 'A catch clause with no exception type also catches the failures nobody meant to handle.',
-    location: 'the catch clause',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'CA1031: Do not catch general exception types',
-      url: 'https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1031',
-      quote: 'Do not catch System.Exception or System.SystemException.',
-    }],
-    measure: 'A catch clause without an exception type.',
-  },
-  {
-    id: 'workflow.fire-and-forget',
-    title: 'An async call that is never awaited',
-    category: 'async',
-    severity: 'medium',
-    statement: 'Calling an async method without awaiting it leaves its failure nowhere to go.',
-    location: 'the unawaited call',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'Asynchronous programming with async and await',
-      url: 'https://learn.microsoft.com/dotnet/csharp/asynchronous-programming/',
-      quote: 'If the method that calls an async method does not await it, the call returns before the work finishes.',
-    }],
-    measure: 'An expression statement whose call targets a name ending in Async.',
-  },
-  {
-    id: 'workflow.async-void',
-    title: 'async void outside an event handler',
-    category: 'async',
-    severity: 'high',
-    statement: 'An async void method that is not an event handler cannot be awaited or observed.',
-    location: 'the method declaration',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'Async return types',
-      url: 'https://learn.microsoft.com/dotnet/csharp/asynchronous-programming/async-return-types',
-      quote: 'Async methods that return void are intended for event handlers.',
-    }],
-    measure: 'A method that is async, returns void, and does not take the (object, EventArgs) handler shape.',
-  },
-  {
-    id: 'workflow.uncovered-throw',
-    title: 'A throw the enclosing try cannot catch',
-    category: 'project',
-    severity: 'medium',
-    statement: 'A throw inside a try whose catches cannot cover that exception escapes the sequence.',
-    location: 'the throw statement',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'Exception handling',
-      url: 'https://learn.microsoft.com/dotnet/csharp/fundamentals/exceptions/exception-handling',
-      quote: 'A catch block handles the exception it names, or a type it derives from.',
-    }],
-    measure: 'A throw whose type no catch on the enclosing try names, with no catch-all present.',
-  },
-  {
-    id: 'workflow.placeholder',
-    title: 'A step that is still a placeholder',
-    category: 'project',
-    severity: 'high',
-    statement: 'A step that throws NotImplementedException or carries a TODO has not been written yet.',
-    location: 'the placeholder statement',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'NotImplementedException Class',
-      url: 'https://learn.microsoft.com/dotnet/api/system.notimplementedexception',
-      quote: 'The exception that is thrown when a requested method or operation is not implemented.',
-    }],
-    measure: 'A NotImplementedException creation, or a TODO comment, inside a method on the sequence.',
-  },
-  {
-    id: 'workflow.unenforced-convention',
-    title: 'A documented convention nothing enforces',
-    category: 'project',
-    severity: 'medium',
-    statement: 'The repository documents a convention that the code on this sequence does not follow.',
-    location: 'the file the convention is judged on',
-    sources: [{
-      publisher: 'Microsoft Learn',
-      title: 'Nullable reference types',
-      url: 'https://learn.microsoft.com/dotnet/csharp/nullable-references',
-      quote: 'Nullable annotations describe which values may be null.',
-    }],
-    measure: 'A credential-shaped path, a thick code-behind, or a project with nullable disabled.',
-    subject: 'project.nullable-enabled',
-  },
-];
+import { RISK_RULES } from './riskCatalog';
+
+export { RISK_RULES };
 
 const RULE_BY_ID = new Map<RiskRuleId, RiskRule>(RISK_RULES.map((rule) => [rule.id, rule]));
 
@@ -152,13 +43,149 @@ function hasModifier(node: any, keyword: string): boolean {
   );
 }
 
-/** A handler shape is `(object sender, SomeEventArgs e)`, which is what makes async void legitimate. */
-function looksLikeHandler(parameters: any): boolean {
+/**
+ * A handler shape is `(object sender, SomeEventArgs e)`, which is what makes async void legitimate.
+ *
+ * WinUI raises its own result types to handlers as well, so a two-parameter `On*` method counts too:
+ * an override of a framework lifecycle method and a callback raising a domain result are both
+ * methods the framework calls, and neither can return `Task`.
+ */
+function looksLikeHandler(parameters: any, methodName: string): boolean {
   const list = named(parameters).filter((child: any) => child.type === 'parameter');
   if (list.length !== 2) {
     return false;
   }
-  return list.some((parameter: any) => /EventArgs\s*$/.test(text(parameter.childForFieldName?.('type') ?? named(parameter)[0]).trim()));
+  const typeOf = (parameter: any): string =>
+    text(parameter.childForFieldName?.('type') ?? named(parameter)[0]).trim();
+  const nameOf = (parameter: any): string =>
+    text(parameter.childForFieldName?.('name') ?? '').trim();
+  const [first, second] = list;
+  const senderShaped = /^(object|object\?|System\.Object)$/.test(typeOf(first)) || nameOf(first) === 'sender';
+  const eventArgsShaped = /EventArgs$/.test(typeOf(second));
+  return (senderShaped && eventArgsShaped) || (senderShaped && /^On[A-Z]/.test(methodName));
+}
+
+/** The name an invocation calls: `Foo()` reads `Foo`, `x.Foo()` reads `Foo`. */
+function calleeName(invocation: any): string {
+  const fn = invocation.childForFieldName?.('function') ?? named(invocation)[0];
+  if (!fn) {
+    return '';
+  }
+  return fn.type === 'identifier'
+    ? text(fn).trim()
+    : text(fn.childForFieldName?.('name') ?? named(fn).at(-1)).trim();
+}
+
+/** The receiver a call is made on, when the callee is written `receiver.Name`. */
+function calleeReceiver(invocation: any): any {
+  const fn = invocation.childForFieldName?.('function') ?? named(invocation)[0];
+  if (fn?.type !== 'member_access_expression' && fn?.type !== 'member_binding_expression') {
+    return undefined;
+  }
+  return fn.childForFieldName?.('expression') ?? named(fn)[0];
+}
+
+/** True when anything inside this node is a comment, which is how a deliberate silence is stated. */
+function containsComment(node: any): boolean {
+  let found = false;
+  walk(node, (current: any) => {
+    if (current.type === 'comment') {
+      found = true;
+    }
+  });
+  return found;
+}
+
+const LOOP_NODES = new Set(['for_statement', 'foreach_statement', 'while_statement', 'do_statement']);
+const METHOD_BOUNDARIES = new Set([
+  'method_declaration',
+  'constructor_declaration',
+  'local_function_statement',
+  'class_declaration',
+]);
+
+/** True when the nearest enclosing statement of this node is a loop. */
+function insideLoop(node: any): boolean {
+  let parent = node?.parent;
+  while (parent) {
+    if (LOOP_NODES.has(parent.type)) {
+      return true;
+    }
+    if (METHOD_BOUNDARIES.has(parent.type)) {
+      return false;
+    }
+    parent = parent.parent;
+  }
+  return false;
+}
+
+/**
+ * True when the block holding this `try` has a statement after it.
+ *
+ * That following statement is where a fallback lands — `catch (JsonException) { }` before
+ * `return new HashSet<...>()` still defines the failure's outcome, so nothing disappears.
+ */
+function followedByStatement(tryStatement: any): boolean {
+  let current = tryStatement;
+  while (current?.parent) {
+    const parent = current.parent;
+    if (parent.type === 'block') {
+      const siblings = named(parent);
+      // Matched by position: each node handle the parser hands back is a fresh object, so identity
+      // would never find the statement again.
+      const at = siblings.findIndex((entry: any) => entry.startIndex === current.startIndex);
+      if (at >= 0 && at < siblings.length - 1) {
+        return true;
+      }
+    }
+    if (METHOD_BOUNDARIES.has(parent.type)) {
+      return false;
+    }
+    // A `try` inside an `if` inside a method still falls back at the method's next statement, so the
+    // walk continues through the blocks that hold it rather than stopping at the first one.
+    current = parent;
+  }
+  return false;
+}
+
+/** True when this node is written inside a `catch` block: a wrap-and-rethrow, not a leak. */
+function insideCatch(node: any): boolean {
+  let parent = node?.parent;
+  while (parent) {
+    if (parent.type === 'catch_clause') {
+      return true;
+    }
+    if (METHOD_BOUNDARIES.has(parent.type)) {
+      return false;
+    }
+    parent = parent.parent;
+  }
+  return false;
+}
+
+/** Exception types whose catch covers every throw. */
+const BROAD_CATCH_TYPES = new Set(['Exception', 'SystemException', 'object', 'dynamic']);
+
+const CANCELLATION_TYPES = new Set(['OperationCanceledException', 'TaskCanceledException']);
+
+/**
+ * True when a `try` does something with a failure: log it, return a result, assign a default.
+ *
+ * A `try` whose every catch only rethrows — or wraps and rethrows — normalises a failure rather than
+ * handling it, so a throw its catches cannot name still leaves by design.
+ */
+function handlesErrors(tryStatement: any): boolean {
+  for (const child of named(tryStatement)) {
+    if (child.type !== 'catch_clause') {
+      continue;
+    }
+    const block = named(child).find((entry: any) => entry.type === 'block');
+    const statements = block ? named(block).filter((entry: any) => entry.type !== 'comment') : [];
+    if (!(statements.length > 0 && statements.every((entry: any) => entry.type === 'throw_statement'))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function exceptionTypesOf(tryStatement: any): { typed: string[]; catchAll: boolean } {
@@ -190,7 +217,7 @@ function enclosingTry(node: any): any {
   return undefined;
 }
 
-function containsNotImplemented(node: any): boolean {
+function throwsNotImplemented(node: any): boolean {
   let found = false;
   walk(node, (current: any) => {
     if (current.type === 'object_creation_expression') {
@@ -199,11 +226,48 @@ function containsNotImplemented(node: any): boolean {
         found = true;
       }
     }
-    if (current.type === 'comment' && /\bTODO\b/.test(text(current))) {
-      found = true;
-    }
   });
   return found;
+}
+
+/**
+ * A `TODO` that is the whole body: a stub waiting to be written.
+ *
+ * A `TODO` beside working code is a tracking note — the file already has a behaviour — so it is not
+ * evidence that the step is unwritten.
+ */
+function stubTodo(body: any): boolean {
+  if (!body) {
+    return false;
+  }
+  let todo = false;
+  let statements = 0;
+  for (const child of named(body)) {
+    if (child.type === 'comment') {
+      todo = todo || /\bTODO\b/.test(text(child));
+      continue;
+    }
+    statements += 1;
+  }
+  return todo && statements === 0;
+}
+
+/**
+ * The one-way half of an `IValueConverter`.
+ *
+ * A one-way binding never calls `ConvertBack`, so throwing from it is the documented idiom rather
+ * than an unwritten step; the same holds for a `Convert` that only a two-way binding reaches.
+ */
+function converterArm(node: any): boolean {
+  const name = text(node.childForFieldName?.('name') ?? named(node)[0]).trim();
+  if (name !== 'Convert' && name !== 'ConvertBack') {
+    return false;
+  }
+  let parent = node.parent;
+  while (parent && parent.type !== 'class_declaration') {
+    parent = parent.parent;
+  }
+  return Boolean(parent) && declaredBases(parent).includes('IValueConverter');
 }
 
 /** The declared base types of a class, as their last segment, so `Windows.UI.Xaml.Window` reads `Window`. */
@@ -218,30 +282,6 @@ function declaredBases(node: any): string[] {
     return cut >= 0 ? plain.slice(cut + 1) : plain;
   });
 }
-
-/** A compositions root, which the shared convention treats as out of scope (FR-063). */
-const SHELL_BASES = new Set(['Application', 'Window', 'WindowEx']);
-
-/**
- * The node kinds the conventions scan counts as logic, so the two features measure the same thing
- * (FR-065). A bare expression statement alone under-reports by design: branches, loops, try blocks,
- * returns and throws all count here.
- */
-const LOGIC_STATEMENTS = new Set([
-  'expression_statement',
-  'local_declaration_statement',
-  'if_statement',
-  'for_statement',
-  'foreach_statement',
-  'while_statement',
-  'do_statement',
-  'switch_statement',
-  'try_statement',
-  'catch_clause',
-  'lock_statement',
-  'return_statement',
-  'throw_statement',
-]);
 
 function findingsIn(file: string, source: string, projectText: string | undefined): Finding[] {  const findings: Finding[] = [];
 
@@ -278,18 +318,38 @@ function findingsIn(file: string, source: string, projectText: string | undefine
       if (node.type === 'catch_clause') {
         const declaration = named(node).find((entry: any) => entry.type === 'catch_declaration');
         const block = named(node).find((entry: any) => entry.type === 'block');
-        if (declaration && block && named(block).length === 0) {
-          findings.push({
-            ruleId: 'workflow.swallowed-catch',
-            line: lineOf(node),
-            detail: 'This catch handles nothing, so the failure disappears here.',
-          });
+        const type = declaration
+          ? text(declaration.childForFieldName?.('type') ?? named(declaration)[0])
+            .trim().replace(/^(global::)?(System\.)?/, '')
+          : '';
+
+        if (declaration && block && named(block).filter((entry: any) => entry.type !== 'comment').length === 0) {
+          // The failure has an outcome stated outside the block in each of these: a cancelled wait is
+          // an expected end, a loop that tries the next candidate falls back, a best-effort step inside
+          // another handler is already recovery, and a statement after the try is the declared default.
+          const tryStatement = node.parent;
+          const expected = CANCELLATION_TYPES.has(type)
+            || insideLoop(node)
+            || insideCatch(node)
+            || followedByStatement(tryStatement)
+            || containsComment(block);
+          if (!expected) {
+            findings.push({
+              ruleId: 'workflow.swallowed-catch',
+              line: lineOf(node),
+              detail: 'This catch handles nothing, so the failure disappears here.',
+            });
+          }
         }
-        if (!declaration) {
+
+        // A catch that names no type but acts on the failure has said what it does with it. Only one
+        // that does nothing at all — no statement, no comment — lets a bug pass as success.
+        const silent = !block || named(block).every((entry: any) => entry.type === 'comment');
+        if (!declaration && silent && !(block && containsComment(block))) {
           findings.push({
             ruleId: 'workflow.catch-all',
             line: lineOf(node),
-            detail: 'This catch names no exception type, so it catches everything.',
+            detail: 'This catch names no exception type and handles nothing, so any failure passes as success.',
           });
         }
         return;
@@ -298,13 +358,11 @@ function findingsIn(file: string, source: string, projectText: string | undefine
       if (node.type === 'expression_statement') {
         const only = named(node)[0];
         if (only?.type === 'invocation_expression') {
-          const fn = only.childForFieldName?.('function') ?? named(only)[0];
-          const name = fn
-            ? fn.type === 'identifier'
-              ? text(fn).trim()
-              : text(fn.childForFieldName?.('name') ?? named(fn).at(-1)).trim()
-            : '';
-          if (/Async$/.test(name)) {
+          const name = calleeName(only);
+          // The tail of a fluent chain returns the builder, not a running task: the work happened in
+          // the inner call, so `Setup(...).ReturnsAsync(x)` says nothing about awaiting.
+          const fluent = calleeReceiver(only)?.type === 'invocation_expression';
+          if (/Async$/.test(name) && !fluent) {
             findings.push({
               ruleId: 'workflow.fire-and-forget',
               line: lineOf(only),
@@ -315,51 +373,28 @@ function findingsIn(file: string, source: string, projectText: string | undefine
         return;
       }
 
-      if (node.type === 'class_declaration') {
-        const name = text(node.childForFieldName?.('name') ?? named(node)[0]).trim();
-        const bases = declaredBases(node);
-        // The compositions root is out of scope, exactly as the conventions scan decides it: an
-        // application or a shell window is not a page behind markup (FR-063, FR-064).
-        const shell = bases.some((base) => SHELL_BASES.has(base));
-        const pageLike = bases.some((base) => base === 'Page' || base === 'UserControl');
-        const codeBehind = file.endsWith('.xaml.cs') || pageLike;
-
-        if (!shell && codeBehind) {
-          let statements = 0;
-          walk(node.childForFieldName?.('body') ?? node, (inner: any) => {
-            if (LOGIC_STATEMENTS.has(inner.type)) {
-              statements += 1;
-            }
-          });
-          if (statements > 30) {
-            findings.push({
-              ruleId: 'workflow.unenforced-convention',
-              line: lineOf(node),
-              detail: `${name} code-behind holds ${statements} logic statements; the repository's convention keeps page logic in a view model.`
-                + ' (The Conventions feature phrases the same subject as a branch inside code-behind, and counts branches; this counts statements.)',
-              subject: 'mvvm.thin-codebehind',
-            });
-          }
-        }
-        return;
-      }
-
       if (node.type === 'method_declaration') {
+        const name = text(node.childForFieldName?.('name') ?? named(node)[0]).trim();
         const returnsVoid = text(node.childForFieldName?.('returns') ?? named(node)[0]).trim() === 'void';
         const parameters = named(node).find((entry: any) => entry.type === 'parameter_list');
-        if (hasModifier(node, 'async') && returnsVoid && !(parameters && looksLikeHandler(parameters))) {
+        const frameworkCall = hasModifier(node, 'override') || (parameters && looksLikeHandler(parameters, name));
+        if (hasModifier(node, 'async') && returnsVoid && !frameworkCall) {
           findings.push({
             ruleId: 'workflow.async-void',
             line: lineOf(node),
-            detail: 'This async method returns void and is not an event handler.',
+            detail: 'This async method returns void and is not an event handler or framework override.',
           });
         }
-        if (containsNotImplemented(node.childForFieldName?.('body') ?? node)) {
-          findings.push({
-            ruleId: 'workflow.placeholder',
-            line: lineOf(node),
-            detail: 'This step is still a placeholder: it throws NotImplementedException or carries a TODO.',
-          });
+
+        if (!converterArm(node)) {
+          const body = node.childForFieldName?.('body') ?? node;
+          if (throwsNotImplemented(body) || stubTodo(body)) {
+            findings.push({
+              ruleId: 'workflow.placeholder',
+              line: lineOf(node),
+              detail: 'This step is still a placeholder: it throws NotImplementedException or is an empty TODO stub.',
+            });
+          }
         }
         return;
       }
@@ -369,13 +404,18 @@ function findingsIn(file: string, source: string, projectText: string | undefine
         if (!tryStatement) {
           return;
         }
+        // A throw inside a catch is that handler wrapping the failure it caught, not one slipping past it.
+        if (insideCatch(node) || !handlesErrors(tryStatement)) {
+          return;
+        }
         const thrown = named(node)[0];
         const thrownType = thrown ? text(thrown).replace(/^new\s+/, '').split(/[(\s]/)[0].trim() : '';
         const { typed, catchAll } = exceptionTypesOf(tryStatement);
         if (catchAll || thrownType === '') {
           return;
         }
-        const covered = typed.some((type) => type === thrownType.replace(/^(global::)?(System\.)?/, ''));
+        const bare = thrownType.replace(/^(global::)?(System\.)?/, '');
+        const covered = typed.some((type) => type === bare || BROAD_CATCH_TYPES.has(type));
         if (!covered) {
           findings.push({
             ruleId: 'workflow.uncovered-throw',
