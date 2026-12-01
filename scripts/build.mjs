@@ -48,6 +48,19 @@ const validate = {
   logLevel: 'info',
 };
 
+/** The headless AI query CLI: fast C#/XAML search and validation across all 3 features. */
+const query = {
+  entryPoints: [join(root, 'src/query.ts')],
+  outfile: join(root, 'out/query.js'),
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  target: 'node20',
+  sourcemap: true,
+  external: ['web-tree-sitter'],
+  logLevel: 'info',
+};
+
 /** @type {import('esbuild').BuildOptions} */
 const webview = {
   entryPoints: [join(root, 'src/webview/client/main.ts')],
@@ -88,7 +101,7 @@ function copyAssets() {
 copyAssets();
 
 if (watch) {
-  for (const options of [extension, selftest, validate, webview, workflow]) {
+  for (const options of [extension, selftest, validate, query, webview, workflow]) {
     const ctx = await esbuild.context(options);
     await ctx.watch();
   }
@@ -98,6 +111,7 @@ if (watch) {
     esbuild.build(extension),
     esbuild.build(selftest),
     esbuild.build(validate),
+    esbuild.build(query),
     esbuild.build(webview),
     esbuild.build(workflow),
   ]);

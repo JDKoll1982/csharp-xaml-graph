@@ -24,6 +24,8 @@ const CONTRIBUTED = [
   'csharpXamlGraph.profile.initialize',
   'csharpXamlGraph.profile.import',
   'csharpXamlGraph.profile.refresh',
+  'csharpXamlGraph.ai.installResources',
+  'csharpXamlGraph.ai.validateFindings',
 ];
 
 const flush = async () => {

@@ -32,6 +32,12 @@ import {
 import { buildRefreshPrompt, buildSetupPrompt, nothingToProfile } from './graph/profilePrompt';
 import { planProfileResources, PROFILE_REFERENCES, type ResourcePlan } from './graph/profileResources';
 import {
+  AI_VALIDATE_PROMPT_PATH,
+  AI_VALIDATE_SKILL_PATH,
+  planAiResources,
+} from './ai/resources';
+import { registerAiTools } from './ai/tools';
+import {
   ANALYSIS_FILE_CAP,
   assessCompatibility,
   buildUpdateRequest,
@@ -916,6 +922,70 @@ export function activate(context: vscode.ExtensionContext): void {
     await ensureProfileResources(current);
     if (!await openChat(prompt)) {
       await offerPromptByClipboard(prompt);
+    }
+  });
+
+  const ensureAiResources = async (current: vscode.WorkspaceFolder): Promise<{ written: number; owned: number }> => {
+    const uriOf = (rel: string): vscode.Uri => vscode.Uri.joinPath(current.uri, ...rel.split('/'));
+    const read = async (rel: string): Promise<string | undefined> => {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(uriOf(rel));
+        return Buffer.from(bytes).toString('utf8');
+      } catch {
+        return undefined;
+      }
+    };
+    const plan = await planAiResources(read);
+    for (const file of plan.writes) {
+      const segments = file.path.split('/');
+      const directory = segments.slice(0, -1).join('/');
+      if (directory) {
+        await vscode.workspace.fs.createDirectory(uriOf(directory));
+      }
+      await vscode.workspace.fs.writeFile(uriOf(file.path), Buffer.from(file.content, 'utf8'));
+    }
+    return { written: plan.writes.length, owned: plan.owned.length };
+  };
+
+  registerAiTools(context, {
+    getModel: async () => await loader(false),
+    getWorkflowIndex: workflowModel,
+    readWorkflowFile,
+    getProjectText: () => workflowProjectText,
+  });
+
+  register('csharpXamlGraph.ai.installResources', async () => {
+    const current = folder();
+    if (!current) {
+      void vscode.window.showWarningMessage('Open the workspace folder you want to install AI resources into.');
+      return;
+    }
+    const result = await ensureAiResources(current);
+    void vscode.window.showInformationMessage(
+      `AI search & validation resources ready in ${current.name} `
+      + `(${result.written} written, ${result.owned} custom file(s) preserved).`,
+    );
+  });
+
+  register('csharpXamlGraph.ai.validateFindings', async () => {
+    const current = folder();
+    if (!current) {
+      void vscode.window.showWarningMessage('Open the workspace folder whose findings you want to validate.');
+      return;
+    }
+    await ensureAiResources(current);
+    const prompt = [
+      `Read ${AI_VALIDATE_SKILL_PATH} and ${AI_VALIDATE_PROMPT_PATH}.`,
+      `Run the extension across all three features (Dependency, Conventions, and Workflow Logic) for ${current.name}`,
+      'using csharpXamlGraph_auditSnapshot (or the headless CLI), verify the findings against the actual',
+      'C#/XAML codebase, and write a report of any false findings to csharp-xaml-graph.false-findings.md.',
+      'Do not investigate why the extension failed—only report where it failed.',
+    ].join(' ');
+    if (!await openChat(prompt)) {
+      await vscode.env.clipboard.writeText(prompt);
+      void vscode.window.showInformationMessage(
+        'Copilot Chat is not available here. The validation prompt is on your clipboard.',
+      );
     }
   });
 }

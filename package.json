@@ -24,6 +24,8 @@
     "onCommand:csharpXamlGraph.profile.initialize",
     "onCommand:csharpXamlGraph.profile.import",
     "onCommand:csharpXamlGraph.profile.refresh",
+    "onCommand:csharpXamlGraph.ai.installResources",
+    "onCommand:csharpXamlGraph.ai.validateFindings",
     "onView:csharpXamlGraph.menu"
   ],
   "main": "./out/extension.js",
@@ -88,6 +90,114 @@
         "command": "csharpXamlGraph.profile.refresh",
         "title": "Update Repository Profile",
         "category": "C#/XAML Graph"
+      },
+      {
+        "command": "csharpXamlGraph.ai.installResources",
+        "title": "Install AI Search & Validation Resources",
+        "category": "C#/XAML Graph"
+      },
+      {
+        "command": "csharpXamlGraph.ai.validateFindings",
+        "title": "Validate Extension Findings with AI",
+        "category": "C#/XAML Graph"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "csharpXamlGraph_summary",
+        "displayName": "C#/XAML Workspace Summary",
+        "modelDescription": "Returns an overview of the C#/XAML workspace across all three features: dependency graph (nodes by layer, edges by kind, findings), convention violations, and logic workflow entry points.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgSummary",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      {
+        "name": "csharpXamlGraph_searchTypes",
+        "displayName": "C#/XAML Search Types & Dependencies",
+        "modelDescription": "Search C#/XAML types by name, file, layer, or module, or pass `type` (and optional `hops`) to inspect a type's dependency neighborhood.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgSearchTypes",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": { "type": "string", "description": "Substring to match type name, fullName, file, or module." },
+            "type": { "type": "string", "description": "Exact or partial type name to inspect its dependency neighborhood." },
+            "hops": { "type": "number", "description": "Neighborhood depth (1-4) when `type` is provided." },
+            "layer": { "type": "string", "enum": ["view", "viewmodel", "service", "model", "external"] },
+            "module": { "type": "string", "description": "Filter by module name." },
+            "limit": { "type": "number", "description": "Maximum results (default 25)." }
+          }
+        }
+      },
+      {
+        "name": "csharpXamlGraph_findings",
+        "displayName": "C#/XAML Dependency Findings",
+        "modelDescription": "List dependency graph findings (cycles, dead-binding, unbound-view, unused-type, unused-member) with file locations and details.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgFindings",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "kind": { "type": "string", "enum": ["cycle", "dead-binding", "unbound-view", "unused-type", "unused-member"] },
+            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+            "file": { "type": "string", "description": "Filter by file path substring." },
+            "query": { "type": "string", "description": "Filter by title, detail, or node id." },
+            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+          }
+        }
+      },
+      {
+        "name": "csharpXamlGraph_conventions",
+        "displayName": "C#/XAML Convention Violations",
+        "modelDescription": "Query Microsoft-cited C#/XAML convention violations by category, rule id, severity, or file.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgConventions",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "category": { "type": "string", "enum": ["naming", "layout", "async", "xaml", "mvvm", "dependency-injection", "data", "project"] },
+            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+            "rule": { "type": "string", "description": "Rule id substring." },
+            "file": { "type": "string", "description": "File path substring." },
+            "query": { "type": "string", "description": "Search text." },
+            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+          }
+        }
+      },
+      {
+        "name": "csharpXamlGraph_workflows",
+        "displayName": "C#/XAML Logic Workflows",
+        "modelDescription": "List logic workflow entry points (Command, UI event, Lifecycle, Background) or pass `sequence` (id or label) to trace its steps, decision forks, and risk spots.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgWorkflows",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "sequence": { "type": "string", "description": "Sequence id or label to trace in detail." },
+            "query": { "type": "string", "description": "Filter entry points by name or file." },
+            "startKind": { "type": "string", "enum": ["Command", "UI event", "Lifecycle", "Background"] },
+            "file": { "type": "string", "description": "Filter by file path substring." },
+            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+          }
+        }
+      },
+      {
+        "name": "csharpXamlGraph_auditSnapshot",
+        "displayName": "C#/XAML All-Features Audit Snapshot",
+        "modelDescription": "Collect findings across all 3 features (dependency findings, convention violations, workflow logic risk spots) in one payload for validating against the codebase.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "cxgAuditSnapshot",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "maxDependencyFindings": { "type": "number" },
+            "maxConventionViolations": { "type": "number" },
+            "maxWorkflowSequences": { "type": "number" }
+          }
+        }
       }
     ],
     "menus": {

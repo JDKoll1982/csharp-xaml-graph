@@ -98,6 +98,7 @@ export const state = {
   availableCommands: undefined as string[] | undefined,
   registeredCommands: [] as string[],
   executedCommands: [] as { command: string; args: unknown[] }[],
+  lmTools: {} as Record<string, { invoke: (options: { input: unknown }, token?: unknown) => Promise<unknown> }>,
   messages: [] as RecordedMessage[],
   /** Replies the next modal/notification calls hand back, in order; each call takes one. */
   messageResults: [] as (string | undefined)[],
@@ -140,6 +141,7 @@ export function resetVscodeState(): void {
   state.availableCommands = undefined;
   state.registeredCommands = [];
   state.executedCommands = [];
+  state.lmTools = {};
   state.messages = [];
   state.messageResults = [];
   state.clipboard = [];
@@ -649,6 +651,21 @@ export const env = {
     async readText(): Promise<string> {
       return state.clipboard[state.clipboard.length - 1] ?? '';
     },
+  },
+};
+
+export class LanguageModelTextPart {
+  constructor(public readonly value: string) {}
+}
+
+export class LanguageModelToolResult {
+  constructor(public readonly content: unknown[]) {}
+}
+
+export const lm = {
+  registerTool(name: string, tool: { invoke: (options: { input: unknown }, token?: unknown) => Promise<unknown> }): FakeDisposable {
+    state.lmTools[name] = tool;
+    return { dispose: () => { delete state.lmTools[name]; } };
   },
 };
 
