@@ -1,0 +1,196 @@
+:root {
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--vscode-font-family, "Segoe UI", sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+/* The shell is a fixed viewport column: toolbar sizes itself, the main row takes the rest, and the
+   status and banner lines sit at the foot. */
+#shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+}
+
+#toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 4px;
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-sideBar-background, #252526);
+  font-size: 11px;
+}
+
+#toolbar .row {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  white-space: nowrap;
+}
+
+#toolbar .spacer {
+  flex: 1 1 auto;
+}
+
+#toolbar .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+#toolbar button {
+  padding: 3px 9px;
+  color: var(--vscode-button-secondaryForeground, #ccc);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+#toolbar button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+#toolbar button.primary {
+  color: var(--vscode-button-foreground, #fff);
+  background: var(--vscode-button-background, #0e639c);
+}
+
+#toolbar button.primary:hover {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+/* Tree | canvas | side panel. */
+#main {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 320px;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+#tree {
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0;
+  border-right: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-sideBar-background, #252526);
+}
+
+#canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+#cy {
+  position: absolute;
+  inset: 0;
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+#side {
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-sideBar-background, #252526);
+  font-size: 12px;
+}
+
+#status {
+  padding: 4px 10px;
+  border-top: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-sideBar-background, #252526);
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+#banner {
+  padding: 6px 10px;
+  border-top: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-editorWarning-background, #332b00);
+  color: var(--vscode-editorWarning-foreground, #e2c08d);
+  font-size: 12px;
+}
+
+#banner[hidden] {
+  display: none;
+}
+
+/* A row in the tree: folder, start kind or sequence. */
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tree-row:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+/* The count on a branch, pushed to the row's right edge. */
+.tree-count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--vscode-badge-background, #4d4d4d);
+  color: var(--vscode-badge-foreground, #fff);
+  font-size: 10px;
+}
+
+/* A dot marking a step that carries a risk spot. */
+.risk-mark {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--vscode-errorForeground, #f48771);
+  flex: 0 0 auto;
+}
+
+/* The guard text on a fork arm. */
+.arm-label {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #999);
+  padding: 1px 4px;
+}
+
+/* A step in the side panel list. */
+.step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.step:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
