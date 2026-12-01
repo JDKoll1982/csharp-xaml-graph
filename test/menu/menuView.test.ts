@@ -157,6 +157,8 @@ describe('MenuViewProvider: commands and settings messages', () => {
       ['profileInitialize', 'csharpXamlGraph.profile.initialize'],
       ['profileRefresh', 'csharpXamlGraph.profile.refresh'],
       ['profileImport', 'csharpXamlGraph.profile.import'],
+      ['aiInstallResources', 'csharpXamlGraph.ai.installResources'],
+      ['aiValidateFindings', 'csharpXamlGraph.ai.validateFindings'],
       ['anythingElse', 'csharpXamlGraph.export'],
     ];
     for (const [command, expected] of cases) {

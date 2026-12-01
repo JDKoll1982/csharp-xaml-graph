@@ -27,6 +27,8 @@ const COMMANDS: Record<string, string> = {
   profileInitialize: 'csharpXamlGraph.profile.initialize',
   profileRefresh: 'csharpXamlGraph.profile.refresh',
   profileImport: 'csharpXamlGraph.profile.import',
+  aiInstallResources: 'csharpXamlGraph.ai.installResources',
+  aiValidateFindings: 'csharpXamlGraph.ai.validateFindings',
 };
 
 /** The profile's file name, duplicated here so the menu does not need the analyser to describe it. */

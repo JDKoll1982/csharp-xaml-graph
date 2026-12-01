@@ -81,6 +81,15 @@ describe('renderMenuHtml', () => {
     expect(page).toContain("post('command', { command: 'profileImport' })");
   });
 
+  it('offers the AI assistant buttons to install all AI features and validate findings', () => {
+    const page = html();
+    expect(page).toContain('id="ai-install-all"');
+    expect(page).toContain('Install all AI features to repo');
+    expect(page).toContain('id="ai-validate"');
+    expect(page).toContain("post('command', { command: 'aiInstallResources' })");
+    expect(page).toContain("post('command', { command: 'aiValidateFindings' })");
+  });
+
   it('posts a command for the logic workflows shortcut', () => {
     const page = html();
     expect(page).toContain("document.getElementById('workflows').addEventListener('click', () => post('command', { command: 'workflows' }))");

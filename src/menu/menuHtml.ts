@@ -147,6 +147,15 @@ instead of guessing. It is a file beside the code, so it can be reviewed and com
 </div>
 <div id="profile-state" class="status" role="status"></div>
 
+<h2>AI assistant</h2>
+<p class="purpose">Install every optional AI feature into this repository (<code>.github/</code>):
+search instructions, Copilot hooks, the 3-feature false-findings validation skill and prompt, and
+the repository-profile AI reference files.</p>
+<div class="actions">
+  <button id="ai-install-all">Install all AI features to repo</button>
+  <button id="ai-validate" class="secondary">Validate findings with AI</button>
+</div>
+
 <h2>Commands</h2>
 <table>
   <tr><th>Command</th><th>Where to find it</th><th>What it does</th></tr>
@@ -274,6 +283,8 @@ setting at its default and it follows the extension instead.</p>
   document.getElementById('profile-initialize').addEventListener('click', () => post('command', { command: 'profileInitialize' }));
   document.getElementById('profile-refresh').addEventListener('click', () => post('command', { command: 'profileRefresh' }));
   document.getElementById('profile-import').addEventListener('click', () => post('command', { command: 'profileImport' }));
+  document.getElementById('ai-install-all').addEventListener('click', () => post('command', { command: 'aiInstallResources' }));
+  document.getElementById('ai-validate').addEventListener('click', () => post('command', { command: 'aiValidateFindings' }));
   document.getElementById('open-settings').addEventListener('click', () => post('command', { command: 'openSettings' }));
   document.getElementById('debug').addEventListener('click', () => post('command', { command: 'debug' }));
 

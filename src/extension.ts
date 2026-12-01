@@ -960,10 +960,11 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showWarningMessage('Open the workspace folder you want to install AI resources into.');
       return;
     }
-    const result = await ensureAiResources(current);
+    const aiResult = await ensureAiResources(current);
+    await ensureProfileResources(current);
     void vscode.window.showInformationMessage(
-      `AI search & validation resources ready in ${current.name} `
-      + `(${result.written} written, ${result.owned} custom file(s) preserved).`,
+      `All AI features installed in ${current.name} `
+      + `(${aiResult.written} AI resource(s) written, ${aiResult.owned} custom file(s) preserved, plus profile AI references).`,
     );
   });
 
