@@ -5,7 +5,7 @@ compatibility: Requires spec-kit project structure with .specify/ directory
 metadata:
   author: alfredoperez
   source: extension:companion
-  version: 0.29.0
+  version: 0.30.0
 ---
 
 # Companion After Tasks Skill
