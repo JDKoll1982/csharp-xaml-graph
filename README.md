@@ -256,8 +256,26 @@ boundary; a call that cannot be resolved is drawn as unresolved rather than gues
 
 The side panel lists every decision point with its file, line, guard and where each arm leads, then
 every risk spot. Choosing a row selects that fork or step on the drawing; choosing a step opens the
-source at its line. **Risky only** narrows both the drawing and the lists to steps the risk rules
-flagged.
+source at its line.
+
+**The view is customizable in the same way the dependency graph is.** The toolbar carries a search box
+that narrows the tree by sequence or step name and highlights matching steps on the drawing; Layout
+(Layered ↓ / →), Density (Compact / Normal / Roomy) and Labels (When zoomed in / Always / On hover /
+Never); a **Dim others** box that fades every step not linked to the selected one; and buttons for
+**Kinds**, **Legend**, **Fit**, **Hide details** and **Export**.
+
+**Kinds** replaces the old single *Risky only* box. It lists the five kinds of step — plain, boundary,
+unresolved, repeat and risk-flagged — with a tick per kind, plus four presets: **Everything**, **Risky
+only**, **Failures** (where the walk left the workspace or could not resolve a call) and **Clean path**
+(only ordinary resolved steps). A step survives while any kind it carries is ticked, so a boundary step
+that also carries a risk stays under either. A decision is drawn only while an arm still reaches a
+drawn step. **Risky only** is exactly what the old checkbox showed.
+
+Over the canvas sit a region-zoom button, a zoom slider and **Reset**; the overview beside them is
+drawn from the canvas's own positions and pans the view when clicked. **Export** saves what is on
+screen — the projection after the kinds and the expansion in force — as the sequence, its decisions or
+its risks, in JSON, CSV or Markdown. The canvas follows the editor theme, so a light theme draws light
+nodes rather than white text on a dark fill.
 
 Seven risk rules run per step: a catch that swallows the failure, a catch with no type, an async call
 that is never awaited, `async void` outside an event handler, a throw the enclosing `try` cannot catch,
@@ -737,7 +755,7 @@ missing interpreter never blocks tool use. Other tools pass through untouched.
 
 ## Tests
 
-`npm test` runs the suite: 40 files, 1038 tests, Vitest on jsdom. `npm run coverage` adds the v8
+`npm test` runs the suite: 65 files, 1427 tests, Vitest on jsdom. `npm run coverage` adds the v8
 report under `coverage/`.
 
 Nothing in the suite is a stand-in for the extension's own code. The real tree-sitter WASM grammar

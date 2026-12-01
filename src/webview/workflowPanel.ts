@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { WorkflowReportFormat, WorkflowReportKind } from '../workflow/export';
 import { renderWorkflowHtml } from './workflowHtml';
 
 /**
@@ -12,6 +13,21 @@ export interface WorkflowHost {
   openSequence(id: string): Promise<unknown>;
   /** The reader asked for a re-read of the analysed folder. */
   refresh(): Promise<unknown>;
+  /**
+   * Writes a report of the sequence the reader is looking at. The page sends which kinds it was
+   * showing, so the file describes the screen rather than the whole sequence.
+   */
+  exportReport(request: WorkflowExportChoice): Promise<void>;
+}
+
+/** What the page sends when the reader confirms an export. */
+export interface WorkflowExportChoice {
+  /** The sequence on screen, so the host writes the one the reader is looking at. */
+  id: string;
+  report: WorkflowReportKind;
+  format: WorkflowReportFormat;
+  /** The kinds the page was showing; the host applies the same projection before writing. */
+  kinds: string[];
 }
 
 interface PanelMessage {
@@ -19,6 +35,9 @@ interface PanelMessage {
   id?: string;
   file?: string;
   line?: number;
+  report?: WorkflowReportKind;
+  format?: WorkflowReportFormat;
+  kinds?: string[];
 }
 
 /** The Logic Workflows page: its own panel, its own command, its own bundle. */
@@ -104,6 +123,10 @@ export class WorkflowPanel {
         await this.deliver(() => this.host.refresh());
         break;
 
+      case 'export':
+        await this.exportReport(message);
+        break;
+
       case 'reveal':
         await WorkflowPanel.reveal(message.file, message.line);
         break;
@@ -125,6 +148,21 @@ export class WorkflowPanel {
       await this.panel.webview.postMessage({ type: 'error', message: text });
       void vscode.window.showErrorMessage(`Logic Workflows failed: ${text}`);
     }
+  }
+
+  /** Forwards the export choice, and reports a failure the way every other host call is reported. */
+  private async exportReport(message: PanelMessage): Promise<void> {
+    const id = message.id;
+    if (!id) {
+      void vscode.window.showWarningMessage('Choose a sequence before exporting it.');
+      return;
+    }
+    await this.deliver(() => this.host.exportReport({
+      id,
+      report: message.report ?? 'sequence',
+      format: message.format ?? 'json',
+      kinds: Array.isArray(message.kinds) ? message.kinds : [],
+    }));
   }
 
   private static async reveal(file: string | undefined, line: number | undefined): Promise<void> {

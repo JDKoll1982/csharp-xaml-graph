@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { activate, deactivate } from '../src/extension';
+import type { WorkflowTree } from '../src/workflow/model';
 import {
   Position, ProgressLocation, Range, Selection, Uri, fireConfigurationChange, makeContext, resetVscodeState, state,
 } from './support/vscode';
@@ -96,6 +97,78 @@ describe('activate', () => {
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.import');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.refresh');
     expect(manifest.version).toBe('0.8.2');
+  });
+});
+
+describe('the logic workflows export', () => {
+  /** A folder with one XAML handler, so there is exactly one sequence to export. */
+  const sequenceFolder = () => workspaceWith({
+    'Views/MainPage.xaml': '<Page x:Class="N.MainPage"><Button Click="OnSave" /></Page>',
+    'Views/MainPage.xaml.cs': 'namespace N { public class MainPage { public void OnSave() { } } }',
+  });
+
+  const workflowPanel = () => state.panels.find((panel) => panel.viewType === 'csharpXamlGraphWorkflow')!;
+
+  async function openFirstSequence(): Promise<string> {
+    await run('csharpXamlGraph.showWorkflows');
+    const panel = workflowPanel();
+    await panel.send({ type: 'ready' });
+    await flush();
+    const stateMessage = panel.posted.find((message) => (message as { type?: string }).type === 'state');
+    const tree = (stateMessage as { tree: WorkflowTree }).tree;
+    const id = tree[0].kinds[0].sequences[0].id;
+    await panel.send({ type: 'select', id });
+    await flush();
+    return id;
+  }
+
+  it('writes the report to the path the reader chose, in the chosen format', async () => {
+    sequenceFolder();
+    state.saveTarget = Uri.file('/work/sequence.md');
+    activate(makeContext(extensionRoot) as never);
+
+    const id = await openFirstSequence();
+    await workflowPanel().send({ type: 'export', id, report: 'sequence', format: 'markdown', kinds: ['plain'] });
+    await flush();
+
+    const options = state.saveDialogOptions as { filters: Record<string, string[]>; defaultUri: Uri };
+    expect(options.filters).toEqual({ Markdown: ['md'] });
+    expect(options.defaultUri.path).toContain('-sequence.md');
+
+    const written = state.writtenFiles.at(-1)!;
+    expect(written.path).toBe('/work/sequence.md');
+    expect(written.text).toContain('# OnSave');
+    expect(state.messages.some((message) => message.message.includes('exported to'))).toBe(true);
+  });
+
+  it('writes nothing when the save dialog is dismissed', async () => {
+    sequenceFolder();
+    state.saveTarget = undefined;
+    activate(makeContext(extensionRoot) as never);
+
+    const id = await openFirstSequence();
+    const before = state.writtenFiles.length;
+    await workflowPanel().send({ type: 'export', id, report: 'risks', format: 'csv' });
+    await flush();
+
+    expect(state.writtenFiles).toHaveLength(before);
+  });
+
+  it('exports only the kinds the page said it was showing', async () => {
+    workspaceWith({
+      'Views/MainPage.xaml': '<Page x:Class="N.MainPage"><Button Click="OnSave" /></Page>',
+      'Views/MainPage.xaml.cs': 'namespace N { public class MainPage { public void OnSave() { } } }',
+    });
+    state.saveTarget = Uri.file('/work/filtered.json');
+    activate(makeContext(extensionRoot) as never);
+
+    const id = await openFirstSequence();
+    // No kind the drawn step carries, so the projection is empty and says so.
+    await workflowPanel().send({ type: 'export', id, report: 'sequence', format: 'json', kinds: ['repeat'] });
+    await flush();
+
+    const parsed = JSON.parse(state.writtenFiles.at(-1)!.text) as { steps: unknown[] };
+    expect(parsed.steps).toEqual([]);
   });
 });
 

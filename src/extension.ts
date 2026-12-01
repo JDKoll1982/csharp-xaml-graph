@@ -9,6 +9,13 @@ import type { GraphModel, ProfileEvidence } from './graph/model';
 import type { XamlFile } from './graph/xaml/parser';
 import { parseXamlFile } from './graph/xaml/parser';
 import { buildWorkflowIndex, openSequence, type WorkflowIndexInput } from './workflow/index';
+import { filterByKinds, STEP_KINDS, type StepKind } from './workflow/decisions';
+import {
+  buildWorkflowReport,
+  WORKFLOW_FORMAT_EXTENSION,
+  WORKFLOW_FORMAT_LABEL,
+  type WorkflowExport,
+} from './workflow/export';
 import type { WorkflowIndex, WorkflowTree } from './workflow/model';
 import { buildTree } from './workflow/tree';
 import { WorkflowPanel } from './webview/workflowPanel';
@@ -239,8 +246,42 @@ async function ensureProfileResources(folder: vscode.WorkspaceFolder): Promise<v
   }
 }
 
-/** The first fenced block of a reply, or the whole reply when it carries none. */
-function replyText(reply: string): string {
+/**
+ * Writes a workflow report the reader asked for.
+ *
+ * The page chose the report and format; this only asks where the bytes should land, exactly as the
+ * graph's export does, so a sequence export and a graph export behave the same way.
+ */
+async function saveWorkflowReport(file: WorkflowExport): Promise<void> {
+  if (!file.content) {
+    void vscode.window.showWarningMessage('Nothing to export yet.');
+    return;
+  }
+
+  const label = WORKFLOW_FORMAT_LABEL[file.format];
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  const target = await vscode.window.showSaveDialog({
+    filters: { [label]: [WORKFLOW_FORMAT_EXTENSION[file.format]] },
+    saveLabel: `Export ${label}`,
+    defaultUri: vscode.Uri.joinPath(folder?.uri ?? vscode.Uri.file(process.cwd()), file.fileName),
+  });
+
+  if (!target) {
+    return;
+  }
+
+  await vscode.workspace.fs.writeFile(target, Buffer.from(file.content, 'utf8'));
+  void vscode.window.showInformationMessage(
+    `${file.title} exported to ${target.fsPath} (${file.summary})`,
+  );
+}
+
+/** True when a name the page sent is one of the workflows step kinds. */
+function isStepKind(value: string): value is StepKind {
+  return (STEP_KINDS as readonly string[]).includes(value);
+}
+
+/** The first fenced block of a reply, or the whole reply when it carries none. */function replyText(reply: string): string {
   const fenced = /```(?:json)?\s*\r?\n([\s\S]*?)```/i.exec(reply);
   return fenced ? fenced[1] : reply;
 }
@@ -515,6 +556,15 @@ export function activate(context: vscode.ExtensionContext): void {
       refresh: async () => {
         await loader(true);
         return state();
+      },
+      exportReport: async (choice) => {
+        const index = await workflowModel();
+        // The page names the sequence and the kinds it was showing, so the file is the projection on
+        // screen rather than the whole sequence the reader had filtered out of.
+        const drawn = await openSequence(index, choice.id, readWorkflowFile, workflowProjectText);
+        const chosen = new Set(choice.kinds.filter(isStepKind));
+        const shown = chosen.size > 0 ? filterByKinds(drawn, chosen) : drawn;
+        await saveWorkflowReport(buildWorkflowReport(choice.report, choice.format, shown));
       },
     });
   });

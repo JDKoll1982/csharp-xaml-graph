@@ -13,6 +13,7 @@ function host(overrides: Partial<WorkflowHost> = {}): WorkflowHost {
     state: vi.fn(async () => ({ type: 'state', tree: [], folder: 'work', builtAt: 1 })),
     openSequence: vi.fn(async (id: string) => ({ type: 'sequence', id })),
     refresh: vi.fn(async () => ({ type: 'state', tree: [], folder: 'work', builtAt: 1 })),
+    exportReport: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -100,6 +101,47 @@ describe('WorkflowPanel messages', () => {
     await state.panels[0].send({ type: 'ready' });
 
     expect(state.panels[0].posted.at(-1)).toEqual({ type: 'error', message: 'grammar missing' });
+  });
+
+  it('forwards an export with the sequence, report, format and the kinds on screen', async () => {
+    const withHost = host();
+    open(withHost);
+    await state.panels[0].send({
+      type: 'export',
+      id: 'seq-1',
+      report: 'decisions',
+      format: 'markdown',
+      kinds: ['plain', 'risk'],
+    });
+
+    expect(withHost.exportReport).toHaveBeenCalledWith({
+      id: 'seq-1',
+      report: 'decisions',
+      format: 'markdown',
+      kinds: ['plain', 'risk'],
+    });
+  });
+
+  it('refuses an export with no sequence chosen, rather than exporting nothing', async () => {
+    const withHost = host();
+    open(withHost);
+    await state.panels[0].send({ type: 'export', report: 'sequence', format: 'json', kinds: ['plain'] });
+
+    expect(withHost.exportReport).not.toHaveBeenCalled();
+    expect(state.messages.some((message) => message.message.includes('Choose a sequence'))).toBe(true);
+  });
+
+  it('falls back to the sequence report in JSON when the page sends neither', async () => {
+    const withHost = host();
+    open(withHost);
+    await state.panels[0].send({ type: 'export', id: 'seq-9' });
+
+    expect(withHost.exportReport).toHaveBeenCalledWith({
+      id: 'seq-9',
+      report: 'sequence',
+      format: 'json',
+      kinds: [],
+    });
   });
 
   it('ignores a message it does not know', async () => {
