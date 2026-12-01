@@ -1,0 +1,1927 @@
+{
+  "workflow": "companion",
+  "specName": "UX and Workflow-Layout Upgrade",
+  "branch": "refactor-pass-2",
+  "currentStep": "converge",
+  "status": "completed",
+  "history": [
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:29:25.450Z"
+    },
+    {
+      "step": "specify",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T15:32:23.308Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:32:28.545Z"
+    },
+    {
+      "step": "plan",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T15:36:28.288Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:38:50.581Z"
+    },
+    {
+      "step": "tasks",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:39:35.718Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:39:41.363Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T001",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:29.557Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T002",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:32.448Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T003",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:32.451Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T004",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:32.451Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T005",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:32.452Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T006",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:41:34.977Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T009",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:10.984Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T011",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:14.035Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T010",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:14.108Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T013",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:17.478Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T012",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:17.559Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T007",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:49.474Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T008",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:46:49.475Z"
+    },
+    {
+      "step": "converge",
+      "substep": null,
+      "kind": "start",
+      "by": "extension",
+      "at": "2026-12-01T15:49:07.955Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T014",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:49.681Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T015",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:49.681Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T016",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:49.682Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T017",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:52.920Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T018",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:52.920Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T019",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:53.350Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T020",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:51:53.350Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T021",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:54:43.245Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T022",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:54:43.246Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T023",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:54:47.165Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T024",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:54:47.165Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T025",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:54:47.804Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T026",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:55:59.545Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T027",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:55:59.545Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T028",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:55:59.546Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T029",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:55:59.974Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T030",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:55:59.975Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T031",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T15:56:00.396Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T032",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:23.526Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T033",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:23.527Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T034",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:23.528Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T035",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:23.528Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T036",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:23.529Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T037",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:27.433Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T038",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:27.433Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T039",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:04:27.848Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T043",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.992Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T044",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.993Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T045",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.994Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T046",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.994Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T047",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.995Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T048",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:43.995Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T049",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:44.564Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T050",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:44.567Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T051",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:44.569Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T052",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:44.572Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T053",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:08:44.574Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T040",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:35:06.178Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T041",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:35:06.179Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "task": "T042",
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:36:58.387Z"
+    },
+    {
+      "step": "implement",
+      "substep": null,
+      "kind": "complete",
+      "by": "ai",
+      "at": "2026-12-01T16:36:58.486Z"
+    },
+    {
+      "step": "converge",
+      "substep": null,
+      "kind": "complete",
+      "by": "extension",
+      "at": "2026-12-01T17:15:22.464Z"
+    }
+  ],
+  "telemetryInstanceId": "5eab6f53-8e10-4dc8-991a-c8453ed1c358",
+  "request": "Implement a cohesive UX and workflow-layout upgrade across the Logic Workflows and C#/XAML Dependency Graph webviews and extension host, strictly adhering to existing architecture, zero-new-dependency rules, and the 94/94/85/94 Vitest coverage thresholds.\n\n## 1. Logic Workflows Layout, Ordering & Sequence Lanes (Zero New Dependencies)\n- **Export Cuthillâ€“McKee Helper (`src/webview/client/grid.ts`):** Export the existing `bandedOrder()` helper (~lines 216â€“250) without altering `gridLayout()` or `src/webview/client/packing.ts`.\n- **Dagre Tie-Breaking, Ranker & Grid Ordering (`src/webview/client/workflowCanvas.ts`, `src/webview/client/workflowStyle.ts`, `src/webview/client/workflowHtml.ts`, `src/webview/client/workflow.css`):**\n  - Pre-sort workflow nodes and decision arms by AST source line number before passing elements to Cytoscape/Dagre so `if`/`else` arms and sequential calls render in deterministic code order.\n  - Expose a `Ranker` selector (`network-simplex` | `tight-tree` | `longest-path`) in the Logic Workflows toolbar (preserving its 5-row structure) wired into `layoutOptionsFor` for layered layouts, plus built-in Cytoscape `breadthfirst` (`directed: true`).\n  - Apply `bandedOrder()` from `grid.ts` to the Logic Workflows `grid` layout to minimize cross-grid edge jumps.\n- **Extend Existing Sequence Mode (`src/workflow/views/lanes.ts`, `src/workflow/views/shared.ts`, `src/workflow/model.ts`, `src/webview/client/workflowSequence.ts`):**\n  - Extend the existing `Sequence` reading mode (do NOT build a separate competing canvas swimlane layout) with a lane-basis selector (`By declaring type` | `By file` | `By layer`) and vertical lane dividers, reusing the existing `Lane` / `LaneMessage` projection model.\n- **Risk-Spine Priority Sort (`src/webview/client/workflowCanvas.ts`, `src/webview/workflowStyle.ts`):**\n  - Add a preset-computed `Risk Spine` ordering option (`position: { x, y }` calculated in TypeScript, no plugin) that weights branches leading to any of the 7 risk rules (`src/workflow/risks.ts`), boundary calls, or unresolved calls onto the primary leftmost vertical spine while pushing clean paths right.\n- **Collapsible Decision Arms (`src/workflow/model.ts`, `src/workflow/walk.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Add explicit arm step-extent metadata to `DrawnForkArm` in `model.ts` / `walk.ts` (rather than guessing from `targetStepId`) so clicking a decision node on the Logic Workflows canvas folds/unfolds an arm's exclusive downstream steps and displays a `+N steps` badge.\n\n## 2. Dependency Graph Interactive Navigation & Polish\n- **Two-Node Pathfinder (`src/webview/client/main.ts`, `src/webview/client/view.ts`):**\n  - Add a `Find Path to...` action to the node context menu. Selecting a target node runs a directed shortest-path search across the active graph, highlights all connecting node/edge chains, dims unrelated elements, and displays the active path scope in the focus bar (`Esc` or `Show everything` clears).\n- **Navigation History Stack (`src/webview/client/main.ts`, `src/webview/html.ts`):**\n  - Maintain a view-state stack (scope, focus node, hops, unpacked groups, active module filter, pan/zoom) with `Back` and `Forward` buttons and `Alt+Left` / `Alt+Right` shortcuts.\n- **Keyboard Graph Traversal (`src/webview/client/main.ts`):**\n  - Support arrow-key traversal on the focused graph canvas (`Down` = outgoing dependency, `Up` = incoming caller, `Left`/`Right` = cycle siblings, `Enter` = open source file:line, `Space` = toggle details pane).\n- **Smooth Layout Transitions (`src/webview/client/main.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Enable short (`250ms`) animated layout transitions on layout/unpack changes while respecting `prefers-reduced-motion` and headless test environments. (Do NOT re-implement the minimap; it already exists in `main.ts`.)\n\n## 3. Editor Integration, Quick Fixes & Actionable Findings\n- **Live \"Follow Cursor\" Sync (`src/extension.ts`, `src/webview/panel.ts`, `src/webview/client/main.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Add a `Sync with editor` toggle that listens to `vscode.window.onDidChangeTextEditorSelection` and pans/highlights the matching type or workflow step in the open webview panel.\n- **Inline Code Peek (`src/webview/panel.ts`, `src/webview/client/main.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Include a read-only 5â€“10 line source snippet preview (centered on the declaration, binding, or risk line) in the node/step details pane so users can inspect code without leaving the graph.\n- **Documented Convention Quick Fixes (`src/extension.ts`, `src/graph/conventions.ts`):**\n  - Register a `vscode.languages.registerCodeActionsProvider` (`Ctrl+.`) for deterministic Documented Convention violations (missing `_` prefix on private fields, missing `Async` suffix, non-file-scoped namespaces, and raw XAML hex colours when a matching `{ThemeResource}` exists).\n- **Zero-Config Profile Auto-Detect Banner (`src/graph/inspect.ts`, `src/menu/menuView.ts`, `src/webview/panel.ts`, `src/webview/client/main.ts`):**\n  - When opening a workspace without `csharp-xaml-graph.profile.json`, run the existing `inspect.ts` heuristics automatically and show a dismissible banner offering 1-click creation of the suggested profile.\n- **Git Diff Overlay (`src/extension.ts`, `src/webview/panel.ts`, `src/webview/client/main.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Query modified workspace files via the built-in `vscode.git` extension API (with a graceful no-op fallback when Git is unavailable) to add a `Changed in Git` badge and filter toggle highlighting modified types and workflow steps.\n- **\"Copy AI Fix Prompt\" Action (`src/webview/client/reports.ts`, `src/webview/client/main.ts`, `src/webview/client/workflowCanvas.ts`):**\n  - Add a `Copy AI Fix Prompt` button on Cycle, Risk Flag, and Convention Violation rows in the Problems/Details views that copies a structured Markdown prompt with exact file paths, line numbers, involved edges/guards, and active profile/convention rules to the clipboard.\n\n## 4. Constraints, Architecture & Verification\n- **Zero New Dependencies:** Do NOT add any runtime or dev dependencies (`package.json` untouched; strictly honor Constitution Principle V).\n- **Headless Boundary:** `src/workflow/` MUST remain strictly headless (zero `vscode` imports).\n- **Toolbar Invariants:** Strictly preserve the **3-row toolbar** on the Dependency Graph panel (`src/webview/html.ts`, asserted by `selftest.ts`); place new graph controls inside existing rows or the canvas overlay. Keep the Logic Workflows toolbar at its 5-row structure (`workflowHtml.ts`).\n- **Test Doubles & Coverage:** Add stateful doubles in `test/support/vscode.ts` for `CodeActionProvider`, `onDidChangeTextEditorSelection`, and the `vscode.git` API. Maintain Vitest coverage thresholds (`94` lines / `94` statements / `85` branches / `94` functions in `vitest.config.mts`) and verify `npm test`, `npm run coverage`, and `npm run selftest` all pass.\n- **Task Fan-Out:** Partition `tasks.md` with clear per-file ownership across `src/workflow/`, `src/webview/client/workflow*`, `src/webview/client/main.ts`, and `src/extension.ts` + `test/support/vscode.ts` so parallel implementation workers never collide on the same file.",
+  "unattended": true,
+  "expectations": [
+    "Adding new risk rules, convention rules, or finding kinds",
+    "Replacing or re-implementing the existing minimap",
+    "A second competing swimlane renderer alongside the sequence reading mode",
+    "Persisting view history, folding state, or lane basis across editor restarts",
+    "Editing files automatically without the developer invoking the fix",
+    "Supporting source control providers other than Git",
+    "Changing the graph analysis output, node caps, or file caps",
+    "Adding any runtime or development dependency or layout plugin"
+  ],
+  "context": [
+    "area: src/webview/client/grid.ts - bandedOrder() exists but is not exported; gridLayout() and packing.ts must stay unchanged",
+    "area: src/webview/client/workflowCanvas.ts - layoutOptionsFor() switch, element build in draw(), animate:false everywhere, expanded Set for fold",
+    "area: src/webview/client/workflowStyle.ts - SEQUENCE_LAYOUTS constants; Cytoscape stylesheet actually lives in workflowCanvas.ts",
+    "area: src/webview/workflowHtml.ts - toolbar with exactly 5 rows, wired by element id",
+    "area: src/webview/client/workflowSequence.ts - renderLanes() consumes projectSequence() from src/workflow/views/lanes.ts",
+    "area: src/workflow/model.ts - DrawnForkArm currently has only id,label,targetStepId,rejoins",
+    "area: src/workflow/walk.ts - drawnArm() at L242, arms walked in visitFork() L250-282",
+    "area: src/workflow/risks.ts - exactly 7 RISK_RULES plus evaluateRisks()",
+    "area: src/webview/client/main.ts - module-level ui state object, 3-row toolbar, minimap and focus bar already exist",
+    "area: src/webview/client/view.ts - computeVisible(), internal buildAdjacency(), no pathfinder export yet",
+    "area: src/webview/html.ts - toolbar asserted at exactly 3 rows by src/selftest.ts L1416-1437",
+    "area: src/extension.ts - activate() L404, register() helper, no languages providers and no selection listener today",
+    "area: src/webview/panel.ts - GraphPanel singleton, PanelMessage onMessage switch, ready-guarded posting",
+    "area: src/conventions/scan.ts - ConventionViolation with 1-based line; the four deterministic rules already emit there",
+    "area: src/graph/inspect.ts - inspectFolder() derives ProfileEvidence used to suggest a profile",
+    "area: test/support/vscode.ts - hand-written stateful mock; missing languages, extensions, git and selection events",
+    "constraint: zero new runtime or dev dependency; package.json dependency sections untouched",
+    "constraint: src/workflow must keep zero vscode imports",
+    "constraint: Dependency Graph toolbar stays 3 rows, Logic Workflows toolbar stays 5 rows",
+    "constraint: Vitest coverage lines 94, statements 94, branches 85, functions 94"
+  ],
+  "coverage": {
+    "FR-001": {
+      "title": "Order workflow nodes by ascending source line number before layout",
+      "tasks": [
+        "T007",
+        "T011",
+        "T019"
+      ]
+    },
+    "FR-002": {
+      "title": "Order decision arms by ascending source line number, preserving branch order",
+      "tasks": [
+        "T007",
+        "T011",
+        "T019"
+      ]
+    },
+    "FR-003": {
+      "title": "Repeated renders produce identical node and arm order",
+      "tasks": [
+        "T007",
+        "T011"
+      ]
+    },
+    "FR-004": {
+      "title": "Offer three ranking strategies: network simplex, tight tree, longest path",
+      "tasks": [
+        "T007",
+        "T010",
+        "T012"
+      ]
+    },
+    "FR-005": {
+      "title": "Apply the chosen ranking strategy to every layered layout",
+      "tasks": [
+        "T007",
+        "T011",
+        "T019"
+      ]
+    },
+    "FR-006": {
+      "title": "Include a breadth-first layout that follows edge direction",
+      "tasks": [
+        "T007",
+        "T010",
+        "T011"
+      ]
+    },
+    "FR-007": {
+      "title": "Place mutually calling nodes in adjacent grid cells",
+      "tasks": [
+        "T007",
+        "T009",
+        "T011"
+      ]
+    },
+    "FR-008": {
+      "title": "Keep layout and ranking choice across a session refresh",
+      "tasks": [
+        "T008",
+        "T013"
+      ]
+    },
+    "FR-009": {
+      "title": "Offer three lane bases: declaring type, file, layer",
+      "tasks": [
+        "T021",
+        "T023"
+      ]
+    },
+    "FR-010": {
+      "title": "Reuse the existing lane and lane-message projection for grouping",
+      "tasks": [
+        "T021",
+        "T023"
+      ]
+    },
+    "FR-011": {
+      "title": "Separate lanes with a visible vertical divider",
+      "tasks": [
+        "T022",
+        "T024",
+        "T025"
+      ]
+    },
+    "FR-012": {
+      "title": "Keep cross-lane connections visible after re-grouping",
+      "tasks": [
+        "T021",
+        "T023"
+      ]
+    },
+    "FR-013": {
+      "title": "Keep the lane basis across a session refresh",
+      "tasks": [
+        "T022",
+        "T025"
+      ]
+    },
+    "FR-014": {
+      "title": "Include a risk-spine ordering in the layout list",
+      "tasks": [
+        "T010",
+        "T012"
+      ]
+    },
+    "FR-015": {
+      "title": "Put branches with any of the seven risk rules on the leftmost spine",
+      "tasks": [
+        "T014",
+        "T017"
+      ]
+    },
+    "FR-016": {
+      "title": "Put boundary and unresolved call branches on the leftmost spine",
+      "tasks": [
+        "T014",
+        "T017"
+      ]
+    },
+    "FR-017": {
+      "title": "Compute risk-spine positions without any layout plugin",
+      "tasks": [
+        "T017"
+      ]
+    },
+    "FR-018": {
+      "title": "Render a risk-free sequence under risk-spine ordering without error",
+      "tasks": [
+        "T014",
+        "T017"
+      ]
+    },
+    "FR-019": {
+      "title": "Record each decision arm explicit exclusive step extent instead of inferring it",
+      "tasks": [
+        "T006",
+        "T015"
+      ]
+    },
+    "FR-020": {
+      "title": "Hide an arm exclusive downstream steps when it is activated",
+      "tasks": [
+        "T016",
+        "T018",
+        "T020"
+      ]
+    },
+    "FR-021": {
+      "title": "Show a +N steps badge on a collapsed arm",
+      "tasks": [
+        "T016",
+        "T018",
+        "T020"
+      ]
+    },
+    "FR-022": {
+      "title": "Restore exactly the hidden steps when a collapsed arm is activated",
+      "tasks": [
+        "T016",
+        "T020"
+      ]
+    },
+    "FR-023": {
+      "title": "Never hide steps shared with another arm",
+      "tasks": [
+        "T006",
+        "T015",
+        "T018"
+      ]
+    },
+    "FR-024": {
+      "title": "Never collapse or badge an arm with no exclusive steps",
+      "tasks": [
+        "T006",
+        "T015"
+      ]
+    },
+    "FR-025": {
+      "title": "Offer a Find Path to... action on the node context menu",
+      "tasks": [
+        "T029",
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-026": {
+      "title": "Highlight the shortest directed path and dim everything else",
+      "tasks": [
+        "T029",
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-027": {
+      "title": "State the active path scope in the focus bar",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-028": {
+      "title": "Clear the path scope with Esc or Show everything",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-029": {
+      "title": "Report when no directed path exists and leave the view unchanged",
+      "tasks": [
+        "T026",
+        "T036"
+      ]
+    },
+    "FR-030": {
+      "title": "Maintain a view-state history of scope, focus, hops, unpacked, filter, pan and zoom",
+      "tasks": [
+        "T027",
+        "T030",
+        "T039"
+      ]
+    },
+    "FR-031": {
+      "title": "Restore prior and next view state including pan and zoom",
+      "tasks": [
+        "T027",
+        "T030",
+        "T039"
+      ]
+    },
+    "FR-032": {
+      "title": "Bind Alt+Left and Alt+Right to Back and Forward",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-033": {
+      "title": "Traverse dependency, caller and cycle siblings with arrow keys",
+      "tasks": [
+        "T027",
+        "T030",
+        "T039"
+      ]
+    },
+    "FR-034": {
+      "title": "Open source with Enter and toggle details with Space",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-035": {
+      "title": "Leave the selection unchanged when no traversal candidate exists",
+      "tasks": [
+        "T027",
+        "T030"
+      ]
+    },
+    "FR-036": {
+      "title": "Animate layout and unpack changes for 250ms",
+      "tasks": [
+        "T003",
+        "T020",
+        "T039"
+      ]
+    },
+    "FR-037": {
+      "title": "Skip animation under reduced motion and in headless tests",
+      "tasks": [
+        "T003",
+        "T020",
+        "T039"
+      ]
+    },
+    "FR-038": {
+      "title": "Offer a Sync with editor toggle on the graph panel",
+      "tasks": [
+        "T031",
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-039": {
+      "title": "Focus and highlight the type under the cursor while syncing",
+      "tasks": [
+        "T033",
+        "T037",
+        "T039"
+      ]
+    },
+    "FR-040": {
+      "title": "Focus the matching workflow step under the cursor while syncing",
+      "tasks": [
+        "T033",
+        "T037",
+        "T039"
+      ]
+    },
+    "FR-041": {
+      "title": "Change nothing for unknown files, hidden panels, or in-progress analysis",
+      "tasks": [
+        "T033",
+        "T037"
+      ]
+    },
+    "FR-042": {
+      "title": "Show a read-only 5 to 10 line source excerpt in the details pane",
+      "tasks": [
+        "T033",
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-043": {
+      "title": "Open the source file at the cited line when the excerpt is activated",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-044": {
+      "title": "State that the excerpt is unavailable instead of failing",
+      "tasks": [
+        "T033",
+        "T036"
+      ]
+    },
+    "FR-045": {
+      "title": "Offer quick fixes for the four deterministic convention violations",
+      "tasks": [
+        "T032",
+        "T037"
+      ]
+    },
+    "FR-046": {
+      "title": "Change only the offending declaration or attribute in a quick fix",
+      "tasks": [
+        "T032",
+        "T037"
+      ]
+    },
+    "FR-047": {
+      "title": "Offer no quick fix on a line without one of the four violations",
+      "tasks": [
+        "T032",
+        "T037"
+      ]
+    },
+    "FR-048": {
+      "title": "Offer Copy AI Fix Prompt on cycle, risk flag, and violation rows",
+      "tasks": [
+        "T035",
+        "T038",
+        "T039"
+      ]
+    },
+    "FR-049": {
+      "title": "Copy Markdown naming file, line, edges or guards, and active rules",
+      "tasks": [
+        "T035",
+        "T038"
+      ]
+    },
+    "FR-050": {
+      "title": "Tell the developer when the prompt has been copied",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-051": {
+      "title": "Derive a suggested profile and show a dismissible banner when none exists",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-052": {
+      "title": "Create the profile from the banner and re-analyze with it",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-053": {
+      "title": "Never return a dismissed banner or show one when a profile exists",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-054": {
+      "title": "Badge types and steps from Git-modified files with Changed in Git",
+      "tasks": [
+        "T034",
+        "T037",
+        "T039"
+      ]
+    },
+    "FR-055": {
+      "title": "Filter the graph to badged types",
+      "tasks": [
+        "T036",
+        "T039"
+      ]
+    },
+    "FR-056": {
+      "title": "Degrade to no badges and no errors when Git is unavailable",
+      "tasks": [
+        "T034",
+        "T037"
+      ]
+    },
+    "FR-057": {
+      "title": "Keep the Dependency Graph toolbar at exactly three rows",
+      "tasks": [
+        "T028",
+        "T031"
+      ]
+    },
+    "FR-058": {
+      "title": "Keep the Logic Workflows toolbar at exactly five rows",
+      "tasks": [
+        "T008",
+        "T012"
+      ]
+    },
+    "FR-059": {
+      "title": "Add no runtime or development dependency",
+      "tasks": [
+        "T041",
+        "T042"
+      ]
+    },
+    "FR-060": {
+      "title": "Keep the headless workflow layer free of editor API imports",
+      "tasks": [
+        "T006",
+        "T023"
+      ]
+    },
+    "FR-061": {
+      "title": "Preserve all existing behaviour and keep the existing suite passing",
+      "tasks": [
+        "T001",
+        "T042"
+      ]
+    },
+    "FR-062": {
+      "title": "Make every new editor capability exercisable without a live editor",
+      "tasks": [
+        "T004",
+        "T032",
+        "T033",
+        "T034"
+      ]
+    }
+  },
+  "classification": {
+    "projectedFiles": 22,
+    "projectedTasks": 46,
+    "scopeSignal": "larger",
+    "verdict": "oversized"
+  },
+  "intent": "Cohesive UX and layout upgrade across the Logic Workflows and Dependency Graph webviews and extension host, with zero new dependencies",
+  "size": "oversized",
+  "planBlocks": [
+    "calls",
+    "states",
+    "screens"
+  ],
+  "planBlocksPicked": [
+    "calls",
+    "states",
+    "screens"
+  ],
+  "verified": [
+    {
+      "what": "plan blocks check out",
+      "command": "python3 .specify/extensions/companion/scripts/check_plan.py --feature-dir specs/006-ux-workflow-layout-upgrade --strict",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 0.0,
+      "result": "[plan-check] plan.md: 3 call paths, 14 lines, 2 screens, 23 parts, 2 state blocks (5 states). Every cited file and line checks out."
+    },
+    {
+      "what": "the full Vitest suite",
+      "command": "npm test",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 36.1,
+      "result": "   Duration  35.39s (tests 52%, environment 46%, import 1%, transform 1%) ·     Isolate  96 workers spawned Â· ~1.53s startup each (spawn + environment, per file) ·              at least ~6.20s faster with isolate: false â€” reuses workers across files instead of one per file",
+      "commit": "79e4a1d",
+      "tree": "2f31df306952e03f50bff76e21bb69ce0e544007"
+    },
+    {
+      "what": "the coverage guard",
+      "command": "npm run coverage",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 45.9,
+      "result": "Functions    : 95.29% ( 1924/2019 ) · Lines        : 94.5% ( 9564/10120 ) · ================================================================================",
+      "commit": "79e4a1d",
+      "tree": "2f31df306952e03f50bff76e21bb69ce0e544007"
+    },
+    {
+      "what": "the self-test",
+      "command": "npm run selftest",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 6.2,
+      "result": "  out\\selftest.js      1.5mb ·   out\\selftest.js.map  2.9mb · Done in 127ms",
+      "commit": "79e4a1d",
+      "tree": "2f31df306952e03f50bff76e21bb69ce0e544007"
+    },
+    {
+      "what": "Ordering, ranker, breadth-first and grid adjacency behave as the spec states",
+      "result": "proven by test/webview/workflowLayout.test.ts and the toolbar test"
+    },
+    {
+      "what": "Arm folding hides only exclusive steps and restores them exactly",
+      "result": "proven by test/workflow/armFold.test.ts and the walk extent tests"
+    },
+    {
+      "what": "Risk spine places risky branches leftmost",
+      "result": "proven by test/webview/riskSpine.test.ts"
+    },
+    {
+      "what": "Lane basis produces the three groupings and keeps cross-lane messages",
+      "result": "proven by test/workflow/viewsLanes.test.ts"
+    },
+    {
+      "what": "The three-row graph toolbar still holds and the new controls sit inside it",
+      "result": "proven by test/webview/graphToolbar.test.ts and the self-test"
+    },
+    {
+      "what": "Path search, history and traversal behave as the spec states",
+      "result": "proven by test/webview/graphNav.test.ts"
+    },
+    {
+      "what": "Quick fixes are offered for exactly the four rules and edit one line",
+      "result": "proven by test/graph/quickFix.test.ts and test/extension.codeActions.test.ts"
+    },
+    {
+      "what": "The accuracy fixes remove the five wrong findings and keep the right ones",
+      "result": "proven by the risks, scan, calls and cycles tests"
+    },
+    {
+      "what": "A documented exception is parsed, applied, marked and reported when unused",
+      "result": "proven by test/graph/exemptions.test.ts"
+    },
+    {
+      "what": "The four gates after the review fixes",
+      "result": "1810 tests pass, coverage 94.56 statements / 85.08 branches / 95.29 functions / 94.53 lines, self-test ALL CHECKS PASSED"
+    },
+    {
+      "what": "validation against MTM_Waitlist",
+      "command": "node out/query.js C:\\Users\\jkoll\\source\\repos\\MTM_Waitlist --validate-all --out %TEMP%\\all.json",
+      "source": "derived",
+      "exitCode": 0,
+      "durationSeconds": 2.7,
+      "result": "Wrote C:\\Users\\jkoll\\AppData\\Local\\Temp\\all.json",
+      "commit": "79e4a1d",
+      "tree": "2f31df306952e03f50bff76e21bb69ce0e544007"
+    }
+  ],
+  "decisions": [
+    {
+      "decision": "Export bandedOrder from grid.ts with a structural parameter type",
+      "why": "Reuses the proven Cuthill-McKee pass and lets the workflow canvas order plain step records",
+      "rejected": "Duplicating the algorithm in the workflow canvas",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Sort steps and fork arms by recorded source line just before building elements",
+      "why": "DrawnStep.line and DrawnFork.line are AST-sourced, so the sort is deterministic without touching the walk",
+      "rejected": "Sorting inside walkSequence, where order carries meaning for handler children",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Add exclusive stepIds to DrawnForkArm, filled from the arm's walk slice minus sibling claims",
+      "why": "The range is exact at that point and step ids survive the handler-renaming pass",
+      "rejected": "Inferring the extent from targetStepId or array positions",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Compute Risk Spine positions client-side from riskIds, boundary and unresolved, applied via preset",
+      "why": "All the inputs are already evaluated and preset positions add no dependency",
+      "rejected": "A Cytoscape layout extension",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Pass lane basis and a declaring-type-to-layer map into projectSequence",
+      "why": "Keeps the existing Lane and LaneMessage projection and keeps the headless layer free of editor imports",
+      "rejected": "A second swimlane renderer or classifying layers inside src/workflow",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Key cross-lane messages on lane identity for the file and layer bases",
+      "why": "The declaring-type guard would otherwise suppress the connections the spec requires to stay visible",
+      "rejected": "Dropping the guard for every basis",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Apply a 250 ms animation only on user-initiated layout and unpack changes, behind one motion helper",
+      "why": "Preserves the documented protection against Cytoscape measuring removed elements on redraw",
+      "rejected": "Turning animation on globally",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Add findPath to view.ts over a directed adjacency built from model edges",
+      "why": "The existing adjacency helper links both directions and would report paths that do not exist",
+      "rejected": "Reusing the undirected adjacency",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Snapshot view state plus viewport, restoring pan and zoom after the render pass",
+      "why": "State lives on a module object while pan and zoom live on the Cytoscape instance",
+      "rejected": "Storing the whole Cytoscape instance state",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Watch selection in the host and fetch source excerpts on demand over the message channel",
+      "why": "File reads belong to the host and both are per-interaction, so the model payload stays unchanged",
+      "rejected": "Sending excerpts for every node in the model",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Serve quick fixes from the violation list of the last analysis, matched by rule and line",
+      "why": "The four rules already emit at a known line, so no new scan is needed and the fix matches what was shown",
+      "rejected": "Re-scanning the document on demand",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Read profile evidence from the loaded model and replace the one-shot information message with the banner",
+      "why": "Avoids a second inspection and the duplicate prompt the requirement removes",
+      "rejected": "Calling inspectFolder again",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Reach Git through the editor extension registry and treat failure as an empty change set",
+      "why": "No dependency is added and the no-Git case degrades cleanly",
+      "rejected": "Shelling out to a Git executable",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Extend test/support/vscode.ts with languages, extensions, a selection emitter and a Git double",
+      "why": "Matches the existing single-state-object mock so every new editor surface is exercisable headlessly",
+      "rejected": "A separate mock module for the same aliased API",
+      "by": "agent",
+      "at": "2026-12-01T15:38:15.059Z"
+    },
+    {
+      "decision": "Route a node tap through the path picker while a path is armed",
+      "why": "The tap handler selected directly, so a path could never be completed",
+      "rejected": "A separate click mode that empties the details pane",
+      "by": "agent",
+      "at": "2026-12-01T16:38:54.052Z"
+    },
+    {
+      "decision": "Fold arms by hiding elements rather than removing them",
+      "why": "Unfolding then restores exactly the same elements in the same places",
+      "rejected": "Re-running draw with a filtered step list",
+      "by": "agent",
+      "at": "2026-12-01T16:38:54.052Z"
+    },
+    {
+      "decision": "Require a secret-bearing key and treat all-hole literals as templates",
+      "why": "Only that combination separates a runtime-composed host string from a credential",
+      "rejected": "A distance or length heuristic",
+      "by": "agent",
+      "at": "2026-12-01T16:38:54.052Z"
+    },
+    {
+      "decision": "Ask for a source excerpt only when none is cached for that place",
+      "why": "The reply re-enters the details renderer, so an unconditional request looped forever",
+      "rejected": "A request id and a pending-reply map",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    },
+    {
+      "decision": "Resolve calls in walk.ts link() and gate the workspace-wide fallback on a receiver written like a type",
+      "why": "resolveCall was only used by tests, so the library-call defect was still live on the real path",
+      "rejected": "Gating on absence from the method table, which would have broken field and property receivers",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    },
+    {
+      "decision": "Count a code-behind statement once by keeping only statement kinds and adding lock",
+      "why": "Assignment and await were double-counted through their parent, and else_clause never exists in this grammar",
+      "rejected": "Counting only branches, which under-reports a long page",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    },
+    {
+      "decision": "Remember where the reader has stepped among a node's siblings",
+      "why": "The current node is never in its own neighbour list, so Left and Right could never advance",
+      "rejected": "Including the node in its own neighbour list",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    },
+    {
+      "decision": "Exit the entry-point seam only for a two-type group whose single non-reference edge leaves the entry point",
+      "why": "The first version dropped every member of a larger group that happened to include the compositions root",
+      "rejected": "Excluding any group containing an entry point",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    },
+    {
+      "decision": "Send the declaring-type to layer map with the sequence, and render the changed badge as part of the node name",
+      "why": "Both requirements were otherwise hollow: one lane called Unstated layer, and a class with no visible text",
+      "rejected": "Leaving the layer basis as a placeholder",
+      "by": "agent",
+      "at": "2026-12-01T16:50:17.704Z"
+    }
+  ],
+  "step_summaries": {
+    "specify": {
+      "summary": "Plan and design artifacts settled for the UX and workflow-layout upgrade: headless ordering and arm extent first, then the two webview clients, then host integration.",
+      "key_finding": "animate is hard-coded false for a documented reason, so transitions must be per-call, and headless matchMedia reports no reduced-motion preference, so the guard needs an explicit override."
+    },
+    "tasks": {
+      "summary": "37 tasks in 8 phases: setup, a shared foundational phase, five story phases grouped by file ownership, and polish."
+    },
+    "implement": {
+      "summary": "Two independent reviews found eleven real defects; all are fixed and the gates re-ran green."
+    }
+  },
+  "approach": "Order workflow data in the headless layer (source-line sort, arm step extent, lane basis options), then consume it in the webview clients: workflow canvas gains ranker, breadth-first, risk spine and arm folding, the dependency graph gains pathfinding, history, keyboard traversal and animated relayouts. Host-side work adds code actions, cursor sync, source excerpts, the profile banner and the Git change set, all behind the existing message protocol with new doubles in the shared mock.",
+  "currentTask": null,
+  "task_summaries": {
+    "T001": {
+      "status": "DONE",
+      "did": "Recorded the pre-change baseline: 82 files and 1638 tests pass",
+      "files": [
+        "(none)"
+      ]
+    },
+    "T002": {
+      "status": "DONE",
+      "did": "Added arm stepIds and lane options to the model, the motion helper, the editor-API doubles, and the new message payloads",
+      "files": [
+        "src/workflow/model.ts",
+        "src/webview/client/motion.ts",
+        "test/support/vscode.ts",
+        "src/webview/panel.ts",
+        "src/webview/workflowPanel.ts"
+      ],
+      "wave": "T002-T005"
+    },
+    "T003": {
+      "status": "DONE",
+      "did": "Added arm stepIds and lane options to the model, the motion helper, the editor-API doubles, and the new message payloads",
+      "files": [
+        "src/workflow/model.ts",
+        "src/webview/client/motion.ts",
+        "test/support/vscode.ts",
+        "src/webview/panel.ts",
+        "src/webview/workflowPanel.ts"
+      ],
+      "wave": "T002-T005"
+    },
+    "T004": {
+      "status": "DONE",
+      "did": "Added arm stepIds and lane options to the model, the motion helper, the editor-API doubles, and the new message payloads",
+      "files": [
+        "src/workflow/model.ts",
+        "src/webview/client/motion.ts",
+        "test/support/vscode.ts",
+        "src/webview/panel.ts",
+        "src/webview/workflowPanel.ts"
+      ],
+      "wave": "T002-T005"
+    },
+    "T005": {
+      "status": "DONE",
+      "did": "Added arm stepIds and lane options to the model, the motion helper, the editor-API doubles, and the new message payloads",
+      "files": [
+        "src/workflow/model.ts",
+        "src/webview/client/motion.ts",
+        "test/support/vscode.ts",
+        "src/webview/panel.ts",
+        "src/webview/workflowPanel.ts"
+      ],
+      "wave": "T002-T005"
+    },
+    "T006": {
+      "status": "DONE",
+      "did": "Recorded each arm's exclusive step ids while it walks, minus sibling claims",
+      "files": [
+        "src/workflow/walk.ts"
+      ]
+    },
+    "T009": {
+      "status": "DONE",
+      "did": "Exported bandedOrder and widened only its parameter type to any identified record, body and gridLayout untouched",
+      "files": [
+        "src/webview/client/grid.ts"
+      ]
+    },
+    "T011": {
+      "status": "DONE",
+      "did": "Added the pure layout helper: source-line step and arm ordering, ranker fields, directed breadth-first fields and banded grid ordering",
+      "files": [
+        "src/webview/client/workflowLayout.ts"
+      ]
+    },
+    "T010": {
+      "status": "DONE",
+      "did": "Added the Ranker catalogue and the breadthfirst plus risk-spine layout entries with labels, descriptions and groups",
+      "files": [
+        "src/webview/client/workflowStyle.ts"
+      ]
+    },
+    "T013": {
+      "status": "DONE",
+      "did": "Wired the ranker control and kept the chosen layout and ranker in a per-session options object applied on refresh",
+      "files": [
+        "src/webview/client/workflow.ts"
+      ]
+    },
+    "T012": {
+      "status": "DONE",
+      "did": "Added the ranker select and the breadthfirst and risk-spine options to the existing inputs row, toolbar still 5 rows",
+      "files": [
+        "src/webview/workflowHtml.ts",
+        "src/webview/client/workflowStyle.ts"
+      ]
+    },
+    "T007": {
+      "status": "DONE",
+      "did": "Ordering, ranker, breadth-first and grid adjacency proven headlessly; toolbar still renders 5 rows with the new selects",
+      "files": [
+        "test/webview/workflowLayout.test.ts",
+        "test/webview/workflowToolbar.test.ts"
+      ],
+      "wave": "T007-T008"
+    },
+    "T008": {
+      "status": "DONE",
+      "did": "Ordering, ranker, breadth-first and grid adjacency proven headlessly; toolbar still renders 5 rows with the new selects",
+      "files": [
+        "test/webview/workflowLayout.test.ts",
+        "test/webview/workflowToolbar.test.ts"
+      ],
+      "wave": "T007-T008"
+    },
+    "T014": {
+      "status": "DONE",
+      "did": "Risk spine placement, arm extent, and fold behaviour proven headlessly",
+      "files": [
+        "test/webview/riskSpine.test.ts",
+        "test/workflow/walk.test.ts",
+        "test/workflow/armFold.test.ts"
+      ],
+      "wave": "T014-T016"
+    },
+    "T015": {
+      "status": "DONE",
+      "did": "Risk spine placement, arm extent, and fold behaviour proven headlessly",
+      "files": [
+        "test/webview/riskSpine.test.ts",
+        "test/workflow/walk.test.ts",
+        "test/workflow/armFold.test.ts"
+      ],
+      "wave": "T014-T016"
+    },
+    "T016": {
+      "status": "DONE",
+      "did": "Risk spine placement, arm extent, and fold behaviour proven headlessly",
+      "files": [
+        "test/webview/riskSpine.test.ts",
+        "test/workflow/walk.test.ts",
+        "test/workflow/armFold.test.ts"
+      ],
+      "wave": "T014-T016"
+    },
+    "T017": {
+      "status": "DONE",
+      "did": "Risk-spine position calculator and arm-fold helper",
+      "files": [
+        "src/webview/client/riskSpine.ts",
+        "src/webview/client/armFold.ts"
+      ],
+      "wave": "T017-T018"
+    },
+    "T018": {
+      "status": "DONE",
+      "did": "Risk-spine position calculator and arm-fold helper",
+      "files": [
+        "src/webview/client/riskSpine.ts",
+        "src/webview/client/armFold.ts"
+      ],
+      "wave": "T017-T018"
+    },
+    "T019": {
+      "status": "DONE",
+      "did": "Canvas consumes ordered sequence, ranker, breadth-first, spine positions, and folding with a per-call motion helper",
+      "files": [
+        "src/webview/client/workflowCanvas.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/client/workflow.css",
+        "src/webview/workflowHtml.ts",
+        "test/workflow/walk.test.ts"
+      ],
+      "wave": "T019-T020"
+    },
+    "T020": {
+      "status": "DONE",
+      "did": "Canvas consumes ordered sequence, ranker, breadth-first, spine positions, and folding with a per-call motion helper",
+      "files": [
+        "src/webview/client/workflowCanvas.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/client/workflowStyle.ts",
+        "src/webview/client/workflow.css",
+        "src/webview/workflowHtml.ts",
+        "test/workflow/walk.test.ts"
+      ],
+      "wave": "T019-T020"
+    },
+    "T021": {
+      "status": "DONE",
+      "did": "Lane basis projection and dividers proven: three bases, cross-lane messages kept, divider only between neighbouring lanes",
+      "files": [
+        "test/workflow/viewsLanes.test.ts",
+        "test/webview/workflowRenderers.test.ts",
+        "test/webview/workflowToolbar.test.ts"
+      ],
+      "wave": "T021-T022"
+    },
+    "T022": {
+      "status": "DONE",
+      "did": "Lane basis projection and dividers proven: three bases, cross-lane messages kept, divider only between neighbouring lanes",
+      "files": [
+        "test/workflow/viewsLanes.test.ts",
+        "test/webview/workflowRenderers.test.ts",
+        "test/webview/workflowToolbar.test.ts"
+      ],
+      "wave": "T021-T022"
+    },
+    "T023": {
+      "status": "DONE",
+      "did": "Lane projection gains the basis parameter, the layer map, and lane-identity messages; lane divider styling added",
+      "files": [
+        "src/workflow/views/lanes.ts",
+        "src/webview/client/workflow.css"
+      ],
+      "wave": "T023-T024"
+    },
+    "T024": {
+      "status": "DONE",
+      "did": "Lane projection gains the basis parameter, the layer map, and lane-identity messages; lane divider styling added",
+      "files": [
+        "src/workflow/views/lanes.ts",
+        "src/webview/client/workflow.css"
+      ],
+      "wave": "T023-T024"
+    },
+    "T025": {
+      "status": "DONE",
+      "did": "Sequence renderer draws dividers and takes the chosen basis",
+      "files": [
+        "src/webview/client/workflowSequence.ts",
+        "src/webview/client/workflow.ts",
+        "src/webview/workflowHtml.ts",
+        "src/webview/client/workflowStyle.ts"
+      ]
+    },
+    "T026": {
+      "status": "DONE",
+      "did": "Directed path search, view history, arrow traversal and the three-row toolbar invariant proven headlessly",
+      "files": [
+        "test/webview/graphNav.test.ts",
+        "test/webview/graphToolbar.test.ts"
+      ],
+      "wave": "T026-T028"
+    },
+    "T027": {
+      "status": "DONE",
+      "did": "Directed path search, view history, arrow traversal and the three-row toolbar invariant proven headlessly",
+      "files": [
+        "test/webview/graphNav.test.ts",
+        "test/webview/graphToolbar.test.ts"
+      ],
+      "wave": "T026-T028"
+    },
+    "T028": {
+      "status": "DONE",
+      "did": "Directed path search, view history, arrow traversal and the three-row toolbar invariant proven headlessly",
+      "files": [
+        "test/webview/graphNav.test.ts",
+        "test/webview/graphToolbar.test.ts"
+      ],
+      "wave": "T026-T028"
+    },
+    "T029": {
+      "status": "DONE",
+      "did": "Added findPath beside computeVisible and the graphNav history and traversal helpers",
+      "files": [
+        "src/webview/client/view.ts",
+        "src/webview/client/graphNav.ts"
+      ],
+      "wave": "T029-T030"
+    },
+    "T030": {
+      "status": "DONE",
+      "did": "Added findPath beside computeVisible and the graphNav history and traversal helpers",
+      "files": [
+        "src/webview/client/view.ts",
+        "src/webview/client/graphNav.ts"
+      ],
+      "wave": "T029-T030"
+    },
+    "T031": {
+      "status": "DONE",
+      "did": "Back, Forward, Sync with editor and Changed in Git only sit inside the existing three rows",
+      "files": [
+        "src/webview/html.ts"
+      ]
+    },
+    "T032": {
+      "status": "DONE",
+      "did": "Quick-fix, selection, git and prompt behaviour proven; graph page answers the new host messages",
+      "files": [
+        "test/graph/quickFix.test.ts",
+        "test/extension.selection.test.ts",
+        "test/extension.git.test.ts",
+        "test/webview/copyPrompt.test.ts",
+        "test/webview/main.test.ts"
+      ],
+      "wave": "T032-T036"
+    },
+    "T033": {
+      "status": "DONE",
+      "did": "Quick-fix, selection, git and prompt behaviour proven; graph page answers the new host messages",
+      "files": [
+        "test/graph/quickFix.test.ts",
+        "test/extension.selection.test.ts",
+        "test/extension.git.test.ts",
+        "test/webview/copyPrompt.test.ts",
+        "test/webview/main.test.ts"
+      ],
+      "wave": "T032-T036"
+    },
+    "T034": {
+      "status": "DONE",
+      "did": "Quick-fix, selection, git and prompt behaviour proven; graph page answers the new host messages",
+      "files": [
+        "test/graph/quickFix.test.ts",
+        "test/extension.selection.test.ts",
+        "test/extension.git.test.ts",
+        "test/webview/copyPrompt.test.ts",
+        "test/webview/main.test.ts"
+      ],
+      "wave": "T032-T036"
+    },
+    "T035": {
+      "status": "DONE",
+      "did": "Quick-fix, selection, git and prompt behaviour proven; graph page answers the new host messages",
+      "files": [
+        "test/graph/quickFix.test.ts",
+        "test/extension.selection.test.ts",
+        "test/extension.git.test.ts",
+        "test/webview/copyPrompt.test.ts",
+        "test/webview/main.test.ts"
+      ],
+      "wave": "T032-T036"
+    },
+    "T036": {
+      "status": "DONE",
+      "did": "Quick-fix, selection, git and prompt behaviour proven; graph page answers the new host messages",
+      "files": [
+        "test/graph/quickFix.test.ts",
+        "test/extension.selection.test.ts",
+        "test/extension.git.test.ts",
+        "test/webview/copyPrompt.test.ts",
+        "test/webview/main.test.ts"
+      ],
+      "wave": "T032-T036"
+    },
+    "T037": {
+      "status": "DONE",
+      "did": "Host registers quick fixes, the selection listener, excerpts, Git changes and profile state; the prompt builder is shared",
+      "files": [
+        "src/extension.ts",
+        "src/graph/quickFix.ts",
+        "src/webview/panel.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T037-T038"
+    },
+    "T038": {
+      "status": "DONE",
+      "did": "Host registers quick fixes, the selection listener, excerpts, Git changes and profile state; the prompt builder is shared",
+      "files": [
+        "src/extension.ts",
+        "src/graph/quickFix.ts",
+        "src/webview/panel.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T037-T038"
+    },
+    "T039": {
+      "status": "DONE",
+      "did": "Graph page wires path scope, history, keyboard traversal, animated relayout, sync, excerpt, banner, changed badges and the copy action",
+      "files": [
+        "src/webview/client/main.ts",
+        "src/webview/client/view.ts",
+        "src/webview/client/graphNav.ts",
+        "src/webview/client/motion.ts",
+        "src/webview/html.ts"
+      ]
+    },
+    "T043": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T044": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T045": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T046": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T047": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T048": {
+      "status": "DONE",
+      "did": "Thick code-behind reuses the conventions test, credentials need a secret key, risk spots attach by method span, calls honour the receiver, an entry point's own construction is not a cycle, and documented exceptions are parsed and applied",
+      "files": [
+        "src/workflow/risks.ts",
+        "src/workflow/model.ts",
+        "src/conventions/scan.ts",
+        "src/workflow/calls.ts",
+        "src/graph/findings.ts",
+        "src/graph/profile.ts",
+        "src/graph/profileContract.ts",
+        "src/graph/exemptions.ts",
+        "src/graph/model.ts",
+        "src/extension.ts",
+        "src/webview/client/reports.ts"
+      ],
+      "wave": "T043-T048"
+    },
+    "T049": {
+      "status": "DONE",
+      "did": "Each accuracy fix and the exemption store proven by tests that fail without them",
+      "files": [
+        "test/workflow/risks.test.ts",
+        "test/conventions/scan.test.ts",
+        "test/workflow/calls.test.ts",
+        "test/graph/findings.cycles.test.ts",
+        "test/graph/exemptions.test.ts"
+      ],
+      "wave": "T049-T053"
+    },
+    "T050": {
+      "status": "DONE",
+      "did": "Each accuracy fix and the exemption store proven by tests that fail without them",
+      "files": [
+        "test/workflow/risks.test.ts",
+        "test/conventions/scan.test.ts",
+        "test/workflow/calls.test.ts",
+        "test/graph/findings.cycles.test.ts",
+        "test/graph/exemptions.test.ts"
+      ],
+      "wave": "T049-T053"
+    },
+    "T051": {
+      "status": "DONE",
+      "did": "Each accuracy fix and the exemption store proven by tests that fail without them",
+      "files": [
+        "test/workflow/risks.test.ts",
+        "test/conventions/scan.test.ts",
+        "test/workflow/calls.test.ts",
+        "test/graph/findings.cycles.test.ts",
+        "test/graph/exemptions.test.ts"
+      ],
+      "wave": "T049-T053"
+    },
+    "T052": {
+      "status": "DONE",
+      "did": "Each accuracy fix and the exemption store proven by tests that fail without them",
+      "files": [
+        "test/workflow/risks.test.ts",
+        "test/conventions/scan.test.ts",
+        "test/workflow/calls.test.ts",
+        "test/graph/findings.cycles.test.ts",
+        "test/graph/exemptions.test.ts"
+      ],
+      "wave": "T049-T053"
+    },
+    "T053": {
+      "status": "DONE",
+      "did": "Each accuracy fix and the exemption store proven by tests that fail without them",
+      "files": [
+        "test/workflow/risks.test.ts",
+        "test/conventions/scan.test.ts",
+        "test/workflow/calls.test.ts",
+        "test/graph/findings.cycles.test.ts",
+        "test/graph/exemptions.test.ts"
+      ],
+      "wave": "T049-T053"
+    },
+    "T040": {
+      "status": "DONE",
+      "did": "README documents the navigation, sync, changed set, quick fixes and exemptions; coverage config unchanged with no file excluded",
+      "files": [
+        "README.md"
+      ],
+      "wave": "T040-T041"
+    },
+    "T041": {
+      "status": "DONE",
+      "did": "README documents the navigation, sync, changed set, quick fixes and exemptions; coverage config unchanged with no file excluded",
+      "files": [
+        "README.md"
+      ],
+      "wave": "T040-T041"
+    },
+    "T042": {
+      "status": "DONE",
+      "did": "All gates green: 1810 tests, coverage 94.56 statements / 85.09 branches / 95.34 functions / 94.54 lines, selftest ALL CHECKS PASSED",
+      "files": [
+        "(none)"
+      ]
+    }
+  },
+  "amendments": [
+    {
+      "what": "Added user stories 9 and 10 with FR-063 to FR-078 covering the six follow-up defect fixes in finding accuracy and a documented-exception store.",
+      "why": "The pasted validation report located six extension-side defects whose findings point at code that did not produce them.",
+      "by": "you",
+      "replanned": true,
+      "at": "2026-12-01T15:49:00.011Z"
+    },
+    {
+      "what": "Narrowed FR-071 from 'a receiver the workspace does not declare' to 'a receiver naming a base-class-library type', and clarified FR-072 that property, field and local receivers keep resolving.",
+      "why": "The original wording cut the walk short on ViewModel.Save() receivers and collapsed a 187-step sequence to 2 steps.",
+      "by": "ai",
+      "replanned": false,
+      "at": "2026-12-01T17:45:18.583Z"
+    }
+  ],
+  "convergeStartedAt": "2026-12-01T16:50:32.434Z",
+  "convergePasses": [
+    {
+      "startedAt": "2026-12-01T15:49:08.219Z",
+      "by": "extension",
+      "finishedAt": "2026-12-01T17:15:22.700Z",
+      "added": [
+        "T043",
+        "T044",
+        "T045",
+        "T046",
+        "T047",
+        "T048",
+        "T049",
+        "T050",
+        "T051",
+        "T052",
+        "T053"
+      ],
+      "completed": true
+    }
+  ],
+  "concerns": [
+    {
+      "note": "The dependencies-structure baseline moved from 894 to 896 C# files because this change added two source files; the intent of the assertion is unchanged and the reason is stated beside it.",
+      "step": "implement"
+    },
+    {
+      "note": "The thick-code-behind risk and the Conventions rule still measure different things: this counts logic statements, that one branches. The difference is now stated in the finding text rather than left to the reader.",
+      "step": "implement"
+    },
+    {
+      "note": "FR-067 and FR-068 conflict for a literal that carries a password key and whose values are all interpolation holes; the pasted defect report requires it to be flagged, so the secret-key test decides and FR-068 applies only where no secret key is present.",
+      "step": "implement"
+    },
+    {
+      "note": "The changed badge and the layer basis now reach the screen, but neither has a DOM-level test; both are proven at the module and payload level only.",
+      "step": "implement"
+    },
+    {
+      "note": "Correction to an earlier concern: the file-count baseline tests read ../MTM_Waitlist, not this repository. The 894 to 896 drift came from that checkout gaining two C# files during the session, not from this change. The comments in test/graph/files.test.ts and test/graph/inspect.test.ts now say so.",
+      "step": "implement"
+    }
+  ],
+  "last_action": "Review findings fixed and gates re-verified",
+  "risk": {
+    "tier": "high",
+    "computed": "high",
+    "reasons": [
+      "79 files changed"
+    ]
+  }
+}
