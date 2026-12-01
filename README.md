@@ -715,21 +715,25 @@ Two integrations keep it inside the spec-kit pipeline:
 `copilot skill list` should show `brainstorm` under Project skills, and `specify workflow info speckit`
 should list `brainstorm-choice [gate]` and `brainstorm [if]` ahead of `specify`.
 
-## Subagent provider hook
+## Subagent model guard
 
-[`.github/hooks/deepseek-subagents.json`](.github/hooks/deepseek-subagents.json) keeps every subagent
-in this workspace on the `Vizards.deepseek-v4-for-copilot` provider. It contributes two hooks, both
-running `deepseek-subagents.mjs`:
+[`.github/hooks/subagent-model-guard.json`](.github/hooks/subagent-model-guard.json) keeps every
+subagent in this workspace on a model contributed by the `vizards.deepseek-v4-for-copilot` extension.
+It registers four events, all running `subagent-model-guard.py`:
 
 | Event | What it does |
 | --- | --- |
-| `userPromptSubmitted` | Runs on every chat request and adds the rule to the context: subagents run on that provider only, so each `task` call must name it. |
-| `preToolUse` (matcher `task\|agent\|subagent`) | Denies a subagent launch whose `model` is anything else, and denies one that names no model at all, because the runtime would then pick its own default. The reason names the model the caller should have used. |
+| `sessionStart`, `subagentStart`, `userPromptSubmitted` | Adds the policy to the context, so the parent model and every subagent are told the rule. `sessionStart` is the one that reliably reaches the parent; the Copilot harness drops `userPromptSubmitted` context. |
+| `preToolUse` (matcher `task\|Task\|Agent\|runSubagent\|run_subagent`) | Denies a subagent launch whose `model` is not one of the extension's models, and denies a launch that names no model at all, because the runtime would then pick a provider of its own. The denial names the model to use. |
 
-The provider id is accepted as `Vizards.deepseek-v4-for-copilot`, `vizards/deepseek-v4-for-copilot`
-or unqualified, in any casing, so a call is not refused over how the tool spells it. Every other tool
-passes through untouched, and a payload the script cannot read produces no decision rather than a
-block: a command hook that crashes counts as a denial, so the script always exits 0.
+The allowed list is read from the installed extension's `package.json`
+(`contributes.configuration.properties."deepseek-copilot.modelIdOverrides".default`), so a new version
+that adds a model stays allowed without editing the script; the four ids shipped today are the
+fallback when the extension cannot be found. `deepseek/deepseek-flash` — DeepSeek V4.1 Flash — stays
+the preferred one, and `deepseek/deepseek-v4-flash` is a different, older model.
+
+The guard is fail-open by design: only a confirmed policy violation is denied, so a Python fault or a
+missing interpreter never blocks tool use. Other tools pass through untouched.
 
 ## Tests
 
