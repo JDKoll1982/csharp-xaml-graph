@@ -61,7 +61,7 @@ describe('the Trace projection: order and numbering', () => {
   it('puts a decision above the step that opens its first arm, sharing that step’s number', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     const rows = projectTrace(drawn).rows;
@@ -73,7 +73,7 @@ describe('the Trace projection: order and numbering', () => {
   it('does not renumber the steps after a decision is added', () => {
     const withFork = sequence(
       [step('step-0'), step('step-1'), step('step-2')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     const rows = projectTrace(withFork).rows.filter((row) => row.kind !== 'fork');
@@ -84,7 +84,7 @@ describe('the Trace projection: order and numbering', () => {
   it('lists the ids a navigation action can land on, in row order', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     expect(projectTrace(drawn).ids).toEqual(['step-0', 'fork-0', 'step-1']);
@@ -95,7 +95,7 @@ describe('the Trace projection: handler steps', () => {
   const child = step('step-0-step-0');
   const drawn = sequence(
     [step('step-0', { type: 'on', method: 'OnLoaded', children: [child] })],
-    [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'if ready', targetStepId: null, rejoins: false }] })],
+    [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'if ready', targetStepId: null, rejoins: false, stepIds: [] }] })],
   );
 
   it('draws handler children beneath their step at depth one', () => {
@@ -144,7 +144,7 @@ describe('the Trace projection: the state a row reports', () => {
   it('states a decision no arm opened once, at the end, instead of dropping it', () => {
     const drawn = sequence(
       [step('step-0')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false, stepIds: [] }] })],
     );
 
     expect(projectTrace(drawn).rows.map((row) => row.recordId)).toEqual(['step-0', 'fork-0']);
@@ -155,8 +155,8 @@ describe('the Trace projection: the state a row reports', () => {
       [step('step-0'), step('step-1'), step('step-2')],
       [fork('fork-0', {
         arms: [
-          { id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true },
-          { id: 'arm-1', label: 'else', targetStepId: 'step-2', rejoins: true },
+          { id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] },
+          { id: 'arm-1', label: 'else', targetStepId: 'step-2', rejoins: true, stepIds: [] },
         ],
       })],
     );

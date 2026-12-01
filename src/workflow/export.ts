@@ -186,7 +186,7 @@ function risksCsv(sequence: DrawnSequence): string {
       spot.ruleId,
       spot.file,
       spot.line,
-      byId.get(spot.stepId)?.label ?? spot.stepId,
+      spot.stepId ? byId.get(spot.stepId)?.label ?? spot.stepId : '',
       spot.subject ?? '',
       spot.detail,
     ]);
@@ -256,7 +256,7 @@ function risksJson(sequence: DrawnSequence): string {
     rule: spot.ruleId,
     file: spot.file,
     line: spot.line,
-    step: byId.get(spot.stepId)?.label ?? spot.stepId,
+    step: spot.stepId ? byId.get(spot.stepId)?.label ?? spot.stepId : null,
     subject: spot.subject ?? null,
     detail: spot.detail,
   })), null, 2)}\n`;

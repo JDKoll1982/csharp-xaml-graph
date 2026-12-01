@@ -39,6 +39,7 @@ const fork = (id: string, targets: (string | null)[]): DrawnFork => ({
     label: `arm ${index}`,
     targetStepId,
     rejoins: true,
+    stepIds: [],
   })),
 });
 

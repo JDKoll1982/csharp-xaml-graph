@@ -53,8 +53,8 @@ const sequence: DrawnSequence = {
     file: 'Services/Store.cs',
     line: 7,
     arms: [
-      { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true },
-      { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: false },
+      { id: 'arm-0', label: 'flag', targetStepId: 'step-0', rejoins: true, stepIds: [] },
+      { id: 'arm-1', label: 'else', targetStepId: 'step-1', rejoins: false, stepIds: [] },
     ],
   }],
   truncated: true,

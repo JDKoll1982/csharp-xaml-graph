@@ -482,3 +482,84 @@ describe('walk: a sequence that calls nothing in the workspace', () => {
     expect(drawn.steps[0]).toMatchObject({ method: 'Run', boundary: true, line: 1 });
   });
 });
+
+describe('walk: each decision arm records the steps only it reaches', () => {
+  const SOURCES: Record<string, string> = {
+    'src/Branch.cs': `namespace N
+{
+    public class Branch
+    {
+        public void Choose(bool flag)
+        {
+            if (flag)
+            {
+                First();
+            }
+            else
+            {
+                Second();
+            }
+        }
+
+        private void First() { }
+        private void Second() { }
+    }
+}`,
+  };
+
+  it('names the steps of an arm and none that its sibling reaches', async () => {
+    const drawn = await draw(SOURCES, entryOf('N.Branch', 'Choose', 'src/Branch.cs'));
+    const fork = drawn.forks[0];
+    expect(fork.arms).toHaveLength(2);
+
+    const first = fork.arms[0];
+    const second = fork.arms[1];
+    expect(first.stepIds.length).toBeGreaterThan(0);
+    expect(second.stepIds.length).toBeGreaterThan(0);
+    for (const id of first.stepIds) {
+      expect(second.stepIds).not.toContain(id);
+    }
+  });
+
+  it('records the arm extent even for a one-step arm', async () => {
+    const drawn = await draw(SOURCES, entryOf('N.Branch', 'Choose', 'src/Branch.cs'));
+    for (const arm of drawn.forks[0].arms) {
+      expect(arm.stepIds).toHaveLength(1);
+    }
+  });
+});
+describe('walk: a library call does not drag the walk into the workspace', () => {
+  const SOURCES: Record<string, string> = {
+    'src/App/Probe.cs': `namespace App
+{
+    public class Probe
+    {
+        public void Run(string configured)
+        {
+            if (File.Exists(configured))
+            {
+                Work();
+            }
+        }
+
+        private void Work() { }
+    }
+}`,
+    'src/App/Storage.cs': `namespace App
+{
+    public class Storage
+    {
+        public bool Exists(string path) => path.Length > 0;
+    }
+}`,
+  };
+
+  it('stops at the library call and never reaches the workspace method of the same name', async () => {
+    const drawn = await draw(SOURCES, entryOf('App.Probe', 'Run', 'src/App/Probe.cs'));
+    const labels = drawn.steps.map((step) => `${step.label}@${step.file.split('/').pop()}`);
+
+    expect(labels).toContain('Work@Probe.cs');
+    expect(labels).not.toContain('Exists@Storage.cs');
+    expect(drawn.steps.every((step) => step.file !== 'src/App/Storage.cs')).toBe(true);
+  });
+});

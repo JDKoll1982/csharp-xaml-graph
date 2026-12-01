@@ -197,6 +197,11 @@ export interface DrawnForkArm {
   label: string;
   targetStepId: string | null;
   rejoins: boolean;
+  /**
+   * The steps only this arm reaches, recorded while it walks (FR-019). Folding hides exactly these,
+   * so a step another arm also reaches is never hidden (FR-023).
+   */
+  stepIds: readonly string[];
 }
 
 /** What a recorded fork is: the two decisions the walk draws, plus the try it pushes through the same shape (FR-020). */
@@ -247,7 +252,8 @@ export interface RiskRule {
 export interface RiskSpot {
   ruleId: RiskRuleId;
   subject?: string;
-  stepId: string;
+  /** The drawn step that owns the finding, absent when no drawn method contains its line (FR-070). */
+  stepId?: string;
   file: string;
   line: number;
   /** One plain sentence naming what was found. */
@@ -358,6 +364,20 @@ export interface Lane {
   verified: boolean;
   /** Members in walk order (FR-021). */
   stepIds: string[];
+}
+
+/** What the Sequence reading mode groups lanes by (FR-009). */
+export type LaneBasis = 'declaring-type' | 'file' | 'layer';
+
+/** How to project lanes. Absent, the projection reads exactly as it did before (FR-009). */
+export interface LaneOptions {
+  /** Defaults to `declaring-type`. */
+  basis?: LaneBasis;
+  /**
+   * Declaring type to architectural layer, supplied by the host for the layer basis. The headless
+   * layer cannot classify a type itself, so the map arrives as data.
+   */
+  layerOf?: ReadonlyMap<string, string>;
 }
 
 /** One call drawn between two lanes, with a destination only when both ends are known (FR-019). */

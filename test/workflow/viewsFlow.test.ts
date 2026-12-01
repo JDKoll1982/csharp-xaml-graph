@@ -110,7 +110,7 @@ describe('the Flow projection: what may become a card', () => {
   it('ends a run where a branch arm begins', () => {
     const drawn = sequence(
       [step('entry'), step('step-1'), step('step-2'), step('step-3'), step('step-4')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-3', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-3', rejoins: true, stepIds: [] }] })],
     );
 
     const groups = flowGroups(drawn);
@@ -213,7 +213,7 @@ describe('the Flow projection: what the canvas is given', () => {
   it('clears a target an arm can no longer show, keeping its label', () => {
     const drawn = sequence(
       [step('entry'), step('step-1'), step('step-2'), step('step-3'), step('step-4')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-2', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-2', rejoins: true, stepIds: [] }] })],
     );
 
     const collapsed = collapseFlow(drawn, {
@@ -221,7 +221,7 @@ describe('the Flow projection: what the canvas is given', () => {
       hiddenStepIds: new Set(['step-2']),
     });
 
-    expect(collapsed.forks[0].arms[0]).toMatchObject({ label: 'flag', targetStepId: null, rejoins: true });
+    expect(collapsed.forks[0].arms[0]).toMatchObject({ label: 'flag', targetStepId: null, rejoins: true, stepIds: [] });
   });
 
   it('leaves a handler step’s children on the record, because the canvas gates them by the open set', () => {

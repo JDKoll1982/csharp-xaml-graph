@@ -32,8 +32,8 @@ const fork = {
   file: 'src/A.cs',
   line: 20,
   arms: [
-    { id: 'arm-0', label: 'flag', targetStepId: 'plain', rejoins: true },
-    { id: 'arm-1', label: 'else', targetStepId: 'risky', rejoins: true },
+    { id: 'arm-0', label: 'flag', targetStepId: 'plain', rejoins: true, stepIds: [] },
+    { id: 'arm-1', label: 'else', targetStepId: 'risky', rejoins: true, stepIds: [] },
   ],
 };
 

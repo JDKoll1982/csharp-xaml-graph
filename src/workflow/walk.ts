@@ -1,4 +1,4 @@
-import { callKey } from './calls';
+import { callKey, namesLibraryType } from './calls';
 import { parseFileDetail } from './detail';
 import {
   maxFiles,
@@ -42,6 +42,11 @@ function link(call: Step['call'], index: WorkflowIndex, byName: Map<string, Meth
   const sameType = candidates.filter((key) => key.type === call.ownerType);
   if (sameType.length === 1) {
     return { target: sameType[0], ambiguous: false };
+  }
+  // A receiver naming a base class library type is not our method: `File.Exists` is the library's
+  // even when a workspace method shares the name (FR-072).
+  if (namesLibraryType(call.receiver)) {
+    return { target: null, ambiguous: false };
   }
   if (candidates.length === 1) {
     return { target: candidates[0], ambiguous: false };
@@ -245,6 +250,7 @@ function drawnArm(walk: Walk, arm: Arm, guardLine: number, file: string, index: 
     label: arm.label || `line ${guardLine}`,
     targetStepId: null,
     rejoins: arm.rejoins,
+    stepIds: [],
   };
 }
 
@@ -267,10 +273,19 @@ async function visitFork(
   };
   walk.forks.push(fork);
 
+  const additions: string[][] = [];
+
   for (let index = 0; index < arms.length; index += 1) {
     const from = walk.steps.length;
     await visitNodes(walk, arms[index].nodes, byName);
+    additions.push(walk.steps.slice(from).map((step) => step.id));
     fork.arms[index].targetStepId = firstStepBetween(walk, from);
+  }
+
+  // Exclusive to one arm: what it added and no sibling did, so folding never hides a shared step (FR-023).
+  for (let index = 0; index < additions.length; index += 1) {
+    const shared = new Set(additions.filter((_, at) => at !== index).flat());
+    fork.arms[index].stepIds = additions[index].filter((id) => !shared.has(id));
   }
 }
 

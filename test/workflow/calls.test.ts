@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { callKey, indexCalls, methodTable, resolveCall } from '../../src/workflow/calls';
+import { callKey, indexCalls, methodTable, namesLibraryType, resolveCall } from '../../src/workflow/calls';
 import type { MethodCall, MethodKey } from '../../src/workflow/model';
 
 const call = (overrides: Partial<MethodCall>): MethodCall => ({
@@ -83,5 +83,58 @@ describe('calls: index and resolution', () => {
     const table: MethodKey[] = [{ type: 'A', method: 'Run' }];
 
     expect(resolveCall(call({ ownerType: 'A', name: '' }), table)).toBeNull();
+  });
+});
+
+describe('calls: a receiver that names a library type', () => {
+  it('does not resolve a File.Exists call to a workspace method of the same name', () => {
+    const table: MethodKey[] = [
+      { type: 'App.Widget', method: 'Run' },
+      { type: 'App.Storage', method: 'Exists' },
+    ];
+
+    expect(resolveCall(call({ receiver: 'File', name: 'Exists' }), table)).toBeNull();
+  });
+
+  it('still resolves a bare call by its unique name', () => {
+    const table: MethodKey[] = [
+      { type: 'App.Widget', method: 'Run' },
+      { type: 'App.Storage', method: 'Exists' },
+    ];
+
+    expect(resolveCall(call({ receiver: '', name: 'Exists' }), table)).toEqual({ type: 'App.Storage', method: 'Exists' });
+  });
+
+  it('still resolves a call whose receiver names a type the workspace declares', () => {
+    const table: MethodKey[] = [
+      { type: 'App.Widget', method: 'Run' },
+      { type: 'App.Storage', method: 'Exists' },
+    ];
+
+    expect(resolveCall(call({ receiver: 'Storage', name: 'Exists' }), table))
+      .toEqual({ type: 'App.Storage', method: 'Exists' });
+  });
+});
+
+describe('calls: a receiver that names a property is not a foreign type', () => {
+  it('keeps resolving ViewModel.Save() to the workspace method', () => {
+    const table: MethodKey[] = [{ type: 'App.Store', method: 'Save' }];
+
+    expect(resolveCall(call({ receiver: 'ViewModel', name: 'Save' }), table))
+      .toEqual({ type: 'App.Store', method: 'Save' });
+  });
+
+  it('keeps resolving a field receiver', () => {
+    const table: MethodKey[] = [{ type: 'App.Store', method: 'Save' }];
+
+    expect(resolveCall(call({ receiver: '_store', name: 'Save' }), table))
+      .toEqual({ type: 'App.Store', method: 'Save' });
+  });
+
+  it('names only the library types it knows', () => {
+    expect(namesLibraryType('File.Exists')).toBe(true);
+    expect(namesLibraryType('System.IO.File.Exists')).toBe(true);
+    expect(namesLibraryType('App.Current')).toBe(false);
+    expect(namesLibraryType('')).toBe(false);
   });
 });

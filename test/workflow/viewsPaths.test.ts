@@ -49,7 +49,7 @@ describe('the Decisions projection: decisions as the structure', () => {
   it('maps every visible decision to exactly one recorded fork', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1'), step('step-2')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     const decisions = projectDecisions(drawn).filter((node) => node.kind === 'decision');
@@ -61,7 +61,7 @@ describe('the Decisions projection: decisions as the structure', () => {
   it('places the decision before the stretch it opens', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1'), step('step-2')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     expect(projectDecisions(drawn).map((node) => node.kind)).toEqual(['segment', 'decision', 'segment']);
@@ -70,7 +70,7 @@ describe('the Decisions projection: decisions as the structure', () => {
   it('keeps every original step id inside the segments, in order', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1'), step('step-2')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     const ids = projectDecisions(drawn).flatMap((node) => node.stepIds);
@@ -85,8 +85,8 @@ describe('the Decisions projection: only what the model recorded', () => {
     [fork('fork-0', {
       kind: 'try',
       arms: [
-        { id: 'arm-0', label: 'catch (IOException)', targetStepId: 'step-1', rejoins: true },
-        { id: 'arm-1', label: 'catch (Exception)', targetStepId: null, rejoins: false },
+        { id: 'arm-0', label: 'catch (IOException)', targetStepId: 'step-1', rejoins: true, stepIds: [] },
+        { id: 'arm-1', label: 'catch (Exception)', targetStepId: null, rejoins: false, stepIds: [] },
       ],
     })],
   );
@@ -123,7 +123,7 @@ describe('the Decisions projection: only what the model recorded', () => {
   it('leaves a handler’s own decision out of the body structure', () => {
     const drawn = sequence(
       [step('step-0', { type: 'on' })],
-      [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false }] })],
+      [fork('fork-0', { parentStepId: 'step-0', arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false, stepIds: [] }] })],
     );
 
     const nodes = projectDecisions(drawn);
@@ -134,7 +134,7 @@ describe('the Decisions projection: only what the model recorded', () => {
   it('still states a decision whose arms drew nothing', () => {
     const drawn = sequence(
       [step('step-0')],
-      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false }] })],
+      [fork('fork-0', { arms: [{ id: 'arm-0', label: 'flag', targetStepId: null, rejoins: false, stepIds: [] }] })],
     );
 
     const decisions = projectDecisions(drawn).filter((node) => node.kind === 'decision');

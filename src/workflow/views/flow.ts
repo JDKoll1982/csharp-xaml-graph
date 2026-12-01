@@ -66,7 +66,7 @@ function cardCounts(sequence: DrawnSequence, stepIds: string[], forkIds: string[
     stepCount: stepIds.length,
     fileCount: files.size,
     decisionCount: forkIds.length,
-    riskCount: sequence.riskSpots.filter((spot) => members.has(spot.stepId)).length,
+    riskCount: sequence.riskSpots.filter((spot) => spot.stepId && members.has(spot.stepId)).length,
   };
 }
 

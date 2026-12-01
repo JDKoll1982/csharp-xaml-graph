@@ -110,7 +110,7 @@ export function visibleCounts(sequence: DrawnSequence): ViewCounts {
     boundary,
     repeats,
     risks,
-    riskSpots: sequence.riskSpots.filter((spot) => ids.has(spot.stepId)).length,
+    riskSpots: sequence.riskSpots.filter((spot) => spot.stepId && ids.has(spot.stepId)).length,
   };
 }
 

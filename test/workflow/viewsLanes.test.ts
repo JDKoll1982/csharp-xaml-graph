@@ -163,7 +163,7 @@ describe('the Sequence projection: fragments', () => {
   it('draws a branch as a labelled fragment of its recorded kind', () => {
     const drawn = sequence(
       [step('step-0'), step('step-1')],
-      [fork('fork-0', { kind: 'switch', arms: [{ id: 'arm-0', label: 'case 1', targetStepId: 'step-1', rejoins: true }] })],
+      [fork('fork-0', { kind: 'switch', arms: [{ id: 'arm-0', label: 'case 1', targetStepId: 'step-1', rejoins: true, stepIds: [] }] })],
     );
 
     expect(projectSequence(drawn).fragments).toEqual([
@@ -177,5 +177,79 @@ describe('the Sequence projection: fragments', () => {
     const [fragment] = projectSequence(drawn).fragments;
 
     expect(fragment.kind).toBe('repeat');
+  });
+});
+
+describe('projectSequence: the lane basis', () => {
+  const sequence: DrawnSequence = {
+    id: 'seq',
+    entry: { file: 'Services/Store.cs', type: 'Sample.Store', method: 'Run', kind: 'public' } as never,
+    steps: [
+      step('s1', { declaringType: 'Sample.Store' }),
+      step('s2', { declaringType: 'Sample.Billing', file: 'Services/Billing.cs' }),
+      step('s3', { declaringType: undefined as never, file: 'Services/Loose.cs' }),
+    ],
+    forks: [],
+    truncated: false,
+    riskSpots: [],
+  };
+
+  it('groups by declaring type by default, exactly as before', () => {
+    const lanes = projectSequence(sequence).lanes;
+
+    expect(lanes.map((lane) => lane.id)).toEqual([
+      'lane-Sample.Store',
+      'lane-Sample.Billing',
+      'lane-file-Services/Loose.cs',
+    ]);
+  });
+
+  it('groups one lane per file under the file basis', () => {
+    const lanes = projectSequence(sequence, { basis: 'file' }).lanes;
+
+    expect(lanes.map((lane) => lane.id)).toEqual([
+      'lane-file-Services/Store.cs',
+      'lane-file-Services/Billing.cs',
+      'lane-file-Services/Loose.cs',
+    ]);
+    expect(lanes[0].label).toBe('Store.cs');
+  });
+
+  it('groups one lane per layer under the layer basis, reading the supplied map', () => {
+    const layerOf = new Map([
+      ['Sample.Store', 'data'],
+      ['Sample.Billing', 'service'],
+    ]);
+
+    const lanes = projectSequence(sequence, { basis: 'layer', layerOf }).lanes;
+
+    expect(lanes.map((lane) => lane.id)).toEqual(['lane-layer-data', 'lane-layer-service', 'lane-layer-unstated']);
+  });
+
+  it('keeps cross-lane connections under the file and layer bases', () => {
+    const linked: DrawnSequence = {
+      ...sequence,
+      steps: [step('a'), step('b', { declaringType: 'Sample.Billing', file: 'Services/Billing.cs' })],
+    };
+    linked.steps[0].calleeStepId = 'b';
+
+    const byFile = projectSequence(linked, { basis: 'file' }).messages;
+    const byType = projectSequence(linked).messages;
+
+    expect(byFile[0].to).toBe('lane-file-Services/Billing.cs');
+    expect(byType[0].to).toBe('lane-Sample.Billing');
+  });
+
+  it('leaves an unresolved or boundary call without a destination on every basis', () => {
+    const closing: DrawnSequence = {
+      ...sequence,
+      steps: [step('a', { boundary: true }), step('b', { declaringType: 'Sample.Billing', file: 'Services/Billing.cs' })],
+    };
+    closing.steps[0].calleeStepId = 'b';
+
+    for (const basis of ['declaring-type', 'file', 'layer'] as const) {
+      const message = projectSequence(closing, { basis }).messages[0];
+      expect(message.to).toBeUndefined();
+    }
   });
 });
