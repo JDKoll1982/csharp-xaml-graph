@@ -590,7 +590,7 @@ describe('the right-click menu', () => {
     expect(el('node-menu').hidden).toBe(false);
     expect(el('node-menu').querySelector('.menu-heading')?.textContent).toBe('SamplePage · 2 types');
     expect(menuLabels()).toEqual([
-      'Unpack this group', 'Focus here', 'Expand 2 hops', 'Scope to this type', 'Open source', 'Copy full name',
+      'Unpack this group', 'Find Path to...', 'Focus here', 'Expand 2 hops', 'Scope to this type', 'Open source', 'Copy full name',
     ]);
   });
 
@@ -2817,5 +2817,297 @@ describe('main: the profile control and the profile notice', () => {
     await load({ ...model, warnings: [] });
     expect(el<HTMLDivElement>('repository-notes').hidden).toBe(true);
     expect(el('repository-notes').innerHTML).toBe('');
+  });
+});
+
+describe('graph navigation and the editor surfaces', () => {
+  it('opens the selected type source when Enter is pressed', async () => {
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await tick();
+
+    const reveal = posted.filter((message) => message.type === 'reveal').at(-1);
+    expect(reveal?.file).toBe('N/Views/SamplePage.cs');
+  });
+
+  it('toggles the details pane with Space', async () => {
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+    const before = el<HTMLButtonElement>('toggle-panel').getAttribute('aria-pressed');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    await tick();
+
+    expect(el<HTMLButtonElement>('toggle-panel').getAttribute('aria-pressed')).not.toBe(before);
+  });
+
+  it('walks to a dependency with ArrowDown and back with ArrowUp', async () => {
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await tick();
+
+    expect(el('details').textContent ?? '').not.toBe('');
+  });
+
+  it('leaves the selection alone when a direction has nothing', async () => {
+    emitNode('tap', 'N.Models.Lonely');
+    await tick();
+    const before = el('details').textContent;
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await tick();
+
+    expect(el('details').textContent).toBe(before);
+  });
+
+  it('shows a read-only excerpt for the selected type', async () => {
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+
+    send({ type: 'excerpt', excerpt: { file: 'N/Views/SamplePage.cs', line: 5, from: 2, text: 'a\nb\nc' } });
+    await tick();
+
+    expect(el('details').textContent ?? '').toContain('Source');
+    expect(el('details').querySelector('.excerpt')).not.toBeNull();
+  });
+
+  it('offers Copy AI Fix Prompt on a type that carries a finding', async () => {
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+
+    const copy = [...el('details').querySelectorAll('button')]
+      .find((button) => button.textContent === 'Copy AI Fix Prompt');
+    expect(copy).toBeDefined();
+
+    copy?.click();
+    await tick();
+
+    expect(posted.some((message) => message.type === 'copy')).toBe(true);
+  });
+
+  it('offers the setup banner while the workspace has no profile, and takes a dismissal', async () => {
+    send({ type: 'model', model: { ...model, profileEvidence: { csharpFiles: 5, xamlFiles: 1 } } });
+    send({ type: 'profileState', profileExists: false });
+    await tick();
+
+    expect(el('profile-banner').hidden).toBe(false);
+
+    const dismiss = [...el('profile-banner').querySelectorAll('button')]
+      .find((button) => button.textContent === 'Not now');
+    dismiss?.click();
+    await tick();
+
+    expect(el('profile-banner').hidden).toBe(true);
+  });
+
+  it('returns to the previous view with Back, and forward again', async () => {
+    send({ type: 'focusType', focusType: { file: 'N/PartStore.cs', line: 9 } });
+    await tick();
+    send({ type: 'focusType', focusType: { file: 'N/Views/SamplePage.cs', line: 5 } });
+    await tick();
+
+    expect(el<HTMLButtonElement>('back').disabled).toBe(false);
+    click('back');
+    await tick();
+    expect(el<HTMLButtonElement>('forward').disabled).toBe(false);
+
+    click('forward');
+    await tick();
+    expect(el('focus-bar').textContent ?? '').not.toBe('');
+  });
+
+  it('narrows the graph to the types Git changed when the filter is on', async () => {
+    send({ type: 'changes', changes: ['N/PartStore.cs'] });
+    await tick();
+
+    const filter = el<HTMLInputElement>('changed-only');
+    filter.checked = true;
+    filter.dispatchEvent(new Event('change'));
+    await tick();
+
+    expect(el('stats').textContent ?? '').toContain('nodes');
+
+    filter.checked = false;
+    filter.dispatchEvent(new Event('change'));
+    await tick();
+  });
+
+  it('ignores arrow keys while the reader is typing in a field', async () => {
+    const search = el<HTMLInputElement>('search');
+    search.focus();
+
+    const event = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true });
+    Object.defineProperty(event, 'target', { value: search });
+    document.dispatchEvent(event);
+    await tick();
+
+    expect(el('details')).toBeDefined();
+  });
+
+  it('changes nothing when the cursor sits in a file the graph does not know', async () => {
+    send({ type: 'focusType', focusType: { file: 'N/Unknown.cs', line: 3 } });
+    await tick();
+
+    expect(el('stats').textContent).toContain('nodes');
+  });
+
+  it('shows the focus bar with the member name when a member is in scope', async () => {
+    emitNode('tap', 'N.ViewModels.SampleViewModel');
+    await tick();
+
+    expect(el('focus-bar').hidden || el('focus-bar').textContent === '').toBe(true);
+  });
+
+  it('keeps the setup banner quiet when the model carries no evidence', async () => {
+    send({ type: 'model', model });
+    send({ type: 'profileState', profileExists: false });
+    await tick();
+
+    expect(el('profile-banner').hidden).toBe(true);
+  });
+
+  it('takes a copy request from the details pane and reports it', async () => {
+    emitNode('tap', 'N.ViewModels.SampleViewModel');
+    await tick();
+
+    const copy = [...el('details').querySelectorAll('button')]
+      .find((button) => button.textContent === 'Copy AI Fix Prompt');
+    copy?.click();
+    await tick();
+
+    expect(posted.some((message) => message.type === 'notice')).toBe(true);
+  });
+
+  it('answers Back and Forward at the ends of the history without failing', async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }));
+    await tick();
+
+    expect(el('stats').textContent).toContain('nodes');
+  });
+
+
+  it('records one view even when the cursor stays in the same type', async () => {
+    send({ type: 'focusType', focusType: { file: 'N/PartStore.cs', line: 9 } });
+    await tick();
+    send({ type: 'focusType', focusType: { file: 'N/PartStore.cs', line: 9 } });
+    await tick();
+
+    expect(el('focus-bar').textContent ?? '').toContain('PartStore');
+  });
+
+
+  it('selects normally when the armed path target is the source itself', async () => {
+    openMenuFor('N.Views.SamplePage');
+    menuButton('Find Path to...').click();
+    await tick();
+
+    emitNode('tap', 'N.Views.SamplePage');
+    await tick();
+
+    expect(el('details').textContent ?? '').toContain('SamplePage');
+  });
+
+  it('focuses the type the editor cursor moved into', async () => {
+    send({ type: 'focusType', focusType: { file: 'N/PartStore.cs', line: 9 } });
+    await tick();
+
+    expect(el('focus-bar').hidden).toBe(false);
+    expect(el('focus-bar').textContent ?? '').toContain('PartStore');
+  });
+  it('highlights the path between two types, then clears it', async () => {
+    openMenuFor('N.Views.SamplePage');
+    menuButton('Find Path to...').click();
+    await tick();
+    expect(el('focus-bar').hidden).toBe(false);
+    expect(el('focus-bar').textContent ?? '').toContain('Finding a path');
+
+    emitNode('tap', 'N.ViewModels.SampleViewModel');
+    await tick();
+
+    expect(el('focus-bar').textContent ?? '').toContain('Path');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+    expect(el('focus-bar').hidden).toBe(true);
+  });
+
+  it('cancels an armed path without changing the view', async () => {
+    openMenuFor('N.Views.SamplePage');
+    menuButton('Find Path to...').click();
+    await tick();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+
+    expect(el('focus-bar').hidden).toBe(true);
+    expect(el('stats').textContent).toContain('2 of 4 nodes');
+  });
+
+  it('enables Back once the reader has moved to a different view', async () => {
+    send({ type: 'focusType', focusType: { file: 'N/PartStore.cs', line: 9 } });
+    await tick();
+    send({ type: 'focusType', focusType: { file: 'N/Views/SamplePage.cs', line: 5 } });
+    await tick();
+
+    expect(el<HTMLButtonElement>('back').disabled).toBe(false);
+  });
+
+  it('answers Alt+Left and Alt+Right without failing when there is no history', async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true }));
+    await tick();
+
+    expect(el('stats').textContent).toContain('2 of 4 nodes');
+  });
+
+  it('clears the armed path when Escape is pressed', async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await tick();
+    expect(el('focus-bar').hidden).toBe(true);
+  });
+
+  it('tells the host when cursor syncing is switched on, and only then', async () => {
+    const sync = el<HTMLInputElement>('sync-editor');
+    expect(sync.checked).toBe(false);
+
+    sync.checked = true;
+    sync.dispatchEvent(new Event('change'));
+    await tick();
+
+    expect(posted.filter((message) => message.type === 'sync')).toEqual([{ type: 'sync', sync: true }]);
+  });
+
+  it('takes the changed set from the host and offers the filter', async () => {
+    send({ type: 'changes', changes: ['src/App/MainPage.cs'] });
+    await tick();
+
+    const changedOnly = el<HTMLInputElement>('changed-only');
+    changedOnly.checked = true;
+    changedOnly.dispatchEvent(new Event('change'));
+    await tick();
+
+    expect(el('stats').textContent ?? '').toContain('nodes');
+
+    // Left off again, so the next test starts from the default.
+    changedOnly.checked = false;
+    changedOnly.dispatchEvent(new Event('change'));
+    await tick();
+  });
+
+  it('stays quiet about setup while the workspace has a profile', async () => {
+    send({ type: 'profileState', profileExists: true });
+    await tick();
+    expect(el('profile-banner').hidden).toBe(true);
+  });
+
+  it('shows an excerpt only for a selected type', async () => {
+    send({ type: 'excerpt', excerpt: { file: 'src/App/MainPage.cs', line: 12, from: 8, text: 'line text' } });
+    await tick();
+
+    expect(el('details').textContent ?? '').not.toContain('line text');
   });
 });

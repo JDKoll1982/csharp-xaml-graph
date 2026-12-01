@@ -24,6 +24,10 @@ export interface ViewOptions {
    * see that shape, so partners outside it must not be added back.
    */
   scopeExact?: boolean;
+  /** Show only the types whose file the working tree changed (FR-055). */
+  changedOnly?: boolean;
+  /** The changed files, lower-cased, when `changedOnly` is set. */
+  changedFiles?: ReadonlySet<string>;
 }
 
 export interface VisibleGraph {
@@ -62,6 +66,57 @@ function buildAdjacency(edges: readonly GraphEdge[]): Map<string, string[]> {
 }
 
 /**
+ * The shortest path from one node to another, following edge direction only.
+ *
+ * Directed on purpose: the adjacency above links both ways, so reusing it would report a route that a
+ * one-way dependency cannot actually take. An empty array means the two are the same node; `undefined`
+ * means no directed route exists (FR-026, FR-029).
+ */
+export function findPath(model: GraphModel, from: string, to: string): string[] | undefined {
+  if (from === to) {
+    return [];
+  }
+
+  const onward = new Map<string, string[]>();
+  for (const edge of model.edges) {
+    const list = onward.get(edge.source);
+    if (list) {
+      list.push(edge.target);
+    } else {
+      onward.set(edge.source, [edge.target]);
+    }
+  }
+
+  const cameFrom = new Map<string, string>();
+  const seen = new Set<string>([from]);
+  const queue: string[] = [from];
+
+  while (queue.length > 0) {
+    const at = queue.shift() as string;
+    for (const next of onward.get(at) ?? []) {
+      if (seen.has(next)) {
+        continue;
+      }
+      seen.add(next);
+      cameFrom.set(next, at);
+      if (next === to) {
+        const path = [next];
+        let step = at;
+        while (step !== from) {
+          path.unshift(step);
+          step = cameFrom.get(step) as string;
+        }
+        path.unshift(from);
+        return path;
+      }
+      queue.push(next);
+    }
+  }
+
+  return undefined;
+}
+
+/**
  * Computes exactly which nodes and edges are on screen.
  *
  * A module scope keeps the partners of its nodes even when they live in another module or project.
@@ -90,6 +145,12 @@ export function computeVisible(model: GraphModel, options: ViewOptions): Visible
     }
     if (options.onlyProblems && !node.inCycle && (node.problemCount ?? 0) === 0
       && !conventionNodes.has(node.id)) {
+      continue;
+    }
+    // "Changed in Git only" narrows to the types the working tree touched (FR-055).
+    if (options.changedOnly
+      && options.changedFiles
+      && !options.changedFiles.has((node.location?.file ?? '').toLowerCase())) {
       continue;
     }
     base.add(node.id);

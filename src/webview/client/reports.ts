@@ -391,7 +391,8 @@ function csvDocument(kind: ReportKind, data: ReportData): string {
         finding.kind,
         finding.severity,
         finding.title,
-        finding.detail,
+        // A suppressed finding stays in the report, marked with the reason a reviewer can read (FR-076).
+        finding.suppressed ? `suppressed — ${finding.suppressionReason ?? ''}` : finding.detail,
         finding.location?.file ?? '',
         finding.location?.line ?? '',
         finding.nodeIds.join(' '),
@@ -569,9 +570,12 @@ function findingsTable(findings: readonly Finding[]): string {
     ['Kind', 'Severity', 'Finding', 'Detail', 'Where'],
     findings.map((finding) => [
       FINDING_LABEL[finding.kind],
-      finding.severity,
+      // A suppressed finding stays listed, marked with the reason a reviewer can read (FR-076).
+      finding.suppressed ? `${finding.severity} (suppressed)` : finding.severity,
       finding.title,
-      finding.detail,
+      finding.suppressed
+        ? `${finding.detail} — suppressed: ${finding.suppressionReason ?? ''}`
+        : finding.detail,
       finding.location ? `${finding.location.file}:${finding.location.line}` : '',
     ]),
   );
@@ -672,4 +676,63 @@ function matrixModules(links: readonly MatrixLink[]): string[] {
     names.add(link.to);
   }
   return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/* -------------------------------------------------------------- fix prompts */
+
+/** The row kinds a fix prompt can be built from (FR-048). */
+export type FixPromptKind = 'cycle' | 'risk' | 'convention';
+
+/** What a copied prompt needs: where the finding is, and what surrounds it (FR-049). */
+export interface FixPromptSource {
+  kind: FixPromptKind;
+  /** The finding's own headline. */
+  title: string;
+  /** One sentence naming what was found. */
+  detail: string;
+  file: string;
+  line: number;
+  /** The edges the finding cites, when it cites any. */
+  edges?: readonly string[];
+  /** The guard or condition that leads to the finding, when there is one. */
+  guard?: string;
+  /** The rule ids in force: the risk or convention rule, and any active profile rule. */
+  rules?: readonly string[];
+}
+
+/**
+ * A Markdown prompt naming the finding, its exact place, and the rules behind it.
+ *
+ * It is written for a reader who has not seen this extension: the file and line come first, then what
+ * involves them, then the rules, so pasting it into an assistant needs no explanation.
+ */
+export function buildFixPrompt(source: FixPromptSource): string {
+  const lines: string[] = [
+    `## Fix: ${source.title}`,
+    '',
+    source.detail,
+    '',
+    `**Where**: \`${source.file}:${source.line}\``,
+  ];
+
+  if (source.edges?.length) {
+    lines.push('', '**Involved edges**:');
+    for (const edge of source.edges) {
+      lines.push(`- ${edge}`);
+    }
+  }
+
+  if (source.guard) {
+    lines.push('', `**Guard**: ${source.guard}`);
+  }
+
+  if (source.rules?.length) {
+    lines.push('', '**Rules in force**:');
+    for (const rule of source.rules) {
+      lines.push(`- ${rule}`);
+    }
+  }
+
+  lines.push('', '**Ask**: change the code at that place so the finding no longer applies, and keep every other behaviour the same.');
+  return lines.join('\n');
 }

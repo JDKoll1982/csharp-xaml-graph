@@ -2,7 +2,9 @@ import cytoscape, { type Core, type ElementDefinition, type LayoutOptions, type 
 import dagre from 'cytoscape-dagre';
 import type { EdgeKind, Finding, GraphEdge, GraphModel, NodeLayer } from '../../graph/model';
 import { EDGE_KIND_LABEL, EDGE_KINDS, FINDING_LABEL, NODE_LAYERS } from '../../graph/model';
-import { computeVisible, moduleSummary, type ViewOptions } from './view';
+import { computeVisible, findPath, moduleSummary, type ViewOptions } from './view';
+import { createHistory, travelTarget, type GraphViewState } from './graphNav';
+import { motionAllowed, motionOptions } from './motion';
 import { componentGroups, groupRootFor, packedGroups, packedLayout, type GroupBox } from './packing';
 import { COLLAPSED_HEIGHT, gridLayout, MIN_CELL_WIDTH, type GridCell } from './grid';
 import {
@@ -29,6 +31,7 @@ import {
 } from './conventionsView';
 import type { ConventionCategory } from '../../conventions/catalog';
 import {
+  buildFixPrompt,
   buildReport,
   reportHint,
   type ReportFormat,
@@ -168,12 +171,38 @@ const ui = {
   member: null as string | null,
   /** Human-readable origin of the current scope, shown in the focus bar. */
   scopeLabel: '',
+  /** The highlighted path between two types, or null when no path is being shown (FR-026). */
+  pathScope: null as { from: string; to: string; nodes: string[] } | null,
+  /** The source the reader picked before choosing a target, while `Find Path to...` is armed. */
+  pathFrom: null as string | null,
+  /** The label of that source, for the focus bar text. */
+  pathFromLabel: null as string | null,
+  /** Files Git reports as modified, so the badge and the filter have something to work with (FR-054). */
+  changedFiles: new Set<string>(),
+  /** Show only the types the working tree changed (FR-055). */
+  changedOnly: false,
+  /** Follow the editor cursor (FR-038). */
+  syncEditor: false,
 };
 
 let model: GraphModel | undefined;
 let cy: Core | undefined;
-let labelsVisible = true;
-/** True once the reader picks a density, so the automatic size stops overriding them. */
+let labelsVisible = true;/** True once the reader picks a density, so the automatic size stops overriding them. */
+
+/** Every view the reader has been in this session, so Back and Forward can return to them (FR-030). */
+const history = createHistory();
+
+/** Whether the next layout may animate; only a layout the reader asked for sets it (FR-036). */
+let animateNextLayout = false;
+
+/** The excerpt the host last sent, shown in the details pane (FR-042). */
+let lastExcerpt: { file: string; line: number; from: number; text: string } | undefined;
+
+/** Whether the workspace already carries a profile file, so the setup banner knows to stay quiet (FR-053). */
+let profileExists = true;
+
+/** The setup banner the reader closed, remembered for the session. */
+let bannerDismissed = false;/** True once the reader picks a density, so the automatic size stops overriding them. */
 let densityChosen = false;
 let panning = false;
 let lastPointer = { x: 0, y: 0 };
@@ -313,6 +342,8 @@ const options = (): ViewOptions => ({
   onlyProblems: ui.onlyProblems,
   scope: ui.scope,
   scopeExact: ui.scopeExact,
+  changedOnly: ui.changedOnly,
+  changedFiles: ui.changedFiles,
 });
 
 /* ---------------------------------------------------------------- styling */
@@ -543,6 +574,30 @@ function applyDimming(): void {
   }
   cy.elements().removeClass('dimmed');
   let keep: Set<string> | null = null;
+
+  // A highlighted path owns the dimming: everything off the route fades, which is what makes the
+  // route readable in a dense graph (FR-026).
+  if (ui.pathScope) {
+    const onPath = new Set(ui.pathScope.nodes);
+    cy.nodes().forEach((node) => {
+      if (!onPath.has(node.id())) {
+        node.addClass('dimmed');
+      }
+    });
+    cy.edges().forEach((edge) => {
+      const source = String(edge.data('source'));
+      const target = String(edge.data('target'));
+      const follows = ui.pathScope!.nodes.some((id, index) => {
+        const next = ui.pathScope!.nodes[index + 1];
+        return next !== undefined && source === id && target === next;
+      });
+      if (!follows) {
+        edge.addClass('dimmed');
+      }
+    });
+    dimKeep = onPath;
+    return;
+  }
 
   if (!ui.dimSelection) {
     dimKeep = null;
@@ -1562,7 +1617,9 @@ function frame(focusId: string | null): void {
 
 function layoutFor(name: BuiltInLayout): LayoutOptions {
   const geometry = GEOMETRY[ui.density];
-  const common = { animate: false, fit: false, padding: 40 } as const;
+  // Motion is granted for the one layout the reader asked for, and only where the platform allows it.
+  const common = { ...motionOptions(animateNextLayout && motionAllowed()), fit: false, padding: 40 } as const;
+  animateNextLayout = false;
 
   switch (name) {
     case 'layered-tb':
@@ -1998,6 +2055,42 @@ function updateCounters(nodeCount: number, edgeCount: number, hidden: number): v
 
 function updateFocusBar(): void {
   const bar = element<HTMLDivElement>('focus-bar');
+
+  // A path is its own scope: it names both ends and clears the same way everything else does (FR-027, FR-028).
+  if (ui.pathScope) {
+    bar.hidden = false;
+    const from = model?.nodes.find((candidate) => candidate.id === ui.pathScope!.nodes[0]);
+    const to = model?.nodes.find((candidate) => candidate.id === ui.pathScope!.to);
+    bar.innerHTML = `Path <strong>${escapeHtml(from?.label ?? ui.pathFromLabel ?? '')}</strong> → <strong>${escapeHtml(to?.label ?? '')}</strong> · ${ui.pathScope.nodes.length} types`;
+    const clearPath = document.createElement('button');
+    clearPath.type = 'button';
+    clearPath.textContent = 'Show everything';
+    clearPath.addEventListener('click', () => {
+      ui.pathScope = null;
+      ui.pathFrom = null;
+      ui.pathFromLabel = null;
+      applyView(true);
+    });
+    bar.appendChild(clearPath);
+    return;
+  }
+
+  // Armed but not finished: say what the next click does, so the reader is never guessing.
+  if (ui.pathFrom) {
+    bar.hidden = false;
+    bar.innerHTML = `Finding a path from <strong>${escapeHtml(ui.pathFromLabel ?? ui.pathFrom)}</strong> · click the target type`;
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Show everything';
+    cancel.addEventListener('click', () => {
+      ui.pathFrom = null;
+      ui.pathFromLabel = null;
+      applyView(true);
+    });
+    bar.appendChild(cancel);
+    return;
+  }
+
   const scoped = (ui.scope?.length ?? 0) > 0;
   if (!ui.focus && !scoped) {
     bar.hidden = true;
@@ -2032,8 +2125,171 @@ function updateFocusBar(): void {
   bar.appendChild(clear);
 }
 
-function mount(): void {
-  hideTooltip();
+/* ------------------------------------------------------- navigation history */
+
+/** The view as it stands, ready to be put back later (FR-030). */
+function snapshotView(): GraphViewState {
+  const live = Boolean(cy && !cy.destroyed());
+  const pan = live && cy ? cy.pan() : { x: 0, y: 0 };
+  const zoom = live && cy ? cy.zoom() : 1;
+  return {
+    scope: ui.scope ? [...ui.scope] : null,
+    scopeExact: ui.scopeExact,
+    scopeLabel: ui.scopeLabel || null,
+    focus: ui.focus,
+    focusDepth: ui.focusDepth,
+    module: ui.module,
+    unpacked: [...ui.unpacked],
+    pan: { x: pan.x, y: pan.y },
+    zoom: zoom,
+  };
+}
+
+/** Records where the reader is, before an action takes them somewhere else. */
+function recordView(): void {
+  history.record(snapshotView());
+  syncHistoryButtons();
+}
+
+/** Puts a recorded view back, pan and zoom last so the redraw cannot overwrite them (FR-031). */
+function restoreView(state: GraphViewState): void {
+  ui.scope = state.scope ? [...state.scope] : null;
+  ui.scopeExact = state.scopeExact;
+  ui.scopeLabel = state.scopeLabel ?? '';
+  ui.focus = state.focus;
+  ui.focusDepth = state.focusDepth;
+  ui.module = state.module;
+  ui.unpacked = new Set(state.unpacked);
+  ui.pathScope = null;
+  ui.pathFrom = null;
+  ui.pathFromLabel = null;
+  syncToolbarState();
+  applyView(true);
+  if (cy && !cy.destroyed()) {
+    cy.viewport({ zoom: state.zoom, pan: state.pan });
+    paintMinimap();
+  }
+  updateFocusBar();
+}
+
+function syncHistoryButtons(): void {
+  element<HTMLButtonElement>('back').disabled = !history.canBack();
+  element<HTMLButtonElement>('forward').disabled = !history.canForward();
+}
+
+function goBack(): void {
+  const state = history.back();
+  if (state) {
+    restoreView(state);
+  }
+  syncHistoryButtons();
+}
+
+function goForward(): void {
+  const state = history.forward();
+  if (state) {
+    restoreView(state);
+  }
+  syncHistoryButtons();
+}
+
+/* ------------------------------------------------ editor sync and changed set */
+
+/** Focuses the type covering a line, which is what a cursor moving in the editor asks for (FR-039). */
+function focusTypeAt(file: string, line: number): void {
+  if (!model) {
+    return;
+  }
+  const target = model.nodes
+    .filter((candidate) => candidate.location?.file === file && candidate.location.line <= line)
+    .sort((left, right) => right.location!.line - left.location!.line)[0];
+  if (!target) {
+    return;
+  }
+  if (ui.focus === target.id) {
+    // Already focused: re-applying the view would re-run a layout for nothing (SC-005).
+    return;
+  }
+  recordView();
+  ui.focus = target.id;
+  applyView(true);
+  updateFocusBar();
+  if (cy && !cy.destroyed()) {
+    const node = cy.getElementById(target.id);
+    if (node.nonempty()) {
+      // Centring follows the reader's motion preference, and never runs in a headless test (FR-037).
+      if (motionAllowed()) {
+        cy.animate({ center: { eles: node } }, { duration: 200 });
+      } else {
+        cy.center(node);
+      }
+    }
+  }
+}
+
+/** Marks the nodes whose file Git reports as changed, so the badge and the filter agree (FR-054). */
+function renderChangedBadges(): void {
+  if (!cy || cy.destroyed()) {
+    return;
+  }
+  // Nothing to mark and nothing marked: touching the nodes would queue work for no reason.
+  if (ui.changedFiles.size === 0 && cy.elements('.changed').empty()) {
+    return;
+  }
+  cy.nodes().forEach((node) => {
+    const file = String(node.data('file') ?? '').toLowerCase();
+    const changed = ui.changedFiles.has(file);
+    node.toggleClass('changed', changed);
+    // The badge is part of the name, because a canvas node has nowhere else to show it (FR-054).
+    // Written only when it changes: a redundant write queues a refresh that can outlive the core.
+    const base = String(node.data('baseLabel') ?? node.data('label') ?? '');
+    if (node.data('baseLabel') === undefined) {
+      node.data('baseLabel', base);
+    }
+    const label = changed ? `${base} · Changed in Git` : base;
+    if (node.data('label') !== label) {
+      node.data('label', label);
+    }
+  });
+}
+
+/** The setup banner: offered once, dismissible, and never when a profile is already there (FR-051 to FR-053). */
+function renderProfileBanner(): void {
+  const host = element<HTMLDivElement>('profile-banner');
+  if (profileExists || bannerDismissed || !model?.profileEvidence) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+
+  host.hidden = false;
+  host.replaceChildren();
+  const text = document.createElement('span');
+  text.textContent = 'This workspace has no profile yet. Create one from what the graph already read?';
+  host.appendChild(text);
+
+  const create = document.createElement('button');
+  create.type = 'button';
+  create.className = 'primary';
+  create.textContent = 'Create profile';
+  create.addEventListener('click', () => {
+    vscode.postMessage({ type: 'profile' });
+    bannerDismissed = true;
+    renderProfileBanner();
+  });
+  host.appendChild(create);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Not now';
+  close.addEventListener('click', () => {
+    bannerDismissed = true;
+    renderProfileBanner();
+  });
+  host.appendChild(close);
+}
+
+function mount(): void {  hideTooltip();
   if (cy) {
     cy.destroy();
   }
@@ -2052,6 +2308,11 @@ function mount(): void {
   cy.on('tap', 'node', (event) => {
     hideTooltip();
     const node = event.target as NodeSingular;
+    // While a path is being found, the click is the target rather than a fresh selection (FR-025).
+    if (ui.pathFrom && ui.pathFrom !== node.id()) {
+      showSelected(node.id());
+      return;
+    }
     selectedId = node.id();
     showDetails(node);
     applyDimming();
@@ -2290,6 +2551,17 @@ function openNodeMenu(node: NodeSingular, clientX: number, clientY: number): voi
   }
 
   items.push(
+    {
+      label: 'Find Path to...',
+      hint: 'then click the other type',
+      run: () => {
+        ui.pathFrom = id;
+        ui.pathFromLabel = `${node.data('label') as string}`;
+        ui.pathScope = null;
+        closeNodeMenu();
+        updateFocusBar();
+      },
+    },
     {
       label: 'Focus here',
       hint: `${ui.focusDepth} hop${ui.focusDepth === 1 ? '' : 's'}`,
@@ -2772,6 +3044,65 @@ function showDetails(node: NodeSingular | undefined): void {
     ${renderList(incoming, 'from')}
   `;
 
+  // A short read-only excerpt, so a hop does not cost a trip to the editor (FR-042, FR-043).
+  if (data.file && data.line) {
+    const already = lastExcerpt && lastExcerpt.file === data.file && lastExcerpt.line === Number(data.line);
+    // Ask once per place: the reply re-enters this function, so a repeated request would loop.
+    if (!already) {
+      vscode.postMessage({ type: 'excerpt', file: data.file, line: Number(data.line) });
+    }
+    if (already && lastExcerpt) {
+      const block = document.createElement('div');
+      block.className = 'excerpt';
+      const heading = document.createElement('h3');
+      heading.textContent = 'Source';
+      const pre = document.createElement('pre');
+      const lines = lastExcerpt.text.split('\n');
+      pre.textContent = lastExcerpt.text === ''
+        ? 'The source for this type could not be read.'
+        : lines
+          .map((line, index) => `${lastExcerpt!.from + index === lastExcerpt!.line ? '>' : ' '} ${line}`)
+          .join('\n');
+      block.append(heading, pre);
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'small';
+      open.textContent = `Open ${lastExcerpt.file}:${lastExcerpt.line}`;
+      open.addEventListener('click', () => {
+        vscode.postMessage({ type: 'reveal', file: lastExcerpt!.file, line: lastExcerpt!.line });
+      });
+      block.appendChild(open);
+      details.appendChild(block);
+    }
+  }
+
+  // A prompt the reader can hand to an assistant when no mechanical fix exists (FR-048 to FR-050).
+  const findings = model.findings.filter((finding) => (finding.nodeIds ?? []).includes(String(data.id)));
+  if (findings.length > 0) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'small';
+    copy.textContent = 'Copy AI Fix Prompt';
+    copy.addEventListener('click', () => {
+      const first = findings[0];
+      const where = first.location;
+      vscode.postMessage({
+        type: 'copy',
+        text: buildFixPrompt({
+          kind: first.kind === 'cycle' ? 'cycle' : 'convention',
+          title: first.title,
+          detail: first.detail,
+          file: where?.file ?? String(data.file ?? ''),
+          line: where?.line ?? Number(data.line ?? 1),
+          edges: (first.edgeIds ?? []).map(String),
+          rules: findings.map((finding) => finding.kind),
+        }),
+      });
+      vscode.postMessage({ type: 'notice', text: 'The fix prompt was copied to the clipboard.' });
+    });
+    details.appendChild(copy);
+  }
+
   details.querySelectorAll<HTMLButtonElement>('button.link').forEach((button) => {
     button.addEventListener('click', () => {
       vscode.postMessage({
@@ -2809,6 +3140,23 @@ function showDetails(node: NodeSingular | undefined): void {
 
 /** Selects a node by id, applies the focus, and refreshes the details panel for it. */
 function showSelected(id: string): void {
+  // While `Find Path to...` is armed, the next click is the target rather than a selection (FR-025).
+  if (ui.pathFrom && ui.pathFrom !== id && model) {
+    const found = findPath(model, ui.pathFrom, id);
+    ui.pathFrom = null;
+    if (found && found.length > 0) {
+      ui.pathScope = { from: ui.pathFromLabel ?? ui.pathFrom ?? '', to: id, nodes: found };
+      applyView(true);
+      updateFocusBar();
+      return;
+    }
+    ui.pathScope = null;
+    applyView(true);
+    element<HTMLDivElement>('details').prepend(noteLine('No directed path from that type to this one.', 'notice'));
+    updateFocusBar();
+    return;
+  }
+
   selectedId = id;
   applyView(true);
   if (!cy) {
@@ -2820,6 +3168,15 @@ function showSelected(id: string): void {
     node.select();
     showDetails(node as NodeSingular);
   }
+}
+
+/** A short line for the details pane, removed on its own after a moment. */
+function noteLine(text: string, className: string): HTMLParagraphElement {
+  const note = document.createElement('p');
+  note.className = `muted ${className}`;
+  note.textContent = text;
+  setTimeout(() => note.remove(), 6000);
+  return note;
 }
 
 /* ---------------------------------------------------------------- problems */
@@ -3249,6 +3606,8 @@ function wireControls(): void {
     // Whether a crossing is a drawn line or a counted trunk depends on the layout, so the stylesheet
     // has to be rebuilt alongside it.
     refreshStyle();
+    // A layout the reader chose may animate; a redraw never does (FR-036, FR-037).
+    animateNextLayout = true;
     runLayout();
   });
 
@@ -3398,6 +3757,19 @@ function wireControls(): void {
 
   element<HTMLButtonElement>('repack').addEventListener('click', () => repackAll());
 
+  element<HTMLButtonElement>('back').addEventListener('click', () => goBack());
+  element<HTMLButtonElement>('forward').addEventListener('click', () => goForward());
+
+  element<HTMLInputElement>('sync-editor').addEventListener('change', (event) => {
+    ui.syncEditor = (event.target as HTMLInputElement).checked;
+    vscode.postMessage({ type: 'sync', sync: ui.syncEditor });
+  });
+
+  element<HTMLInputElement>('changed-only').addEventListener('change', (event) => {
+    ui.changedOnly = (event.target as HTMLInputElement).checked;
+    applyView(false);
+  });
+
   document.addEventListener('click', (event) => {
     const menu = element<HTMLDivElement>('node-menu');
     if (!menu.hidden && !menu.contains(event.target as Node)) {
@@ -3444,9 +3816,52 @@ function wireControls(): void {
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') {
+    const typing = event.target instanceof HTMLElement
+      && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName);
+
+    // Back and forward work wherever the reader is, because a view change is never text input (FR-032).
+    if (event.altKey && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      goBack();
       return;
     }
+    if (event.altKey && event.key === 'ArrowRight') {
+      event.preventDefault();
+      goForward();
+      return;
+    }
+
+    if (event.key !== 'Escape') {
+      // Arrow traversal asks for a selected type and a canvas that is not being typed into (FR-033, FR-034).
+      if (!typing && model && selectedId && cy && !cy.destroyed()) {
+        const direction = {
+          ArrowDown: 'down',
+          ArrowUp: 'up',
+          ArrowLeft: 'left',
+          ArrowRight: 'right',
+        }[event.key] as 'down' | 'up' | 'left' | 'right' | undefined;
+        if (direction) {
+          event.preventDefault();
+          const next = travelTarget(direction, selectedId, model.edges);
+          if (next) {
+            showSelected(next);
+          }
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          revealSelected();
+          return;
+        }
+        if (event.key === ' ') {
+          event.preventDefault();
+          element<HTMLButtonElement>('toggle-panel').click();
+          return;
+        }
+      }
+      return;
+    }
+
     if (regionArmed) {
       setRegionArmed(false);
       return;
@@ -3469,11 +3884,31 @@ function wireControls(): void {
       setLegend(false);
       return;
     }
+    // A highlighted path clears before the focus does, so one Escape undoes one thing (FR-028).
+    if (ui.pathScope || ui.pathFrom) {
+      ui.pathScope = null;
+      ui.pathFrom = null;
+      ui.pathFromLabel = null;
+      applyView(true);
+      return;
+    }
     if (ui.focus) {
       ui.focus = null;
       applyView(true);
     }
   });
+}
+
+/** Opens the selected type's source at its line, which is what `Enter` does (FR-034). */
+function revealSelected(): void {
+  if (!model || !selectedId) {
+    return;
+  }
+  const node = model.nodes.find((candidate) => candidate.id === selectedId);
+  const at = node?.location;
+  if (at) {
+    vscode.postMessage({ type: 'reveal', file: at.file, line: at.line });
+  }
 }
 
 /* ---------------------------------------------------------------- boot */
@@ -3649,6 +4084,14 @@ window.addEventListener('message', (event: MessageEvent) => {
     percent?: number;
     known?: boolean;
     done?: boolean;
+    /** Paths Git reports as modified (FR-054). */
+    changes?: string[];
+    /** The type the editor cursor moved into (FR-039). */
+    focusType?: { file: string; line: number };
+    /** The source excerpt a details pane asked for (FR-042). */
+    excerpt?: { file: string; line: number; from: number; text: string };
+    /** Whether the workspace already carries a profile file (FR-053). */
+    profileExists?: boolean;
   };
   if (message?.type === 'settings' && message.settings) {
     const next = toUnpackedLayout(message.settings.unpackedLayout);
@@ -3680,6 +4123,10 @@ window.addEventListener('message', (event: MessageEvent) => {
     ui.unpacked.clear();
     selectedId = null;
     lastPositions.clear();
+    // A path belongs to the graph it was found in, so a new analysis clears it (FR-028).
+    ui.pathScope = null;
+    ui.pathFrom = null;
+    ui.pathFromLabel = null;
     populateModules();
     mount();
     indexFindings();
@@ -3687,6 +4134,9 @@ window.addEventListener('message', (event: MessageEvent) => {
     applyView(true);
     renderProblems();
     renderConventionProblems();
+    // The badges and the banner follow every model: a redraw drops the classes they set (FR-051, FR-054).
+    renderChangedBadges();
+    renderProfileBanner();
     if (activeTab === 'conventions') {
       renderConventionsPane();
     }
@@ -3712,6 +4162,27 @@ window.addEventListener('message', (event: MessageEvent) => {
     note.textContent = message.message ?? '';
     details.prepend(note);
     setTimeout(() => note.remove(), 6000);
+  }
+  if (message?.type === 'changes') {
+    ui.changedFiles = new Set((message.changes ?? []).map((file: string) => file.toLowerCase()));
+    renderChangedBadges();
+    if (ui.changedOnly) {
+      applyView(false);
+    }
+  }
+  if (message?.type === 'focusType' && message.focusType) {
+    focusTypeAt(message.focusType.file, message.focusType.line);
+  }
+  if (message?.type === 'excerpt' && message.excerpt) {
+    lastExcerpt = message.excerpt;
+    const node = cy && selectedId ? cy.getElementById(selectedId) : undefined;
+    if (node && node.nonempty()) {
+      showDetails(node as NodeSingular);
+    }
+  }
+  if (message?.type === 'profileState') {
+    profileExists = message.profileExists === true;
+    renderProfileBanner();
   }
   if (message?.type === 'error') {
     setProgress(false);

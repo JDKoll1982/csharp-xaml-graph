@@ -402,9 +402,13 @@ export function renderHtml(context: HtmlContext): string {
       <label class="check"><input id="module-frames" type="checkbox" title="Outline each module's region where it is coherent" />Module frames</label>
       <label class="check"><input id="card-ports" type="checkbox" title="Converge the links between modules onto card ports, drawn as counted trunks" />Card ports</label>
       <label class="check"><input id="island-tray" type="checkbox" title="Collect the groups with an unlinked view into one band" />Unlinked band</label>
+      <label class="check"><input id="sync-editor" type="checkbox" title="Follow the type the editor cursor is in" />Sync with editor</label>
+      <label class="check"><input id="changed-only" type="checkbox" title="Show only the types your working-tree changes touch" />Changed in Git only</label>
     </div>
 
     <div class="row actions">
+      <button id="back" type="button" disabled title="Return to the previous view (Alt+Left)">Back</button>
+      <button id="forward" type="button" disabled title="Go to the next view (Alt+Right)">Forward</button>
       <button id="visibility-open" type="button" aria-expanded="false"
               title="Choose which node layers and edge kinds are visible">Layers &amp; edges</button>
       <button id="legend-open" type="button" title="What the shapes, colours and lines mean">Legend</button>
@@ -457,6 +461,7 @@ export function renderHtml(context: HtmlContext): string {
         <div class="progress-track"><div id="progress-fill"></div></div>
       </div>
       <span id="focus-bar" hidden></span>
+      <div id="profile-banner" hidden></div>
       <span id="stats">analysing…</span>
       <div id="tooltip" hidden role="tooltip"></div>
     </div>

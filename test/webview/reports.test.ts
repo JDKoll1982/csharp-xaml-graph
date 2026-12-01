@@ -197,3 +197,82 @@ describe('the module and matrix reports', () => {
     expect(page).not.toContain('From \\ To');
   });
 });
+
+describe('a conventions report', () => {
+  const violation = {
+    id: 'demo:src/A.cs:3',
+    rule: 'naming.private-field-underscore',
+    category: 'naming' as const,
+    severity: 'high' as const,
+    title: 'Private field is not written _camelCase',
+    detail: 'Private field `count` is not written `_camelCase`.',
+    file: 'src/A.cs',
+    line: 3,
+    nodeId: 'N.A',
+  };
+
+  const withConventions = (conventions: unknown[]): ReportSource => ({
+    model: { ...model, conventionViolations: conventions } as GraphModel,
+    visible: { ...visible, conventions } as unknown as VisibleReport,
+  });
+
+  it('lists the violations as Markdown with the rule, the place and where the rule comes from', () => {
+    const content = buildReport('conventions', 'markdown', withConventions([violation])).content;
+
+    expect(content).toContain('## Violations');
+    expect(content).toContain('src/A.cs');
+    expect(content).toContain('## Where each rule comes from');
+  });
+
+  it('says there are none when the view holds no violation', () => {
+    const content = buildReport('conventions', 'markdown', withConventions([])).content;
+
+    expect(content).toContain('_No convention violations._');
+  });
+});
+
+describe('a suppressed finding in a report', () => {
+  it('stays listed, marked with the reason the repository recorded', () => {
+    const suppressed = {
+      ...finding({
+        id: 'f3',
+        kind: 'cycle' as const,
+        severity: 'low' as const,
+        title: 'Cycle of 2: A and B',
+        detail: 'They point at each other.',
+        nodeIds: ['N.A', 'N.B'],
+        location: { file: 'B.cs', line: 1 },
+      }),
+      suppressed: true,
+      suppressionReason: 'the compositions root builds the page',
+    };
+
+    const content = buildReport('workspace', 'markdown', {
+      model: { ...model, findings: [...model.findings, suppressed] } as GraphModel,
+      visible: { ...visible, findings: [...model.findings, suppressed] } as unknown as VisibleReport,
+    }).content;
+
+    expect(content).toContain('suppressed');
+    expect(content).toContain('the compositions root builds the page');
+  });
+});
+describe('every report kind, in every format', () => {
+  it('builds a named document with content', () => {
+    for (const kind of REPORT_KINDS) {
+      for (const format of REPORT_FORMATS) {
+        const built = report(kind, format);
+        expect(built.fileName.length).toBeGreaterThan(0);
+        expect(built.content.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('describes every kind and format for the picker', () => {
+    for (const kind of REPORT_KINDS) {
+      for (const format of REPORT_FORMATS) {
+        expect(reportHint(kind, format).length).toBeGreaterThan(0);
+        expect(reportFileName(kind, format).length).toBeGreaterThan(0);
+      }
+    }
+  });
+});
