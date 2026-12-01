@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   PROFILE_CONTRACT,
   contractKeys,
@@ -200,8 +200,15 @@ describe('the profile contract as the prompt’s described set', () => {
 });
 
 describe('the profile contract against the published format', () => {
-  const schemaPath = join(
-    process.cwd(), '..', '..', 'specs', '023-extension-repo-profile', 'contracts', 'profile.schema.json',
+  /**
+   * The schema this repository publishes, read from the folder number it actually has.
+   *
+   * It used to name `specs/023-extension-repo-profile`, which never existed here, and the `existsSync`
+   * guard then returned quietly — so the only check comparing the table with the format had been
+   * passing without reading anything.
+   */
+  const SCHEMA_PATH = join(
+    process.cwd(), 'specs', '001-extension-repo-profile', 'contracts', 'profile.schema.json',
   );
 
   /** The property names a JSON-schema document declares, at every depth, following `items` and `$defs`. */
@@ -223,15 +230,36 @@ describe('the profile contract against the published format', () => {
     return into;
   }
 
-  it('matches the schema property for property, in both directions', () => {
-    if (!existsSync(schemaPath)) {
-      // The extension's own suite has to stay green without the specification beside it.
-      return;
+  /**
+   * The keys the published schema declares.
+   *
+   * A schema that is not there is a failure, never a quiet pass: a check that reads nothing proves
+   * nothing, and this is the only guard between the table and the format it claims to describe.
+   */
+  function publishedKeys(path: string): Set<string> {
+    if (!existsSync(path)) {
+      throw new Error(`the published profile format is missing: ${path}`);
     }
-    const declared = declaredNames(JSON.parse(readFileSync(schemaPath, 'utf8')));
+    return declaredNames(JSON.parse(readFileSync(path, 'utf8')));
+  }
+
+  it('reads the schema this repository publishes, at the folder number it has', () => {
+    expect(SCHEMA_PATH).toBe(join(
+      process.cwd(), 'specs', '001-extension-repo-profile', 'contracts', 'profile.schema.json',
+    ));
+    expect(existsSync(SCHEMA_PATH), `${SCHEMA_PATH} is missing`).toBe(true);
+  });
+
+  it('matches the schema property for property, in both directions', () => {
+    const declared = publishedKeys(SCHEMA_PATH);
     const described = new Set(ROWS.map((row) => row.key));
 
     expect([...described].filter((key) => !declared.has(key))).toEqual([]);
     expect([...declared].filter((key) => !described.has(key))).toEqual([]);
+  });
+
+  it('fails, rather than passing, when the schema it reads is absent', () => {
+    expect(() => publishedKeys(join(dirname(SCHEMA_PATH), 'no-such-profile.schema.json')))
+      .toThrow(/the published profile format is missing/);
   });
 });

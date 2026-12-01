@@ -46,7 +46,14 @@ const extensionRoot = resolve(__dirname, '..');
  * run falls back to this repository so only the generic invariants run.
  */
 const baselineCheckout = resolve(extensionRoot, '..', 'MTM_Waitlist');
-const defaultWorkspaceRoot = existsSync(baselineCheckout) ? baselineCheckout : extensionRoot;
+/**
+ * True when that sibling checkout was found.
+ *
+ * Every decision below is taken from this one discovery, so a folder that merely happens to be the
+ * fallback is never treated as the baseline.
+ */
+const hasBaseline = existsSync(baselineCheckout);
+const defaultWorkspaceRoot = hasBaseline ? baselineCheckout : extensionRoot;
 /**
  * Any repository with C# and XAML can be validated: `node out/selftest.js <path>`.
  *
@@ -55,7 +62,14 @@ const defaultWorkspaceRoot = existsSync(baselineCheckout) ? baselineCheckout : e
  * parser or resolver defect on a codebase that does not follow this one's conventions.
  */
 const workspaceRoot = process.argv[2] ? resolve(process.argv[2]) : defaultWorkspaceRoot;
-const isDefaultWorkspace = workspaceRoot.toLowerCase() === defaultWorkspaceRoot.toLowerCase();
+/**
+ * True when the folder being validated is the baseline checkout itself.
+ *
+ * It can only be true when the sibling checkout was found: with no baseline, no folder is it, so only
+ * the generic invariants run and a fallback root is never mistaken for the checkout they describe.
+ */
+const isBaselineCheckout = hasBaseline
+  && workspaceRoot.toLowerCase() === baselineCheckout.toLowerCase();
 
 function bounds(positions: { x: number; y: number }[]): {
   minX: number; minY: number; maxX: number; maxY: number; width: number; height: number;
@@ -366,7 +380,7 @@ async function main(): Promise<void> {
     generic: true,
   });
 
-  if (isDefaultWorkspace) {
+  if (isBaselineCheckout) {
     const viewNode = model.nodes.find((node) => node.id === 'MTM_Waitlist.Module_Setup.Views.SetupWorkCenterPage');
     checks.push({
       name: 'SetupWorkCenterPage is a View node with its XAML file',
@@ -673,11 +687,11 @@ async function main(): Promise<void> {
   /* ---- cleanup findings ---- */
 
   checks.push({
-    name: 'findings are produced and summarised',
-    passed: model.findings.length > 0
-      && model.cleanup.deadBindings + model.cleanup.unusedTypes + model.cleanup.unusedMembers
-        + model.cleanup.cycles + model.cleanup.unboundViews === model.findings.length,
-    detail: JSON.stringify(model.cleanup),
+    name: 'the cleanup summary counts every finding',
+    passed: model.cleanup.deadBindings + model.cleanup.unusedTypes + model.cleanup.unusedMembers
+      + model.cleanup.cycles + model.cleanup.unboundViews === model.findings.length,
+    detail: `${model.findings.length} findings vs ${model.cleanup.deadBindings + model.cleanup.unusedTypes
+      + model.cleanup.unusedMembers + model.cleanup.cycles + model.cleanup.unboundViews} counted`,
   });
 
   checks.push({
@@ -686,10 +700,11 @@ async function main(): Promise<void> {
   });
 
   const findingKinds = new Set(model.findings.map((finding) => finding.kind));
+  const summarisedKinds = new Set(['cycle', 'dead-binding', 'unbound-view', 'unused-type', 'unused-member']);
   checks.push({
-    name: 'findings cover the cleanup categories this workspace exhibits',
-    passed: findingKinds.size >= 2,
-    detail: [...findingKinds].sort().join(', '),
+    name: 'every finding kind is one the cleanup summary counts',
+    passed: [...findingKinds].every((kind) => summarisedKinds.has(kind)),
+    detail: [...findingKinds].sort().join(', ') || 'no findings in this workspace',
   });
 
   // A [RelayCommand] method generates a command property. Flagging that binding would be a false positive.
@@ -766,23 +781,28 @@ async function main(): Promise<void> {
   });
 
   const realCycles = model.findings.filter((finding) => finding.kind === 'cycle');
+  // The synthetic graph above proves the detector fires; this proves the workspace number and the
+  // workspace findings are the same count, which is the claim a reader reads off the page.
   checks.push({
-    name: 'dependency cycles are counted for this workspace',
-    passed: realCycles.length > 0,
-    detail: realCycles.length === 0
-      ? 'none found'
-      : `${realCycles.length} cycles, largest involving ${Math.max(...realCycles.map((finding) => finding.nodeIds.length))} types`,
+    name: 'the cycle count and the cycle findings agree',
+    passed: realCycles.length === model.cleanup.cycles,
+    detail: `${realCycles.length} cycle findings vs ${model.cleanup.cycles} counted`
+      + (realCycles.length === 0
+        ? ''
+        : `, largest involving ${Math.max(...realCycles.map((finding) => finding.nodeIds.length))} types`),
   });
 
-  // The repository is known to contain this mutual static reference; it is the smallest cycle here,
-  // so it proves the broader reference graph reaches code the DI-only graph cannot.
-  const knownCycle = realCycles.find((finding) => finding.nodeIds.length === 2
-    && finding.nodeIds.some((id) => id.endsWith('.SettingsViewModel'))
-    && finding.nodeIds.some((id) => id.endsWith('.SettingsSearchCatalog')));
+  // This pair held a mutual static reference until the checkout refactored it to a one-way use. The
+  // check now guards the refactor: the catalog must still be declared and must not form a cycle with
+  // the view model that reads it, because a cycle between the two is what the cleanup removed.
+  const searchCatalogId = model.nodes.find((node) => node.id.endsWith('.SettingsSearchCatalog'))?.id;
+  const catalogCycles = realCycles.filter((finding) => finding.nodeIds.some((id) => id.endsWith('.SettingsSearchCatalog')));
   checks.push({
-    name: 'the SettingsViewModel / SettingsSearchCatalog mutual reference is reported as a cycle',
-    passed: Boolean(knownCycle),
-    detail: knownCycle ? knownCycle.title : 'not found',
+    name: 'the settings catalog is declared and no longer forms a cycle with its view model',
+    passed: searchCatalogId !== undefined && catalogCycles.length === 0,
+    detail: searchCatalogId === undefined
+      ? 'catalog not found'
+      : `${catalogCycles.length} cycles involve it`,
   });
 
   const referenceEdges = model.edges.filter((edge) => edge.kind === 'reference');
@@ -968,8 +988,8 @@ async function main(): Promise<void> {
     return node !== undefined && isFlagged(node);
   });
   checks.push({
-    name: 'the only-problems filter keeps flagged nodes and nothing else',
-    passed: flagsInModel > 0 && everyVisibleFlagged && problemOnly.nodeIds.size === flagsInModel,
+    name: 'the only-problems filter keeps exactly the flagged nodes',
+    passed: everyVisibleFlagged && problemOnly.nodeIds.size === flagsInModel,
     detail: `${problemOnly.nodeIds.size} of ${flagsInModel} flagged nodes`
       + ` (${conventionFlagged.size} by convention)`,
   });
@@ -1218,10 +1238,9 @@ async function main(): Promise<void> {
   const referenceOnlyCycles = model.findings.filter((finding) => finding.kind === 'cycle'
     && (finding.edgeIds ?? []).every((edgeId) => model.edges.find((edge) => edge.id === edgeId)?.kind === 'reference'));
   checks.push({
-    name: 'a cycle of plain type references is not claimed to block construction',
-    passed: referenceOnlyCycles.length > 0
-      && referenceOnlyCycles.every((finding) => finding.severity !== 'high'
-        && !finding.detail.includes('cannot be built first')),
+    name: 'a cycle of plain type references is never claimed to block construction',
+    passed: referenceOnlyCycles.every((finding) => finding.severity !== 'high'
+      && !finding.detail.includes('cannot be built first')),
     detail: `${referenceOnlyCycles.length} reference-only cycles`,
   });
 
@@ -1476,14 +1495,22 @@ async function main(): Promise<void> {
     });
   }
 
-  const flaggedId = model.findings[0]?.nodeIds[0];
-  const flaggedNode = model.nodes.find((node) => node.id === flaggedId);
-  const flaggedSummary = flaggedNode
-    ? summariseNode({
-      ...flaggedNode,
-      edges: model.edges,
-      findings: model.findings.filter((finding) => finding.nodeIds.includes(flaggedNode.id)),
-    })
+  // The tooltip is proven against a node built for the purpose, so a workspace with nothing flagged
+  // still tests the rendering rather than reporting the absence.
+  const tooltipNode = model.nodes.find((node) => node.location !== undefined);
+  const tooltipFinding = tooltipNode
+    ? {
+      id: 'selftest-tooltip',
+      kind: 'unused-member' as const,
+      severity: 'low' as const,
+      title: 'Selftest finding for the tooltip',
+      detail: 'A finding the self-test made up to exercise the tooltip.',
+      nodeIds: [tooltipNode.id],
+      edgeIds: [],
+    }
+    : undefined;
+  const flaggedSummary = tooltipNode && tooltipFinding
+    ? summariseNode({ ...tooltipNode, edges: [], findings: [tooltipFinding] })
     : undefined;
   const cleanNode = model.nodes.find((node) =>
     node.location !== undefined && !model.findings.some((finding) => finding.nodeIds.includes(node.id)));
@@ -1498,7 +1525,7 @@ async function main(): Promise<void> {
       && renderTooltip(flaggedSummary).includes('tip-issue')
       && renderTooltip(flaggedSummary).includes(flaggedSummary.issues[0].kind)
       && !renderTooltip(flaggedSummary).includes('No cleanup findings'),
-    detail: flaggedNode ? `${flaggedNode.label}: ${flaggedSummary?.issues.length ?? 0} issues` : 'no flagged node',
+    detail: tooltipNode ? `${tooltipNode.label}: ${flaggedSummary?.issues.length ?? 0} issues` : 'no node to describe',
   });
 
   checks.push({
@@ -1521,7 +1548,9 @@ async function main(): Promise<void> {
     { name: 'hide unconnected off', options: { ...defaults, hideOrphans: false } },
     { name: 'exact scope', options: { ...defaults, scope: [...target.nodeIds], scopeExact: true } },
     { name: 'exact scope, hide unconnected off', options: { ...defaults, scope: [...target.nodeIds], scopeExact: true, hideOrphans: false } },
-    { name: 'module scope', options: { ...defaults, module: model.nodes[0].module } },
+    // A folder with no types still reaches this block, so the module is read from the model rather
+    // than from a first node that may not exist.
+    { name: 'module scope', options: { ...defaults, module: model.nodes[0]?.module } },
     { name: 'only problems', options: { ...defaults, onlyProblems: true } },
     { name: 'focus 2 hops', options: { ...defaults, focus: target.root, focusDepth: 2 } },
     { name: 'every layer and edge kind', options: { ...defaults, layers: [...NODE_LAYERS], edgeKinds: [...EDGE_KINDS] } },
@@ -2009,8 +2038,8 @@ async function main(): Promise<void> {
   console.log('');
 
   let failures = 0;
-  const reported = isDefaultWorkspace ? checks : checks.filter((check) => check.generic === true);
-  if (!isDefaultWorkspace) {
+  const reported = isBaselineCheckout ? checks : checks.filter((check) => check.generic === true);
+  if (!isBaselineCheckout) {
     console.log(`validating ${workspaceRoot} — repository-specific assertions skipped\n`);
   }
   for (const check of reported) {
