@@ -148,3 +148,56 @@ describe('discoverEntryPoints: lifecycle, app constructor and background', () =>
     });
   });
 });
+
+describe('discoverEntryPoints: the profile’s entry types', () => {
+  beforeAll(async () => {
+    await initCSharpGrammar(grammarPath);
+  });
+
+  const bootstrapSource = `namespace Sample.Startup
+{
+  public class Bootstrapper
+  {
+    public Bootstrapper() { }
+
+    public void Run() { }
+  }
+
+  public class Helper
+  {
+    public Helper() { }
+  }
+}`;
+
+  it('starts a sequence at the constructor of each type the profile names', () => {
+    const entries = discoverEntryPoints([csharp(bootstrapSource, 'Startup/Bootstrapper.cs')], [], ['Bootstrapper'])
+      .map(summary);
+
+    expect(entries).toContainEqual({
+      type: 'Sample.Startup.Bootstrapper',
+      method: 'ctor',
+      file: 'Startup/Bootstrapper.cs',
+      kind: 'Lifecycle',
+      evidence: 'app-constructor',
+      label: 'Sample.Startup.Bootstrapper.ctor',
+    });
+  });
+
+  it('matches a fully qualified name as well as a simple one', () => {
+    const entries = discoverEntryPoints([csharp(bootstrapSource, 'Startup/Bootstrapper.cs')], [], ['Sample.Startup.Bootstrapper']);
+
+    expect(entries.map((entry) => entry.type)).toContain('Sample.Startup.Bootstrapper');
+  });
+
+  it('leaves a type the profile does not name alone', () => {
+    const entries = discoverEntryPoints([csharp(bootstrapSource, 'Startup/Bootstrapper.cs')], [], ['Bootstrapper']);
+
+    expect(entries.some((entry) => entry.type === 'Sample.Startup.Helper')).toBe(false);
+  });
+
+  it('changes nothing when no entry types are supplied', () => {
+    const entries = discoverEntryPoints([csharp(bootstrapSource, 'Startup/Bootstrapper.cs')], []);
+
+    expect(entries).toEqual([]);
+  });
+});

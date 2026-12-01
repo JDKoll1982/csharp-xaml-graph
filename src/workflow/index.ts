@@ -15,6 +15,8 @@ export interface WorkflowIndexInput {
   parsed: CSharpFile[];
   /** Every parsed XAML file, whose handler names and command bindings prove entry points. */
   xaml: XamlFile[];
+  /** The type names the profile says start the application; each starts a sequence at its ctor. */
+  entryTypes?: Iterable<string>;
 }
 
 /**
@@ -53,7 +55,7 @@ export function buildWorkflowIndex(input: WorkflowIndexInput): WorkflowIndex {
     calls: indexCalls(calls),
     methods,
     typeFiles,
-    entryPoints: discoverEntryPoints(input.parsed, input.xaml),
+    entryPoints: discoverEntryPoints(input.parsed, input.xaml, input.entryTypes),
     files: input.files,
     analysisAt: Date.now(),
   };

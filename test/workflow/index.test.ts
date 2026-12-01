@@ -42,6 +42,53 @@ const SOURCES: Record<string, string> = {
 const parsed = (): CSharpFile[] =>
   Object.entries(SOURCES).map(([file, text]) => parseCSharpFile(file, text, undefined, { collectMethodCalls: true }));
 
+describe('buildWorkflowIndex: the profile’s entry types', () => {
+  const bootstrap: Record<string, string> = {
+    'Startup/Bootstrapper.cs': `namespace App.Startup
+{
+    public class Bootstrapper
+    {
+        public Bootstrapper() { }
+    }
+
+    public class Helper
+    {
+        public Helper() { }
+    }
+}`,
+  };
+
+  const parseBootstrap = (): CSharpFile[] =>
+    Object.entries(bootstrap).map(([file, text]) => parseCSharpFile(file, text, undefined, { collectMethodCalls: true }));
+
+  it('starts a sequence at each type the profile names', () => {
+    const index = buildWorkflowIndex({
+      files: Object.keys(bootstrap),
+      parsed: parseBootstrap(),
+      xaml: [],
+      entryTypes: ['Bootstrapper'],
+    });
+
+    expect(index.entryPoints).toHaveLength(1);
+    expect(index.entryPoints[0]).toMatchObject({
+      type: 'App.Startup.Bootstrapper',
+      method: 'ctor',
+      evidence: 'app-constructor',
+      kind: 'Lifecycle',
+    });
+  });
+
+  it('finds nothing when the input names no entry types', () => {
+    const index = buildWorkflowIndex({
+      files: Object.keys(bootstrap),
+      parsed: parseBootstrap(),
+      xaml: [],
+    });
+
+    expect(index.entryPoints).toEqual([]);
+  });
+});
+
 describe('openSequence', () => {
   it('asks the reader only for the files the sequence touches', async () => {
     const index = buildWorkflowIndex({ files: Object.keys(SOURCES), parsed: parsed(), xaml: [] });

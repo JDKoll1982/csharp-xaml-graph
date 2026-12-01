@@ -9,7 +9,9 @@ import type { EntryPoint } from './model';
  * The rules are the ones the spec pins (FR-003, FR-005): a XAML handler names a code-behind method,
  * a XAML binding whose path ends in `Command` is a command, a lifecycle method is a required
  * framework override, an `App` constructor and a hosted service's `StartAsync` both start a sequence.
- * Nothing is invented: a handler whose code-behind type does not declare that method is skipped.
+ * A type the profile names under `findings.entryPoints` starts one at its constructor as well, so the
+ * graph and the workflow view agree on what begins the application. Nothing is invented: a handler
+ * whose code-behind type does not declare that method is skipped.
  */
 
 /** The required framework overrides that start a sequence (FR-003). */
@@ -43,8 +45,13 @@ function commandNameOf(binding: { path: string[] }): string | undefined {
   return last && last.endsWith('Command') ? last : undefined;
 }
 
-export function discoverEntryPoints(csharp: CSharpFile[], xaml: XamlFile[]): EntryPoint[] {
+export function discoverEntryPoints(
+  csharp: CSharpFile[],
+  xaml: XamlFile[],
+  entryTypes: Iterable<string> = [],
+): EntryPoint[] {
   const out: EntryPoint[] = [];
+  const namedEntryTypes = new Set(entryTypes);
 
   // Index every declared type by its full name, keeping partial declarations from several files.
   const typesByName = new Map<string, { file: string; decl: TypeDecl }[]>();
@@ -125,7 +132,10 @@ export function discoverEntryPoints(csharp: CSharpFile[], xaml: XamlFile[]): Ent
         }
       }
 
-      const appCtor = decl.name === 'App' || decl.bases.some(isApplicationBase)
+      // A type the profile names as an entry point starts a sequence at its constructor, exactly as
+      // `App` does: that list is what the graph already reads as "the application starts here".
+      const namedEntry = namedEntryTypes.has(decl.name) || namedEntryTypes.has(decl.fullName);
+      const appCtor = namedEntry || decl.name === 'App' || decl.bases.some(isApplicationBase)
         ? decl.constructors[0]
         : undefined;
       if (appCtor) {

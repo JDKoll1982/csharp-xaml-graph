@@ -224,6 +224,8 @@ type ProgressReport = (phase: string, completed: number, total: number) => void;
 interface WorkflowSources {
   files: string[];
   xaml: XamlFile[];
+  /** The type names the profile (or the built-in conventions) say start the application. */
+  entryTypes: string[];
 }
 
 async function buildModel(
@@ -268,6 +270,9 @@ async function buildModel(
     sources: {
       files: [...csharp.map((input) => input.path), ...xaml.map((input) => input.path)],
       xaml: xaml.map((input) => parseXamlFile(input.path, input.text)),
+      // The workflow pass shares the graph's reading of what starts the application, so a profile
+      // that names an entry type places that type's constructor in both views.
+      entryTypes: [...conventions.entryPoints],
     },
   };
 }
@@ -355,7 +360,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const { model, sources } = await buildModel(context, onProgress, (file) => parsed.push(file));
       // Applied on every analysis, so a reason from the compatibility gate survives a re-analyse.
       applyNotes(model);
-      workflowInput = { files: sources.files, parsed, xaml: sources.xaml };
+      workflowInput = { files: sources.files, parsed, xaml: sources.xaml, entryTypes: sources.entryTypes };
       workflowIndex = undefined;
       workflowProjectText = collectProjectFiles(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '')
         .map((file) => file.text)
