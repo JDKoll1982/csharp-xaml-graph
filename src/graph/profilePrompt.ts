@@ -1,6 +1,6 @@
 import type { ProfileEvidence } from './model';
-import { PROFILE_FILE_NAME, formatProfile, type RepositoryProfile } from './profile';
-import { renderContract } from './profileContract';
+import { PROFILE_FILE_NAME, type RepositoryProfile } from './profile';
+import { PROFILE_REFERENCES, type ProfileReferences } from './profileResources';
 
 /**
  * The two prompts the extension hands to VS Code's chat.
@@ -9,6 +9,10 @@ import { renderContract } from './profileContract';
  * already saw — so a question can be answered by looking at code the developer recognises. Every
  * question comes before any proposed answer: the point of the conversation is that the developer
  * tells the extension what its conventions are, not that a model guesses and is corrected.
+ *
+ * Neither prompt repeats the profile format. The key contract, the reply shape and the rules for
+ * answering live in reference files the extension writes into the workspace, and every prompt links
+ * to them, so a format change is one edit rather than three copies that can disagree.
  */
 
 /** At most two example names per signal, so a question stays a line rather than a list. */
@@ -51,46 +55,22 @@ export function nothingToProfile(folderName: string): string {
     + 'the setup again.';
 }
 
-/** The shape the reply should take. It is a format, not an answer, so it comes after the questions. */
-const REPLY_SHAPE = `${JSON.stringify({
-  version: 1,
-  repository: '<the folder name>',
-  layers: {
-    rules: [
-      { layer: 'service', nameSuffixes: ['Handler'], namespaceSegments: ['Services'] },
-      { layer: 'viewmodel', nameSuffixes: ['Screen'] },
-    ],
-    default: 'model',
-  },
-  links: {
-    genericPairCalls: ['Configure'],
-    typeofPairCalls: ['RegisterRoute'],
-    dependencyPropertyCall: ['Register', 'RegisterAttached'],
-    addCallPattern: '^Add[A-Z]',
-    serviceLocator: ['GetService'],
-    dataContextCasts: ['is', 'as'],
-  },
-  findings: {
-    entryPoints: ['App', 'Program'],
-    transparentBases: ['Page', 'UserControl'],
-    generatedMembers: [{ attribute: 'RelayCommand', on: 'method', form: 'commandSuffix' }],
-  },
-  files: { include: ['**/*.cs', '**/*.xaml'], exclude: ['**/obj/**'] },
-}, null, 2)}`;
-
 /**
- * The whole format, printed in both prompts before anything is asked.
+ * The files both prompts point at, instead of pasting the format into the conversation.
  *
- * One call serves both prompts so the create and the refresh conversation cannot describe the format
- * differently, and so no accepted key is ever left for the assistant to infer (FR-023, FR-024).
+ * The format — every accepted key, the reply shape, and the rules for answering — is written into
+ * the workspace by the extension, so the prompt carries only this repository's questions and the
+ * evidence behind them.
  */
-function contractBlock(): string[] {
+function referenceBlock(references: ProfileReferences): string[] {
   return [
-    'Every key the profile accepts is described below: what it means, the shape of its value, whether',
-    'it is required, and what the extension does when it is absent. Do not write a key this list does',
-    'not name, and do not rename or re-nest one of these.',
-    '',
-    renderContract(),
+    'Read these files before you answer. They are in this workspace and hold the format, so nothing',
+    'here repeats it:',
+    `- ${references.instructions}: every key the profile accepts — what it means, the shape of its`,
+    '  value, whether it is required, and what the extension does when it is absent. Do not write a',
+    '  key that file does not name, and do not rename or re-nest one of these.',
+    `- ${references.prompt}: the shape a reply must take.`,
+    `- ${references.skill}: how to answer, including the additions-only rule an update follows.`,
   ];
 }
 
@@ -99,9 +79,13 @@ function contractBlock(): string[] {
  *
  * One question per part of the profile — what marks a service, what marks a view model, how a type
  * gets registered, what starts the application, which files matter — each quoting the evidence the
- * analysis found, followed by the shape the answer should arrive in.
+ * analysis found, followed by the reference files that hold the format and the reply shape.
  */
-export function buildSetupPrompt(evidence: ProfileEvidence, folderName: string): string {
+export function buildSetupPrompt(
+  evidence: ProfileEvidence,
+  folderName: string,
+  references: ProfileReferences = PROFILE_REFERENCES,
+): string {
   if (evidence.csharpFiles + evidence.xamlFiles === 0) {
     return nothingToProfile(folderName);
   }
@@ -112,8 +96,10 @@ export function buildSetupPrompt(evidence: ProfileEvidence, folderName: string):
     `The file ${PROFILE_FILE_NAME} goes at the root of that folder and is committed with the code. It`,
     'records the C#/XAML conventions this repository follows, so the dependency graph places types and',
     'draws registration links by what this repository actually does rather than by a built-in guess.',
+    'The Logic Workflows view reads it too: a type named under findings.entryPoints starts a sequence',
+    'at its constructor.',
     '',
-    ...contractBlock(),
+    ...referenceBlock(references),
     '',
     'Answer the questions below before proposing anything. Each quotes what the analysis already saw',
     'in this repository, so answer from that evidence. If a question cannot be answered from the code',
@@ -141,25 +127,23 @@ export function buildSetupPrompt(evidence: ProfileEvidence, folderName: string):
     `   Base types declared here: ${quotePlain(evidence.baseTypes)}`,
     `   Attributes on methods: ${quotePlain(evidence.methodAttributes)}`,
     `   Attributes on fields: ${quotePlain(evidence.fieldAttributes)}`,
-    '   Which base types are framework types that declare no application members, and which',
-    '   attributes make the compiler generate a member a binding may name?',
+    '   Name every type that begins work when the application starts: each one also starts a Logic',
+    '   Workflows sequence at its constructor. Then say which base types are framework types that',
+    '   declare no application members, and which attributes make the compiler generate a member a',
+    '   binding may name.',
     '',
     '5. Which files should the analysis read?',
     '   State any folder that holds generated, vendored or sample code which should stay out.',
     `   XAML root elements seen: ${quotePlain(evidence.xamlRootTags.map((tag) => `${tag.tag} (${tag.files})`))}`,
     '',
-    'Reply with one JSON object only, in this shape. Leave out every key you are not sure about:',
-    '',
-    '```json',
-    REPLY_SHAPE,
-    '```',
+    `Reply with one JSON object only, in the shape given in ${references.prompt}, and nothing else.`,
   ].join('\n');
 }
 
 /**
  * The refresh prompt for a repository that already has a profile.
  *
- * It carries the profile as written, names the parts of the format it does not cover, and asks for
+ * It names the profile on disk, states which parts of the format it does not cover, and asks for
  * conventions the code has gained since. Additions only: a declaration the profile already holds is
  * kept, because a refresh that dropped one would quietly change how the graph reads the repository.
  */
@@ -167,6 +151,7 @@ export function buildRefreshPrompt(
   evidence: ProfileEvidence,
   profile: RepositoryProfile,
   folderName: string,
+  references: ProfileReferences = PROFILE_REFERENCES,
 ): string {
   const covered: string[] = [];
   if (profile.layers?.rules?.length) {
@@ -190,7 +175,8 @@ export function buildRefreshPrompt(
     uncovered.push('which calls register or resolve a type');
   }
   if (!profile.findings) {
-    uncovered.push('which types are entry points, which bases are transparent, and which members are '
+    uncovered.push('which types start the application (each name also starts a Logic Workflows '
+      + 'sequence at its constructor), which bases are transparent, and which members are '
       + 'generated');
   }
   if (!profile.files) {
@@ -203,11 +189,9 @@ export function buildRefreshPrompt(
     'It currently declares:',
     ...(covered.length > 0 ? covered.map((entry) => `- ${entry}`) : ['- nothing yet']),
     '',
-    'Here is the profile as it stands:',
-    '',
-    '```json',
-    formatProfile(profile).trimEnd(),
-    '```',
+    `Read the profile as it stands from ${PROFILE_FILE_NAME} at the root of "${folderName}" before`,
+    'proposing anything. That file is what this conversation extends, so quote it rather than this',
+    'message.',
   ];
 
   if (uncovered.length > 0) {
@@ -220,9 +204,7 @@ export function buildRefreshPrompt(
 
   lines.push(
     '',
-    'Before you answer, here is the whole format, so every key you use is one it accepts:',
-    '',
-    ...contractBlock(),
+    ...referenceBlock(references),
     '',
     'Answer from the evidence below before proposing anything:',
     `- Calls seen now: ${quoteCalls(evidence.calls)}`,
@@ -235,8 +217,8 @@ export function buildRefreshPrompt(
     'and propose only the additions. Every declaration already in the file is kept as written, so a',
     'key you leave out stays exactly as it is.',
     '',
-    'Reply with the additions as one JSON object in the same shape as the file above. Include only',
-    'the keys that change or are new.',
+    `Reply with the additions as one JSON object in the shape given in ${references.prompt}. Include`,
+    'only the keys that change or are new.',
   );
 
   return lines.join('\n');

@@ -23,6 +23,7 @@ import {
   type RepositoryProfile,
 } from './graph/profile';
 import { buildRefreshPrompt, buildSetupPrompt, nothingToProfile } from './graph/profilePrompt';
+import { planProfileResources, PROFILE_REFERENCES, type ResourcePlan } from './graph/profileResources';
 import {
   ANALYSIS_FILE_CAP,
   assessCompatibility,
@@ -198,6 +199,44 @@ async function offerPromptByClipboard(prompt: string): Promise<void> {
     'Copilot Chat is not available here. The prompt is on your clipboard; paste it into any assistant,'
     + ' then run Import Profile Reply from the C#/XAML Graph panel.',
   );
+}
+
+/**
+ * Writes the reference files the profile prompts link to, before a prompt is built.
+ *
+ * The prompt names those paths instead of repeating the profile format, so a folder that cannot
+ * receive them is said out loud rather than turned into a prompt that points at nothing.
+ */
+async function ensureProfileResources(folder: vscode.WorkspaceFolder): Promise<void> {
+  const uriOf = (path: string): vscode.Uri => vscode.Uri.joinPath(folder.uri, ...path.split('/'));
+
+  const read = async (path: string): Promise<string | undefined> => {
+    try {
+      const bytes = await vscode.workspace.fs.readFile(uriOf(path));
+      return Buffer.from(bytes).toString('utf8');
+    } catch {
+      return undefined;
+    }
+  };
+
+  let plan: ResourcePlan;
+  try {
+    plan = await planProfileResources(read);
+    for (const file of plan.writes) {
+      const segments = file.path.split('/');
+      const directory = segments.slice(0, -1).join('/');
+      if (directory) {
+        await vscode.workspace.fs.createDirectory(uriOf(directory));
+      }
+      await vscode.workspace.fs.writeFile(uriOf(file.path), Buffer.from(file.content, 'utf8'));
+    }
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    void vscode.window.showWarningMessage(
+      `The profile reference files could not be written (${text}). The profile prompt links to them,`
+      + ' so the assistant may ask you for the format instead.',
+    );
+  }
 }
 
 /** The first fenced block of a reply, or the whole reply when it carries none. */
@@ -664,7 +703,8 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(nothingToProfile(current.name));
       return;
     }
-    const prompt = buildSetupPrompt(evidence, current.name);
+    const prompt = buildSetupPrompt(evidence, current.name, PROFILE_REFERENCES);
+    await ensureProfileResources(current);
     if (!await openChat(prompt)) {
       await offerPromptByClipboard(prompt);
     }
@@ -822,7 +862,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }
 
     const model = await loader(false);
-    const prompt = buildRefreshPrompt(evidenceOf(model), existing.profile, current.name);
+    const prompt = buildRefreshPrompt(evidenceOf(model), existing.profile, current.name, PROFILE_REFERENCES);
+    await ensureProfileResources(current);
     if (!await openChat(prompt)) {
       await offerPromptByClipboard(prompt);
     }

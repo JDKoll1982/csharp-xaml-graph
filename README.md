@@ -241,6 +241,12 @@ Its panel lists every sequence in the repository in three cuts: the folder the s
 it starts (`Command`, `UI event`, `Lifecycle`, `Background`), then the sequence itself. Every branch
 shows its count.
 
+What counts as a start follows the repository's own profile. A XAML handler, a binding whose path
+ends in `Command`, a lifecycle override, an `App` constructor and a hosted service's `StartAsync`
+start a sequence; so does the constructor of any type listed under `findings.entryPoints`, which is
+the same list the dependency graph reads. A repository that starts in a `Bootstrapper` names it once
+and both views agree.
+
 Choosing a sequence draws it top to bottom. Each call into workspace code is a step, followed to the
 end of the workspace and never into framework or package code. Every place the code can go two ways is
 drawn as a fork with both arms labelled: the `if` condition, each `case`, each `catch` with its
@@ -499,7 +505,21 @@ Three commands, all in the **C#/XAML Graph** category, and all three on the pane
 | --- | --- |
 | **Set up Repository Profile** | Opens VS Code's chat with a prepared prompt for this folder. The prompt asks before it proposes anything: what marks a service, what marks a view model, how a type is registered, which types start the application, and which files matter. Each question quotes this repository's own type names, namespaces and calls, so it can be answered from code you can see. |
 | **Import Profile Reply** | Takes the assistant's reply from the clipboard, checks it, and merges it into the file. A reply that would not make a usable profile is refused, nothing is written, and the missing part is named. |
-| **Update Repository Profile** | The **Update profile** button in the graph toolbar runs this. It opens chat with the profile as it stands and asks for conventions the profile does not cover yet. Additions only: every declaration already in the file is kept. |
+| **Update Repository Profile** | The **Update profile** button in the graph toolbar runs this. It opens chat pointing at the profile on disk and asks for conventions the profile does not cover yet. Additions only: every declaration already in the file is kept. |
+
+Neither prompt repeats the profile format. Before the prompt is built, the extension installs three
+reference files beside the repository's code and the prompt links to them instead of pasting the
+contract, the reply shape or a copy of the existing profile into the conversation:
+
+| File | Holds |
+| --- | --- |
+| `.github/instructions/csharp-xaml-graph-profile.instructions.md` | Every key the profile accepts, its shape, whether it is required, and what happens when it is absent. It applies to the profile file, so the rules load beside the file the assistant is writing. |
+| `.github/prompts/csharp-xaml-graph-profile.prompt.md` | The shape a reply must take: one JSON object, keys limited to the accepted format. |
+| `.github/skills/csharp-xaml-graph-profile/SKILL.md` | How to answer: answer from the evidence, leave out what you are unsure of, and propose additions only when the file already exists. |
+
+Each file carries a marker line. A file the extension wrote is refreshed on the next run; a file whose
+marker was removed belongs to the repository and is never overwritten, so a repository that keeps its
+own wording keeps it.
 
 Chat is opened through the workbench command `workbench.action.chat.open` with a partial query, so
 the prompt is placed in the input box and nothing is sent until you press Enter. Where that command
@@ -545,7 +565,7 @@ a `Screens` folder, and whose registrations run through a `Wire<TScreen, TPage>(
 | `layers.rules` | Classification, in order: **the first rule that matches decides**, so precedence is the order you write. A rule matches when every condition it states holds — `kinds`, `nameSuffixes`, `namePrefixes`, `namespaceSegments` (whole segments only), `unlessNameSuffixes`. |
 | `layers.default` | The layer for a type no rule matches. `model` is the built-in value. |
 | `links` | Which calls draw a dependency: `genericPairCalls` (`x.Wire<TA, TB>()`), `typeofPairCalls` (`x.Map(typeof(TA), typeof(TB))`), `dependencyPropertyCall` (`DependencyProperty.Register(...)`, or a list such as `["Register", "RegisterAttached"]`), `addCallPattern` (a regular expression, `^Add[A-Z]` by default), `serviceLocator` (`GetService`, `GetRequiredService`), and `dataContextCasts` (`is`, `as`). |
-| `findings` | `entryPoints` (never reported unused), `transparentBases` (bases that add no bindable member), and `generatedMembers` (an attribute plus the naming form it produces: `commandSuffix` for `Foo` → `FooCommand`, `pascalCaseWithoutPrefix` for `_foo` → `Foo`). |
+| `findings` | `entryPoints` (never reported unused, and each named type also starts a Logic Workflows sequence at its constructor), `transparentBases` (bases that add no bindable member), and `generatedMembers` (an attribute plus the naming form it produces: `commandSuffix` for `Foo` → `FooCommand`, `pascalCaseWithoutPrefix` for `_foo` → `Foo`). |
 | `files` | `include` and `exclude` globs. An explicit `csharpXamlGraph.include` or `csharpXamlGraph.exclude` setting **wins over this section**, one list at a time, because that setting is the escape hatch when a profile is wrong. |
 
 ### What a broken profile costs
@@ -599,7 +619,7 @@ inside the checkout it is given.
 | Invocation | What it does | Writes | Exits |
 | --- | --- | --- | --- |
 | `<checkout> --inspect [--json]` | Prints the structure facts and the convention evidence a profile author needs: name suffixes and prefixes with examples, namespace segments, calls with type arguments, base types, attributes and XAML root tags. `--json` prints one object instead of sections. | nothing | 0 read, 2 not listable |
-| `<checkout> --prompt` | Prints the setup prompt the **Set up Repository Profile** command would put in chat, contract first, quoting the same evidence `--inspect` prints. | nothing | 0 |
+| `<checkout> --prompt` | Installs the reference files the prompt links to, then prints the setup prompt the **Set up Repository Profile** command would put in chat, quoting the same evidence `--inspect` prints. | the three `.github/` reference files | 0 |
 | `<checkout> --check <reply> [--record-attempt]` | Parses a profile reply with the import command's parser and prints one line per problem. With `--record-attempt`, appends a hash and the problems to `results/<slug>.attempts.json`, so a first reply that carried a problem is recorded rather than quietly retried. | nothing, or the attempts record | 0 accepted, 1 refused |
 | `<checkout> --compatibility` | Prints the verdict, its facts, and each structure it cannot handle with its evidence. | nothing | 0 compatible, 3 incompatible, 2 unknown |
 | `<checkout> --request` | The yes answer. On an incompatible checkout, writes the request file described above and prints its path; on a compatible one it writes nothing and says so. | the request file, only when incompatible | 0, or 2 when no verdict was reached |

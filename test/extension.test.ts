@@ -599,8 +599,44 @@ describe('creating and importing a profile', () => {
     expect(request.isPartialQuery).toBe(true);
     expect(request.query).toContain('Questions about "work"');
     expect(request.query).toContain('What marks a service');
-    // Every question comes before the shape of the reply.
-    expect(request.query.indexOf('What marks a service')).toBeLessThan(request.query.indexOf('"version": 1'));
+    // Every question comes before the pointer to the file that carries the reply shape.
+    expect(request.query.indexOf('What marks a service'))
+      .toBeLessThan(request.query.indexOf('Reply with one JSON object only'));
+  });
+
+  it('installs the reference files and links them instead of pasting the format', async () => {
+    workspaceWith({ 'A/Thing.cs': 'namespace N { public class Thing { } }' });
+    state.availableCommands = ['workbench.action.chat.open'];
+    activate(makeContext(extensionRoot) as never);
+    await run('csharpXamlGraph.profile.initialize');
+    await flush();
+
+    const written = state.writtenFiles.map((file) => file.path);
+    expect(written).toContain('/work/.github/instructions/csharp-xaml-graph-profile.instructions.md');
+    expect(written).toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(written).toContain('/work/.github/skills/csharp-xaml-graph-profile/SKILL.md');
+
+    const chat = state.executedCommands.find((entry) => entry.command === 'workbench.action.chat.open');
+    const query = (chat!.args[0] as { query: string }).query;
+    expect(query).toContain('.github/instructions/csharp-xaml-graph-profile.instructions.md');
+    expect(query).toContain('.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(query).toContain('.github/skills/csharp-xaml-graph-profile/SKILL.md');
+    // The format itself is not repeated in the conversation.
+    expect(query).not.toContain('```');
+    expect(query).not.toContain('- layers.rules[] (');
+  });
+
+  it('leaves a reference file the reader edited alone when setting up again', async () => {
+    workspaceWith({ 'A/Thing.cs': 'namespace N { public class Thing { } }' });
+    state.fileContents['/work/.github/prompts/csharp-xaml-graph-profile.prompt.md'] = '# our own wording\n';
+    state.availableCommands = ['workbench.action.chat.open'];
+    activate(makeContext(extensionRoot) as never);
+    await run('csharpXamlGraph.profile.initialize');
+    await flush();
+
+    const written = state.writtenFiles.map((file) => file.path);
+    expect(written).not.toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(written).toContain('/work/.github/instructions/csharp-xaml-graph-profile.instructions.md');
   });
 
   it('puts the prompt on the clipboard when the chat command is absent', async () => {
@@ -624,6 +660,29 @@ describe('creating and importing a profile', () => {
     await run('csharpXamlGraph.profile.initialize');
 
     expect(state.clipboard.at(-1)).toContain('What marks a service');
+  });
+
+  it('offers the update prompt with links, not a pasted copy of the profile', async () => {
+    workspaceWith({
+      [PROFILE]: JSON.stringify({ version: 1, layers: { rules: [{ layer: 'service', nameSuffixes: ['Handler'] }] } }),
+      'A/Thing.cs': 'namespace N { public class Thing { } }',
+    });
+    state.availableCommands = ['workbench.action.chat.open'];
+    activate(makeContext(extensionRoot) as never);
+    await run('csharpXamlGraph.profile.refresh');
+    await flush();
+
+    const chat = state.executedCommands.find((entry) => entry.command === 'workbench.action.chat.open');
+    expect(chat).toBeDefined();
+    const query = (chat!.args[0] as { query: string }).query;
+
+    expect(query).toContain('Read the profile as it stands');
+    // The file is read by the assistant, not quoted into the conversation.
+    expect(query).not.toContain('```');
+    expect(query).not.toContain('"nameSuffixes": ["Handler"]');
+    expect(query).toContain('.github/instructions/csharp-xaml-graph-profile.instructions.md');
+    expect(state.writtenFiles.map((file) => file.path))
+      .toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
   });
 
   it('says there is nothing to profile when the folder has no C# or XAML', async () => {

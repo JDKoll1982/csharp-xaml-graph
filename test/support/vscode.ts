@@ -88,6 +88,7 @@ export const state = {
   updateError: undefined as Error | undefined,
   fileContents: {} as Record<string, string>,
   writtenFiles: [] as { path: string; text: string }[],
+  createdDirectories: [] as string[],
   fileStats: {} as Record<string, number>,
   findFilesResult: [] as Uri[],
   findFilesCalls: [] as { include: unknown; exclude: unknown; max: number }[],
@@ -130,6 +131,7 @@ export function resetVscodeState(): void {
   state.updateError = undefined;
   state.fileContents = {};
   state.writtenFiles = [];
+  state.createdDirectories = [];
   state.fileStats = {};
   state.findFilesResult = [];
   state.findFilesCalls = [];
@@ -405,6 +407,9 @@ export const workspace = {
     },
     async writeFile(uri: Uri, content: Uint8Array): Promise<void> {
       state.writtenFiles.push({ path: uri.path, text: Buffer.from(content).toString('utf8') });
+    },
+    async createDirectory(uri: Uri): Promise<void> {
+      state.createdDirectories.push(uri.path);
     },
     async stat(uri: Uri): Promise<{ size: number; type: number }> {
       const size = state.fileStats[uri.path];

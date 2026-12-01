@@ -26,6 +26,7 @@ import {
   type RepositoryProfile,
 } from './graph/profile';
 import { buildSetupPrompt } from './graph/profilePrompt';
+import { installProfileResources, PROFILE_REFERENCES } from './graph/profileResources';
 import { BUILT_IN_SELECTION, type FileSelection } from './graph/files';
 import { ANALYSIS_FILE_CAP, assessCompatibility, buildUpdateRequest, slugFor, type CompatibilityVerdict } from './graph/compatibility';
 import { collectProjectFiles, collectSources, inspectFolder, type Inspection } from './graph/inspect';
@@ -524,7 +525,13 @@ async function runExpected(root: string, target: string): Promise<number> {
  */
 async function runPrompt(root: string): Promise<number> {
   const model = await analyse(root, readProfile(root)?.profile);
-  process.stdout.write(`${buildSetupPrompt(evidenceOf(model), basename(root))}\n`);
+  // The prompt links to the reference files rather than repeating the format, so this run writes
+  // them where the checkout can serve them, exactly as the command does before it opens chat.
+  const installed = installProfileResources(resolve(root));
+  if (installed.error) {
+    process.stdout.write(`${installed.error.path}: ${installed.error.message}\n`);
+  }
+  process.stdout.write(`${buildSetupPrompt(evidenceOf(model), basename(root), PROFILE_REFERENCES)}\n`);
   return 0;
 }
 
