@@ -715,6 +715,22 @@ Two integrations keep it inside the spec-kit pipeline:
 `copilot skill list` should show `brainstorm` under Project skills, and `specify workflow info speckit`
 should list `brainstorm-choice [gate]` and `brainstorm [if]` ahead of `specify`.
 
+## Subagent provider hook
+
+[`.github/hooks/deepseek-subagents.json`](.github/hooks/deepseek-subagents.json) keeps every subagent
+in this workspace on the `Vizards.deepseek-v4-for-copilot` provider. It contributes two hooks, both
+running `deepseek-subagents.mjs`:
+
+| Event | What it does |
+| --- | --- |
+| `userPromptSubmitted` | Runs on every chat request and adds the rule to the context: subagents run on that provider only, so each `task` call must name it. |
+| `preToolUse` (matcher `task\|agent\|subagent`) | Denies a subagent launch whose `model` is anything else, and denies one that names no model at all, because the runtime would then pick its own default. The reason names the model the caller should have used. |
+
+The provider id is accepted as `Vizards.deepseek-v4-for-copilot`, `vizards/deepseek-v4-for-copilot`
+or unqualified, in any casing, so a call is not refused over how the tool spells it. Every other tool
+passes through untouched, and a payload the script cannot read produces no decision rather than a
+block: a command hook that crashes counts as a denial, so the script always exits 0.
+
 ## Tests
 
 `npm test` runs the suite: 40 files, 1038 tests, Vitest on jsdom. `npm run coverage` adds the v8

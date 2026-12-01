@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "hooks": {
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "node .github/hooks/deepseek-subagents.mjs prompt",
+        "powershell": "& 'node' '.github/hooks/deepseek-subagents.mjs' 'prompt'",
+        "timeoutSec": 10
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "task|agent|subagent|Task|Agent|Subagent",
+        "bash": "node .github/hooks/deepseek-subagents.mjs pretool",
+        "powershell": "& 'node' '.github/hooks/deepseek-subagents.mjs' 'pretool'",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
