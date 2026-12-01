@@ -14,11 +14,15 @@ import {
   WORKFLOW_REPORT_KINDS,
   WORKFLOW_REPORT_TITLE,
 } from '../workflow/export';
+import { PATH_FOCUS } from '../workflow/views/shared';
 import { makeNonce } from './html';
 import {
   armStroke,
   BOUNDARY_STROKE,
   DECISION_STROKE,
+  OVERVIEW_METRICS,
+  OVERVIEW_METRIC_LABEL,
+  PATH_FOCUS_LABEL,
   SEQUENCE_GROUPINGS,
   SEQUENCE_GROUPING_DESCRIPTION,
   SEQUENCE_GROUPING_LABEL,
@@ -26,6 +30,13 @@ import {
   SEQUENCE_LAYOUT_GROUPS,
   SEQUENCE_LAYOUT_LABEL,
   SPINE_STROKE,
+  VIEW_MODES,
+  VIEW_MODE_DESCRIPTION,
+  VIEW_MODE_LABEL,
+  viewModeClass,
+  WORKFLOW_CLASS,
+  WORKFLOW_TABS,
+  WORKFLOW_TAB_LABEL,
   type WorkflowStroke,
 } from './client/workflowStyle';
 
@@ -118,6 +129,64 @@ function layoutOptions(): string {
     .join('\n        ');
 }
 
+/** The view-mode selector: the four ways to read one sequence, `Flow` first (FR-001). */
+function modeOptions(): string {
+  return VIEW_MODES.map((mode) => `<option value="${mode}"`
+    + `${mode === 'flow' ? ' selected' : ''}`
+    + ` title="${VIEW_MODE_DESCRIPTION[mode]}">${VIEW_MODE_LABEL[mode]}</option>`)
+    .join('\n          ');
+}
+
+/** The four view hosts, one per mode, all inside the canvas column (FR-001, FR-002). */
+function viewHosts(): string {
+  return VIEW_MODES.map((mode) => `<div id="mode-${mode}" class="${WORKFLOW_CLASS.view} view-host `
+    + `${viewModeClass(mode)}" role="region" aria-label="${VIEW_MODE_LABEL[mode]} view"`
+    + `${mode === 'flow' ? '' : ' hidden'}>`
+    + `${mode === 'flow' ? '\n        <div id="cy"></div>\n      ' : ''}</div>`)
+    .join('\n      ');
+}
+
+/** The overview strip: one control per figure the Flow view counts (FR-007). */
+function overviewButtons(): string {
+  return OVERVIEW_METRICS.map((metric) => `<button id="overview-${metric}" type="button"`
+    + ` class="overview-metric" aria-pressed="false"`
+    + ` title="Focus the ${OVERVIEW_METRIC_LABEL[metric].toLowerCase()} in every view">`
+    + `${OVERVIEW_METRIC_LABEL[metric]}`
+    + `${metric === 'entry' ? '' : ` <span id="overview-${metric}-value" class="overview-value">0</span>`}`
+    + '</button>')
+    .join('\n        ');
+}
+
+/** The navigation actions, in the order the spec pins their labels (FR-008, FR-012, FR-017). */
+function navigationButtons(): string {
+  return [
+    ['previous-step', 'Previous step', 'Select the previous step in walk order'],
+    ['next-step', 'Next step', 'Select the next step in walk order'],
+    ['next-decision', 'Next decision', 'Select the next recorded decision'],
+    ['next-risk', 'Next risk', 'Select the next step a risk rule flagged'],
+    ['open-source', 'Open source', 'Open the selected record at its exact file and line'],
+    ['show-complete-sequence', 'Show complete sequence', 'Return to the Flow view with this selection'],
+  ].map(([id, label, title]) => `<button id="${id}" type="button" title="${title}">${label}</button>`)
+    .join('\n        ');
+}
+
+/** The Decisions focus choices, each mapped onto the kind preset the Kinds flyout already offers. */
+function focusButtons(): string {
+  return PATH_FOCUS.map((focus) => `<button id="focus-${focus}" type="button"`
+    + ` aria-pressed="${focus === 'all' ? 'true' : 'false'}"`
+    + ` title="Focus ${PATH_FOCUS_LABEL[focus].toLowerCase()} in every view">${PATH_FOCUS_LABEL[focus]}</button>`)
+    .join('\n          ');
+}
+
+/** The Decisions and Risks tabs, each carrying its own count (FR-013). */
+function tabButtons(): string {
+  return WORKFLOW_TABS.map((tab, index) => `<button id="tab-${tab}" type="button" role="tab"`
+    + ` class="workflow-tab" aria-selected="${index === 0 ? 'true' : 'false'}" aria-controls="side"`
+    + ` title="Show the ${WORKFLOW_TAB_LABEL[tab].toLowerCase()} list">${WORKFLOW_TAB_LABEL[tab]}`
+    + ` <span id="tab-${tab}-count" class="tab-count">0</span></button>`)
+    .join('\n        ');
+}
+
 /** The group-by dropdown: off, one frame per file, or one frame per folder. */
 function groupingOptions(): string {
   return SEQUENCE_GROUPINGS.map((grouping) => `<option value="${grouping}"`
@@ -154,6 +223,15 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
 <div id="shell">
 
   <div id="toolbar">
+    <div class="row modes">
+      <label class="field">View<select id="view-mode" title="How to read this sequence">
+          ${modeOptions()}
+      </select></label>
+      <button id="show-all-steps" type="button" title="Expand every group without changing the filters">Show all steps</button>
+    </div>
+    <div id="overview-strip" class="row overview" role="group" aria-label="Overview">
+        ${overviewButtons()}
+    </div>
     <div class="row inputs">
       <input id="search" type="search" placeholder="Filter sequences and steps  (Esc clears)" />
       <label class="field">Layout<select id="layout" title="How the sequence is arranged">
@@ -187,6 +265,12 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
       <button id="export" type="button" aria-expanded="false"
               title="Save the drawing, the decisions or the risks as JSON, CSV or Markdown">Export</button>
       <button id="refresh" type="button" class="primary" title="Re-read the analysed folder">Refresh</button>
+    </div>
+    <div id="navigation" class="row navigation" role="group" aria-label="Navigation">
+        ${navigationButtons()}
+      <span class="focus-group" role="group" aria-label="Path focus">
+          ${focusButtons()}
+      </span>
     </div>
   </div>
 
@@ -242,7 +326,7 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
   <div id="main">
     <div id="tree"></div>
     <div id="canvas">
-      <div id="cy"></div>
+      ${viewHosts()}
       <div id="view-controls" role="group" aria-label="View controls">
         <button id="zoom-region" type="button" aria-pressed="false"
                 title="Drag a box over the canvas to zoom into it">Region zoom</button>
@@ -253,7 +337,12 @@ export function renderWorkflowHtml(context: WorkflowHtmlContext): string {
       <div id="zoom-rect" hidden></div>
       <div id="minimap" hidden role="img" aria-label="Overview of the sequence; click to move the view"></div>
     </div>
-    <div id="side"></div>
+    <div id="side-column">
+      <div id="tabs" class="tab-strip" role="tablist" aria-label="Decisions and risks">
+        ${tabButtons()}
+      </div>
+      <div id="side" role="tabpanel" aria-labelledby="tab-decisions"></div>
+    </div>
   </div>
 
   <div id="status"></div>

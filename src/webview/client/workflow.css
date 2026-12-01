@@ -638,3 +638,375 @@ body {
 .step:hover {
   background: var(--vscode-list-hoverBackground, #2a2d2e);
 }
+
+/* ------------------------------------------------------------------ reading modes */
+
+/* One host per mode inside the canvas column. Only the active host is laid out, so a mode
+   the reader is not looking at costs nothing. */
+.view-host {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--vscode-editor-background, #1e1e1e);
+}
+
+.view-host[hidden] {
+  display: none;
+}
+
+/* The canvas owns its own scrolling and its own absolute children. */
+#mode-flow {
+  overflow: hidden;
+}
+
+/* The mode row and the navigation row carry the pinned actions; both wrap at a narrow width. */
+#toolbar .row.modes,
+#toolbar .row.navigation {
+  flex-wrap: wrap;
+}
+
+#toolbar .focus-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--vscode-panel-border, #333);
+}
+
+#toolbar .row.navigation button[aria-pressed="true"],
+#toolbar .row.modes button[aria-pressed="true"] {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+/* The overview strip: one chip per figure, each a control that focuses what it counts. */
+#overview-strip {
+  gap: 4px 6px;
+  flex-wrap: wrap;
+}
+
+#overview-strip .overview-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+#overview-strip .overview-metric[aria-pressed="true"] {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+#overview-strip .overview-value {
+  font-weight: 600;
+}
+
+#overview-strip .overview-metric.is-empty {
+  opacity: 0.55;
+}
+
+/* The side column carries the tab strip above the list it switches. */
+#side-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--vscode-panel-border, #333);
+  background: var(--vscode-sideBar-background, #252526);
+}
+
+#side-column #side {
+  flex: 1 1 auto;
+  border-left: none;
+}
+
+#shell.details-hidden #side-column {
+  display: none;
+}
+
+.tab-strip {
+  display: flex;
+  gap: 2px;
+  padding: 6px 8px 0;
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+}
+
+.workflow-tab {
+  padding: 3px 10px;
+  color: var(--vscode-descriptionForeground, #999);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.workflow-tab[aria-selected="true"] {
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-editor-background, #1e1e1e);
+  border-color: var(--vscode-panel-border, #333);
+}
+
+.workflow-tab .tab-count {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--vscode-badge-background, #4d4d4d);
+  color: var(--vscode-badge-foreground, #fff);
+  font-size: 10px;
+}
+
+/* The narrow panel: the side column becomes a drawer over the view instead of squeezing it. */
+@media (max-width: 720px) {
+  #main {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  #tree {
+    display: none;
+  }
+
+  #side-column {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(320px, 88vw);
+    z-index: 25;
+    box-shadow: -6px 0 12px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* ------------------------------------------------------------------ mode contents */
+
+/* The Flow group rail sits over the canvas: one card per collapsed group, in walk position. */
+.workflow-rail {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--vscode-editor-background, #1e1e1e) 88%, transparent);
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  max-height: 42%;
+  overflow: auto;
+}
+
+.workflow-rail:empty {
+  display: none;
+}
+
+.workflow-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px;
+  text-align: left;
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-panel-border, #333);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.workflow-group:hover {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.workflow-group.is-selected {
+  border-color: var(--vscode-focusBorder, #007fd4);
+  box-shadow: inset 0 0 0 1px var(--vscode-focusBorder, #007fd4);
+}
+
+.workflow-group .workflow-group-counts {
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 10px;
+}
+
+/* A list mode (Trace, Decisions, Sequence) fills its host and scrolls on its own. */
+.workflow-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 18px;
+  font-size: 12px;
+}
+
+.workflow-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  text-align: left;
+  color: var(--vscode-foreground, #ccc);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.workflow-row:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+.workflow-row:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -2px;
+}
+
+.workflow-row.is-selected {
+  background: var(--vscode-list-activeSelectionBackground, #04395e);
+  color: var(--vscode-list-activeSelectionForeground, #fff);
+}
+
+.workflow-row.is-hidden {
+  opacity: 0.5;
+}
+
+.workflow-index {
+  min-width: 2.4em;
+  color: var(--vscode-descriptionForeground, #999);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.workflow-row.is-selected .workflow-index {
+  color: inherit;
+}
+
+.workflow-badge {
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.workflow-guard {
+  font-style: italic;
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+.workflow-arm {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 18px;
+  border-left: 1px dashed var(--vscode-panel-border, #4d4d4d);
+}
+
+.workflow-segment {
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+.workflow-card {
+  padding: 8px 10px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-panel-border, #333);
+  border-radius: 4px;
+}
+
+.workflow-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--vscode-panel-border, #4d4d4d);
+}
+
+.workflow-message {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.workflow-empty {
+  padding: 12px 2px;
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+/* Non-colour state marks, so the flags survive a monochrome theme (FR-006). */
+.workflow-badge.badge-boundary::before {
+  content: "\2192";
+  margin-right: 3px;
+}
+
+.workflow-badge.badge-unresolved::before {
+  content: "?";
+  margin-right: 3px;
+}
+
+.workflow-badge.badge-repeat::before {
+  content: "\21BB";
+  margin-right: 3px;
+}
+
+.workflow-badge.badge-risk::before {
+  content: "!";
+  margin-right: 3px;
+}
+
+.workflow-badge.badge-handler::before {
+  content: "\21B3";
+  margin-right: 3px;
+}
+
+/* The inspector sits above the tab lists and never scrolls away from the record it describes. */
+#inspector {
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, #333);
+  margin-bottom: 8px;
+}
+
+#inspector .inspector-head {
+  font-weight: 600;
+}
+
+#inspector .inspector-meta,
+#inspector .inspector-note {
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+}
+
+/* A compact kind mark, so a row states what it is without relying on colour (FR-006, FR-009). */
+.workflow-kind {
+  min-width: 1em;
+  color: var(--vscode-descriptionForeground, #999);
+  text-align: center;
+}
+
+.workflow-row.is-selected .workflow-kind {
+  color: inherit;
+}
+
+/* The control that opens an event handler's steps in the outline. */
+.workflow-toggle {
+  margin-left: auto;
+  padding: 0 6px;
+  color: var(--vscode-descriptionForeground, #999);
+  background: transparent;
+  border: 1px solid var(--vscode-panel-border, #4d4d4d);
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.workflow-toggle:hover {
+  color: var(--vscode-foreground, #ccc);
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+/* A row the search matched, marked in every mode the search reaches (FR-024). */
+.workflow-row.match {
+  outline: 1px dashed var(--vscode-editor-findMatchBorder, #007fd4);
+  outline-offset: -1px;
+}

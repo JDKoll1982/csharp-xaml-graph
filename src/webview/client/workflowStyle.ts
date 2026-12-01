@@ -4,6 +4,86 @@
  * One table per concept, read by the canvas, by the page's markup and by the legend, so the legend
  * cannot promise a shape or a line the picture does not draw.
  */
+import type { PathFocus } from '../../workflow/views/shared';
+
+/** The four ways one drawn sequence can be read, in selector order (FR-001). */
+export const VIEW_MODES = ['flow', 'trace', 'decisions', 'sequence'] as const;
+
+export type ViewMode = (typeof VIEW_MODES)[number];
+
+export const VIEW_MODE_LABEL: Record<ViewMode, string> = {
+  flow: 'Flow',
+  trace: 'Trace',
+  decisions: 'Decisions',
+  sequence: 'Sequence',
+};
+
+export const VIEW_MODE_DESCRIPTION: Record<ViewMode, string> = {
+  flow: 'The map: the entry point, collapsible groups and an overview strip. The default.',
+  trace: 'A numbered outline in walk order, with a decision and risk list and an inspector.',
+  decisions: 'Decision points first, each with its arms, so a branch can be followed end to end.',
+  sequence: 'Lanes by declaring type, with a message for each call and the fragments it sits in.',
+};
+
+/** The class one mode's host carries, so a stylesheet can scope a rule to that mode. */
+export function viewModeClass(mode: ViewMode): string {
+  return `workflow-view-${mode}`;
+}
+
+/** The overview figures the Flow view counts and lets a reader click (FR-007). */
+export const OVERVIEW_METRICS = ['entry', 'steps', 'decisions', 'unresolved', 'boundary', 'risks'] as const;
+
+export type OverviewMetric = (typeof OVERVIEW_METRICS)[number];
+
+export const OVERVIEW_METRIC_LABEL: Record<OverviewMetric, string> = {
+  entry: 'Entry point',
+  steps: 'Steps',
+  decisions: 'Decisions',
+  unresolved: 'Unresolved',
+  boundary: 'Boundary',
+  risks: 'Risks',
+};
+
+/** The two side tabs, in the order the strip lists them. */
+export const WORKFLOW_TABS = ['decisions', 'risks'] as const;
+
+export type WorkflowTab = (typeof WORKFLOW_TABS)[number];
+
+export const WORKFLOW_TAB_LABEL: Record<WorkflowTab, string> = {
+  decisions: 'Decisions',
+  risks: 'Risks',
+};
+
+/** The pinned path focus labels the Decisions view offers, spelled exactly as the spec pins them. */
+export const PATH_FOCUS_LABEL: Record<PathFocus, string> = {
+  all: 'All paths',
+  risk: 'Risk paths',
+  unresolved: 'Unresolved or boundary',
+  clean: 'Clean path',
+};
+
+/**
+ * The class names all four renderers share, so one record, one state and one empty view look the
+ * same whichever mode draws them.
+ */
+export const WORKFLOW_CLASS = {
+  view: 'workflow-view',
+  row: 'workflow-row',
+  card: 'workflow-card',
+  group: 'workflow-group',
+  index: 'workflow-index',
+  badge: 'workflow-badge',
+  guard: 'workflow-guard',
+  arm: 'workflow-arm',
+  segment: 'workflow-segment',
+  lane: 'workflow-lane',
+  message: 'workflow-message',
+  selected: 'is-selected',
+  hidden: 'is-hidden',
+  muted: 'muted',
+  empty: 'workflow-empty',
+} as const;
+
 
 /** The layouts the sequence canvas offers, in dropdown order. */
 export const SEQUENCE_LAYOUTS = ['layered-tb', 'layered-lr', 'force', 'radial', 'grid', 'circle'] as const;
