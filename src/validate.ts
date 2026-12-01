@@ -2,9 +2,10 @@
  * The headless validation command.
  *
  * `out/validate.js` analyses a checkout given its path and judges the result without an editor open
- * and without a dependency of its own. Every mode prints plain lines in a fixed order, none of them
- * waits for input, and none of them writes inside the checkout it was given, so the same run serves a
- * person reading the output and a script grepping it.
+ * and without a dependency of its own. Every mode prints plain lines in a fixed order and none of them
+ * waits for input, so the same run serves a person reading the output and a script grepping it. The
+ * analysis writes nothing inside the checkout it was given: `--install-resources` is the one mode that
+ * creates files there, and only under the folder named by its argument.
  *
  * The pure half — what a run measured, and how it compares with a record — lives in
  * `graph/validation.ts`. This file is the part that touches a disk.
@@ -66,9 +67,20 @@ const SPEC_FOLDER = join(extensionRoot, 'specs', '001-extension-repo-profile');
 /** A high node cap: the measurement is of the whole checkout, so nothing may be trimmed away. */
 const NODE_CAP = 40000;
 
+/**
+ * What a result records as its profile when the checkout declares none.
+ *
+ * The published result schema requires `profile.sha256` to be 64 hex characters, so a folder with no
+ * profile records the hash of the empty document rather than a sentence in a hash field. The wording
+ * a person reads goes to stdout instead, and the digest is the honest answer to "what bytes were read".
+ */
+const BUILT_IN_CONVENTIONS = 'built-in conventions';
+
 /* ------------------------------------------------------------------ invocation */
 
-type Mode = 'none' | 'inspect' | 'prompt' | 'check' | 'compatibility' | 'request' | 'expected' | 'record' | 'compare';
+type Mode =
+  | 'none' | 'inspect' | 'prompt' | 'install-resources' | 'check' | 'compatibility' | 'request'
+  | 'expected' | 'record' | 'compare';
 
 interface Invocation {
   /** The checkout this run is about. */
@@ -112,6 +124,10 @@ function parseInvocation(argv: string[]): Invocation {
     }
     if (argument === '--prompt') {
       invocation.mode = 'prompt';
+      continue;
+    }
+    if (argument === '--install-resources') {
+      invocation.mode = 'install-resources';
       continue;
     }
     if (argument === '--compatibility') {
@@ -173,6 +189,7 @@ function usage(): void {
   console.log('usage:');
   console.log('  node out/validate.js <checkout> --inspect [--json]');
   console.log('  node out/validate.js <checkout> --prompt');
+  console.log('  node out/validate.js <checkout> --install-resources');
   console.log('  node out/validate.js <checkout> --check <reply-file> [--record-attempt]');
   console.log('  node out/validate.js <checkout> --compatibility');
   console.log('  node out/validate.js <checkout> --request');
@@ -522,16 +539,41 @@ async function runExpected(root: string, target: string): Promise<number> {
  * its own service-locator names must see the calls it actually makes, or the evidence it is shown is
  * about a different reading of itself. With no profile this is the built-in reading, which is the case
  * the prompt exists for.
+ *
+ * It writes nothing: the prompt already names the reference files by their workspace-relative paths,
+ * and `--install-resources` is what creates them. A run nobody asked to write leaves the folder it
+ * read exactly as it found it.
  */
 async function runPrompt(root: string): Promise<number> {
   const model = await analyse(root, readProfile(root)?.profile);
-  // The prompt links to the reference files rather than repeating the format, so this run writes
-  // them where the checkout can serve them, exactly as the command does before it opens chat.
-  const installed = installProfileResources(resolve(root));
-  if (installed.error) {
-    process.stdout.write(`${installed.error.path}: ${installed.error.message}\n`);
-  }
   process.stdout.write(`${buildSetupPrompt(evidenceOf(model), basename(root), PROFILE_REFERENCES)}\n`);
+  return 0;
+}
+
+/**
+ * `--install-resources`: the one mode that writes into the folder it is given.
+ *
+ * The profile prompts link to these files instead of repeating the format, so a caller that wants the
+ * links to resolve asks for them here. A file the extension did not generate belongs to the
+ * repository and is reported, never replaced.
+ */
+function runInstallResources(root: string): number {
+  const target = resolve(root);
+  const installed = installProfileResources(target);
+  if (installed.error) {
+    console.log(`install: ${installed.error.path}: ${installed.error.message}`);
+    return 2;
+  }
+  console.log(`install: ${target}`);
+  for (const path of installed.written) {
+    console.log(`wrote: ${path}`);
+  }
+  for (const path of installed.unchanged) {
+    console.log(`unchanged: ${path}`);
+  }
+  for (const path of installed.owned) {
+    console.log(`owned: ${path}`);
+  }
   return 0;
 }
 
@@ -684,9 +726,11 @@ function runRequest(root: string): number {
 /**
  * `--record`: measure one checkout against its record and write what was measured.
  *
- * Nothing here can produce a pass it did not observe. A missing profile or a throwing analysis exits
- * 2 and writes no result, so a checkout that has moved is recorded as not run rather than as a pass,
- * and `import` passes on one thing only: exactly one recorded attempt, clean.
+ * Nothing here can produce a pass it did not observe. A folder with no profile is measured by the
+ * built-in conventions — the same reading every other mode falls back to — and the result says so
+ * rather than the run stopping before one exists; a profile that is present but cannot be read still
+ * exits 2 and writes no result, so a checkout that has moved is recorded as not run rather than as a
+ * pass, and `import` passes on one thing only: exactly one recorded attempt, clean.
  *
  * A record that does not exist yet is **written from this checkout** and the run still exits 2 without
  * a result. That is the bootstrap a CI job needs — the harness can produce the baseline it is meant to
@@ -697,10 +741,20 @@ async function runRecord(root: string, expectedPath: string, resultPath: string)
   const slug = slugFor(basename(root));
 
   const profileFile = readProfile(root);
-  if (!profileFile || !profileFile.profile) {
+  if (!profileFile) {
+    console.log(`profile: built-in conventions (no ${PROFILE_FILE_NAME} in ${slug})`);
+  } else if (!profileFile.profile) {
     console.log(`profile: ${PROFILE_FILE_NAME} could not be read from ${slug}`);
     return 2;
   }
+  // The result states which profile was in force: the bytes that were read, or the digest of the
+  // empty document when the checkout declares none, which keeps `sha256` a hash the schema accepts.
+  const recordedProfile = {
+    sha256: createHash('sha256')
+      .update(profileFile ? profileFile.text : '', 'utf8')
+      .digest('hex'),
+    problems: profileFile ? profileFile.problems : [],
+  };
 
   const record = readRecord(resolve(expectedPath));
   if (!record) {
@@ -721,7 +775,7 @@ async function runRecord(root: string, expectedPath: string, resultPath: string)
 
   let model: GraphModel;
   try {
-    model = await analyse(root, profileFile.profile);
+    model = await analyse(root, profileFile?.profile);
   } catch (error) {
     console.log(`analysis: ${(error as Error).message}`);
     return 2;
@@ -730,10 +784,7 @@ async function runRecord(root: string, expectedPath: string, resultPath: string)
   const report = compareWithRecord(model, record);
   const result = buildResult(
     slug,
-    {
-      sha256: createHash('sha256').update(profileFile.text, 'utf8').digest('hex'),
-      problems: profileFile.problems,
-    },
+    recordedProfile,
     report,
     importReport(readAttempts(attemptsPath(slug))),
     invariantsFor(root),
@@ -933,6 +984,9 @@ async function main(argv: string[]): Promise<number> {
     }
     if (invocation.mode === 'prompt') {
       return await runPrompt(invocation.root);
+    }
+    if (invocation.mode === 'install-resources') {
+      return runInstallResources(invocation.root);
     }
     if (invocation.mode === 'compatibility') {
       return runCompatibility(invocation.root);

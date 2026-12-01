@@ -114,6 +114,32 @@ node out/validate.js <checkout> --prompt
 Analyses the checkout with no profile, derives the evidence the analysis already gathers, and prints the
 same setup prompt the **Set up Repository Profile** command puts in chat. Exit code 0.
 
+It writes nothing. The prompt names the workspace-relative reference files it points at; producing them
+is `--install-resources`, so a validation run never changes the repository it describes.
+
+## `--install-resources`
+
+```bash
+node out/validate.js <checkout> --install-resources
+```
+
+Writes the three reference files the prompt links to — `.github/instructions/`, `.github/prompts/` and
+`.github/skills/` — under the checkout, creating each folder as needed. This is the one mode that writes
+inside the checkout, and it does so only because a caller asked for it. A file it generated before is
+refreshed; a file whose generated marker was removed belongs to the repository and is left alone.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Every file is written or already current. |
+
+## `--record` without a profile
+
+A checkout that declares no `csharp-xaml-graph.profile.json` is measured by the built-in conventions,
+exactly as `--inspect`, `--prompt` and `--expected` already did. The run prints
+`profile: built-in conventions`, and the result records the digest of the empty document in
+`profile.sha256`, which is what the published result schema requires. A profile that exists but cannot be
+read is still exit 2.
+
 This is the text a fresh-context assistant is given, with the checkout's path. Nothing else is handed
 over: the prompt names the profile file, the questions, and the reply shape.
 
@@ -182,9 +208,10 @@ which may differ in text and still express the same conventions.
 
 - No mode requires `vscode`, an open folder, or a running editor.
 - The only files any mode writes are the `--result` path it was given, the attempts record under
-  `--record-attempt`, and the request file under `--request`. None of them is inside the checkout.
-- `--compatibility` and `--check` without `--record-attempt` write nothing at all, which is what makes
-  them safe to run against a repository whose files must not change.
+  `--record-attempt`, the request file under `--request`, and the reference files under
+  `--install-resources`. Only the last one is inside the checkout, and only when a caller asks for it.
+  - `--compatibility`, `--inspect`, `--prompt` and `--check` without `--record-attempt` write nothing at
+  all, which is what makes them safe to run against a repository whose files must not change.
 - The output is plain lines in a fixed order, so a person can read it and a script can grep it.
 - The result is byte-identical for equivalent runs: no timestamp, no duration, no absolute path, sorted
   lists throughout.
