@@ -190,9 +190,14 @@ describe('the workflow page: the drawing', () => {
     expect(text('side')).toContain('catches everything');
   });
 
-  it('opens the source at a step when the step is tapped', () => {
+  it('selects a step on a single tap and opens its source on a double tap', () => {
     deliver({ type: 'sequence', sequence });
     core().getElementById('step-0').emit('tap');
+
+    expect(posted).not.toHaveBeenCalledWith({ type: 'reveal', file: 'Services/Store.cs', line: 6 });
+    expect(text('inspector')).toContain('Save');
+
+    core().getElementById('step-0').emit('dbltap');
 
     expect(posted).toHaveBeenCalledWith({ type: 'reveal', file: 'Services/Store.cs', line: 6 });
   });
@@ -506,22 +511,22 @@ describe('the workflow page: an event handler expands in place', () => {
     truncated: false,
   };
 
-  it('draws the handler only once its step is chosen, and folds it away again', () => {
+  it('draws the handler only once its card is opened, and folds it away again', () => {
     deliver({ type: 'sequence', sequence: withOn });
     expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(1);
 
-    core().getElementById('step-0').emit('tap');
+    (document.querySelector('.workflow-rail .workflow-group') as HTMLButtonElement).click();
     expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(2);
 
-    core().getElementById('step-0').emit('tap');
+    (document.querySelector('.workflow-rail .workflow-group') as HTMLButtonElement).click();
     expect(core().nodes().filter((node) => !node.hasClass('fork')).length).toBe(1);
   });
 
   it('opens the source for a plain step instead of expanding it', () => {
     deliver({ type: 'sequence', sequence: withOn });
-    core().getElementById('step-0').emit('tap');
+    (document.querySelector('.workflow-rail .workflow-group') as HTMLButtonElement).click();
     posted.mockClear();
-    core().getElementById('step-0-0').emit('tap');
+    core().getElementById('step-0-0').emit('dbltap');
 
     expect(posted).toHaveBeenCalledWith({ type: 'reveal', file: 'Services/Store.cs', line: 6 });
   });
