@@ -33,6 +33,7 @@ const drawn: DrawnSequence = {
   forks: [
     {
       id: 'fork-0',
+      kind: 'if',
       guard: 'flag',
       file: 'src/A.cs',
       line: 20,
@@ -100,9 +101,15 @@ describe('renderRisks', () => {
     const onSelectStep = vi.fn();
     renderRisks(host, drawn, onSelectStep);
 
-    host.querySelector<HTMLLIElement>('li.risk')?.click();
+    host.querySelector<HTMLButtonElement>('button.risk')?.click();
 
     expect(onSelectStep).toHaveBeenCalledWith('step-1');
+  });
+
+  it('says how many spots the current filter hides', () => {
+    renderRisks(host, drawn, () => undefined, 3);
+
+    expect(host.textContent).toContain('3 spots belong to steps the current filter hides');
   });
 });
 

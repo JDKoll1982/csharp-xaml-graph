@@ -27,6 +27,7 @@ const step = (id: string, partial: Partial<DrawnStep> = {}): DrawnStep => ({
 
 const fork = {
   id: 'fork-0',
+  kind: 'if' as const,
   guard: 'flag',
   file: 'src/A.cs',
   line: 20,

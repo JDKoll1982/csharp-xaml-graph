@@ -8,6 +8,7 @@ import {
   type BodyNode,
   type DrawnFork,
   type DrawnForkArm,
+  type DrawnForkKind,
   type DrawnSequence,
   type DrawnStep,
   type EntryPoint,
@@ -182,6 +183,7 @@ async function visitStep(
       label: node.call.name,
       type: 'step',
       method: node.call.name,
+      declaringType: node.call.ownerType,
       file: node.call.file,
       line: node.call.line,
       boundary: false,
@@ -207,6 +209,7 @@ async function visitStep(
     label: node.call.name,
     type: 'step',
     method: node.call.name,
+    declaringType: node.call.ownerType,
     file: node.call.file,
     line: node.call.line,
     boundary: !target && !ambiguous,
@@ -230,7 +233,10 @@ async function visitStep(
   if (depth === 0) {
     walk.drawn.set(targetKey, step.id);
   }
+  const from = walk.steps.length;
   await visitSequence(walk, target, detail.body, byName);
+  // The callee the call actually reached, so a view never has to guess it from walk adjacency.
+  step.calleeStepId = firstStepBetween(walk, from) ?? undefined;
 }
 
 function drawnArm(walk: Walk, arm: Arm, guardLine: number, file: string, index: number): DrawnForkArm {
@@ -244,6 +250,7 @@ function drawnArm(walk: Walk, arm: Arm, guardLine: number, file: string, index: 
 
 async function visitFork(
   walk: Walk,
+  kind: DrawnForkKind,
   guard: string,
   line: number,
   file: string,
@@ -252,6 +259,7 @@ async function visitFork(
 ): Promise<void> {
   const fork: DrawnFork = {
     id: `fork-${walk.forks.length}`,
+    kind,
     guard: guard || `line ${line}`,
     file,
     line,
@@ -282,7 +290,7 @@ async function visitNodes(
     }
 
     if ('guard' in node && 'arms' in node) {
-      await visitFork(walk, node.guard, node.line, fileOf(walk, node), node.arms, byName);
+      await visitFork(walk, node.kind, node.guard, node.line, fileOf(walk, node), node.arms, byName);
       continue;
     }
 
@@ -292,7 +300,7 @@ async function visitNodes(
       if (node.finallyBody) {
         arms.push({ label: 'finally', nodes: node.finallyBody, rejoins: true });
       }
-      await visitFork(walk, 'try', node.line, fileOf(walk, node), arms, byName);
+      await visitFork(walk, 'try', 'try', node.line, fileOf(walk, node), arms, byName);
       continue;
     }
 
@@ -322,6 +330,7 @@ async function visitNodes(
         label: `${node.event} → ${node.handler}`,
         type: 'on',
         method: node.handler,
+        declaringType: chosen?.type,
         file: fileOf(walk, node),
         line: node.line,
         // A handler outside the workspace ends the arm; a workspace handler is drawn when expanded.

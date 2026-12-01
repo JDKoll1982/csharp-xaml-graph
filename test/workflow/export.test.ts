@@ -48,6 +48,7 @@ const sequence: DrawnSequence = {
   ],
   forks: [{
     id: 'fork-0',
+    kind: 'if',
     guard: 'flag',
     file: 'Services/Store.cs',
     line: 7,
@@ -130,6 +131,19 @@ describe('buildWorkflowReport: JSON', () => {
     expect(parsed).toHaveLength(1);
     expect(parsed[0].guard).toBe('flag');
     expect(parsed[0].arms.map((arm) => arm.leadsTo)).toEqual(['Save', 'Notify']);
+  });
+
+  it('leaves the reading fields out, so an export keeps the shape it always had', () => {
+    const withReadingFields = {
+      ...sequence,
+      steps: sequence.steps.map((step) => ({ ...step, declaringType: 'Sample.Store' })),
+    };
+
+    const report = buildWorkflowReport('sequence', 'json', withReadingFields).content;
+    const decisions = buildWorkflowReport('decisions', 'json', withReadingFields).content;
+
+    expect(report).not.toContain('declaringType');
+    expect(decisions).not.toContain('"kind"');
   });
 
   it('writes risks on their own, naming the step each one sits on', () => {

@@ -18,6 +18,7 @@ const step = (id: string, label: string, riskIds: string[] = []): DrawnStep => (
 
 const fork = (id: string, guard: string, targets: (string | null)[]): DrawnFork => ({
   id,
+  kind: 'if',
   guard,
   file: 'src/A.cs',
   line: 20,
