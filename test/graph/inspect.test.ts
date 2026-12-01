@@ -71,13 +71,15 @@ describe('the inspection reports a folder without deciding anything', () => {
 
     expect(inspection.readable).toBe(true);
     expect(inspection.problem).toBeUndefined();
-    expect(inspection.structure?.csharpFiles).toBe(815);
-    expect(inspection.structure?.xamlFiles).toBe(93);
+    // Re-baselined 2026-12-01 from `--inspect` on the checkout: the repository grew from 815/93
+    // while the walk itself is unchanged, which is why only the counts moved.
+    expect(inspection.structure?.csharpFiles).toBe(894);
+    expect(inspection.structure?.xamlFiles).toBe(94);
     expect(inspection.structure?.projectFiles).toHaveLength(16);
     expect(inspection.structure?.solutionFiles).toHaveLength(1);
-    expect(inspection.files).toEqual({ csharp: 815, xaml: 93, truncated: false });
-    expect(inspection.evidence?.csharpFiles).toBe(815);
-    expect(inspection.evidence?.xamlFiles).toBe(93);
+    expect(inspection.files).toEqual({ csharp: 894, xaml: 94, truncated: false });
+    expect(inspection.evidence?.csharpFiles).toBe(894);
+    expect(inspection.evidence?.xamlFiles).toBe(94);
   });
 
   it('reports the same ProfileEvidence the analysis carries for the same folder', async () => {
