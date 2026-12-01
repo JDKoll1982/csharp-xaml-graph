@@ -4,6 +4,8 @@ import type { AnalyzeInput } from './graph/analyze';
 import { analyzeWorkspace } from './graph/analyze';
 import { compileConventions, type CompiledConventions } from './graph/conventions';
 import { collectProjectFiles } from './graph/inspect';
+import { applyExemptions } from './graph/exemptions';
+import { FIXABLE_RULES, quickFixFor } from './graph/quickFix';
 import type { CSharpFile } from './graph/csharp/parser';
 import type { GraphModel, ProfileEvidence } from './graph/model';
 import type { XamlFile } from './graph/xaml/parser';
@@ -49,8 +51,7 @@ import { gatherStructure, writeUpdateRequest } from './structure';
 import { MenuViewProvider } from './menu/menuView';
 import { candidatesForFile, candidatesForPosition, type Candidate } from './symbols/resolve';
 import { DebugPanel } from './webview/debugPanel';
-import { GraphPanel, type ModelLoader } from './webview/panel';
-
+import { GraphPanel, isSyncEnabled, type ModelLoader } from './webview/panel';
 /**
  * The number of files `findFiles` will return before it stops.
  *
@@ -61,6 +62,36 @@ import { GraphPanel, type ModelLoader } from './webview/panel';
 
 /** Workspaces already warned about multi-root scope, so the notice appears once per session. */
 const multiRootWarned = new Set<string>();
+
+/** The shape of the built-in Git extension's API that this file reads, and nothing more. */
+interface GitChangeSets {
+  repositories: { state: { workingTreeChanges: { uri: vscode.Uri }[]; indexChanges: { uri: vscode.Uri }[] } }[];
+}
+
+/**
+ * The workspace-relative paths Git reports as modified, staged or unstaged (FR-054).
+ *
+ * Reached through the editor's own extension registry, so no dependency is added. Every way this can
+ * fail is the same answer: no changed files, no badges, no error (FR-056).
+ */
+async function changedInGit(): Promise<string[]> {
+  try {
+    const git = vscode.extensions.getExtension<{ getAPI(version: number): GitChangeSets }>('vscode.git');
+    const api = git?.exports;
+    if (!api) {
+      return [];
+    }
+    const paths = new Set<string>();
+    for (const repository of api.getAPI(1).repositories ?? []) {
+      for (const change of [...repository.state.workingTreeChanges, ...repository.state.indexChanges]) {
+        paths.add(vscode.workspace.asRelativePath(change.uri, false).split(path.sep).join('/'));
+      }
+    }
+    return [...paths];
+  } catch {
+    return [];
+  }
+}
 
 function toInputs(uris: vscode.Uri[]): Promise<AnalyzeInput[]> {
   return Promise.all(uris.map(async (uri) => {
@@ -446,6 +477,18 @@ export function activate(context: vscode.ExtensionContext): void {
       const { model, sources } = await buildModel(context, onProgress, (file) => parsed.push(file));
       // Applied on every analysis, so a reason from the compatibility gate survives a re-analyse.
       applyNotes(model);
+      // Then the documented exceptions, so a suppressed finding is still reported with its reason (FR-076).
+      const folder = vscode.workspace.workspaceFolders?.[0];
+      if (folder) {
+        const loaded = await loadProfile(folder);
+        const { findings, unused } = applyExemptions(model.findings, loaded.profile?.findings?.exemptions);
+        model.findings = findings;
+        for (const exemption of unused) {
+          model.warnings.push(
+            `A documented exception for ${exemption.rule} in ${exemption.file} matches no current finding.`,
+          );
+        }
+      }
       workflowInput = { files: sources.files, parsed, xaml: sources.xaml, entryTypes: sources.entryTypes };
       workflowIndex = undefined;
       workflowProjectText = collectProjectFiles(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '')
@@ -461,6 +504,13 @@ export function activate(context: vscode.ExtensionContext): void {
       cachedAt = Date.now();
       invalidated = false;
       void offerProfileOnce();
+      const panel = GraphPanel.instance();
+      if (panel) {
+        void changedInGit().then((paths) => panel.pushChanges(paths));
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        const profile = folder?.uri ? await loadProfile(folder) : undefined;
+        void panel.pushProfileState(Boolean(profile?.profile));
+      }
     }
     return cached;
   };
@@ -493,13 +543,87 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Held so the profile watcher can flip the panel's Set up / Update button when the file appears,
   // changes or is deleted outside this window.
-  const menuProvider = new MenuViewProvider(context);
-
-  context.subscriptions.push(
+  const menuProvider = new MenuViewProvider(context);  context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(
       MenuViewProvider.viewId,
       menuProvider,
     ),
+  );
+
+  // Quick fixes for the four violations that have one deterministic correction (FR-045 to FR-047).
+  // The fix is built from the violation the reader was shown, so it edits the line that was reported.
+  context.subscriptions.push(
+    vscode.languages.registerCodeActionsProvider(
+      [{ language: 'csharp' }, { language: 'xml', pattern: '**/*.xaml' }],
+      {
+        provideCodeActions(document, range): vscode.CodeAction[] {
+          const file = vscode.workspace.asRelativePath(document.uri, false).split(path.sep).join('/');
+          const line = range.start.line + 1;
+          const text = document.getText();
+          const rows = text.split(/\r?\n/);
+          const actions: vscode.CodeAction[] = [];
+
+          for (const violation of cached?.conventionViolations ?? []) {
+            if (violation.file !== file || violation.line !== line) {
+              continue;
+            }
+            if (!(FIXABLE_RULES as readonly string[]).includes(violation.rule)) {
+              continue;
+            }
+            const fix = quickFixFor(violation, text);
+            if (!fix) {
+              continue;
+            }
+
+            const edit = new vscode.WorkspaceEdit();
+            let applied = false;
+            for (const item of fix.edits) {
+              const source = rows[item.line - 1] ?? '';
+              // A word boundary, not a substring: `private int i;` must not become `pr_ivate`.
+              const at = source.search(new RegExp(`\\b${item.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`));
+              if (at < 0) {
+                continue;
+              }
+              edit.replace(
+                document.uri,
+                new vscode.Range(item.line - 1, at, item.line - 1, at + item.from.length),
+                item.to,
+              );
+              applied = true;
+            }
+            if (!applied) {
+              continue;
+            }
+
+            const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+            action.edit = edit;
+            actions.push(action);
+          }
+
+          return actions;
+        },
+      },
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+    ),
+  );
+
+  // Cursor syncing: only while the reader has it on, and only for a file in the workspace, so a
+  // hidden panel or an unrelated editor changes nothing (FR-039, FR-041).
+  context.subscriptions.push(
+    vscode.window.onDidChangeTextEditorSelection((event) => {
+      if (!isSyncEnabled()) {
+        return;
+      }
+      const editor = event.textEditor as vscode.TextEditor | undefined;
+      if (!editor || editor.document.uri.scheme !== 'file') {
+        return;
+      }
+      const file = vscode.workspace.asRelativePath(editor.document.uri, false).split(path.sep).join('/');
+      const line = (event.selections?.[0]?.active.line ?? 0) + 1;
+      void GraphPanel.instance()?.pushFocus(file, line);
+      // The workflow panel follows the same cursor, so a step declared there is focused too (FR-040).
+      void WorkflowPanel.instance()?.post({ type: 'focusStep', focusStep: { file, line } });
+    }),
   );
 
   register('csharpXamlGraph.show', async () => {
@@ -554,10 +678,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
     WorkflowPanel.show(context, {
       state,
-      openSequence: async (id: string) => {
-        const index = await workflowModel();
+      openSequence: async (id: string) => {        const index = await workflowModel();
         const sequence = await openSequence(index, id, readWorkflowFile, workflowProjectText);
-        return { type: 'sequence', sequence };
+        // The layer a declaring type belongs to comes from the analysed graph, so the page can group
+        // its lanes by layer without deciding it itself (FR-009).
+        const layers: Record<string, string> = {};
+        for (const node of cached?.nodes ?? []) {
+          layers[node.fullName] = node.layer;
+        }
+        return { type: 'sequence', sequence, layers };
       },
       refresh: async () => {
         await loader(true);

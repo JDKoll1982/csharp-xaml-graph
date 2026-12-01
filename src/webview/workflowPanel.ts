@@ -38,6 +38,12 @@ interface PanelMessage {
   report?: WorkflowReportKind;
   format?: WorkflowReportFormat;
   kinds?: string[];
+  /** Present on `excerpt`: the source excerpt a step details pane asked for (FR-042). */
+  excerpt?: { file: string; line: number; text: string; from: number };
+  /** Present on `sync`: whether the reader turned cursor syncing on (FR-038). */
+  sync?: boolean;
+  /** Present on `focus`: the step declaration the cursor moved into (FR-040). */
+  focusStep?: { file: string; line: number };
 }
 
 /** The Logic Workflows page: its own panel, its own command, its own bundle. */

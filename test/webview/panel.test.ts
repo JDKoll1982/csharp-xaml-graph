@@ -446,3 +446,53 @@ describe('GraphPanel: export corner cases', () => {
     expect(state.writtenFiles[0].text).toBe('{}');
   });
 });
+
+describe('the panel messages this feature adds', () => {
+  const drive = async (): Promise<(message: unknown) => Promise<void>> => {
+    const panel = open();
+    const fake = state.panels.at(-1);
+    const send = async (message: unknown): Promise<void> => {
+      await fake?.send(message);
+    };
+    // The page says it is ready before the host will post anything back to it.
+    await send({ type: 'ready' });
+    await panel.refresh();
+    return send;
+  };
+
+  it('accepts a sync toggle, an excerpt request, a changes push and a focus push', async () => {
+    const send = await drive();
+    state.fileContents['/work/Src/A.cs'] = 'one\ntwo\nthree';
+
+    await send({ type: 'sync', sync: true });
+    await send({ type: 'excerpt', file: 'Src/A.cs', line: 2 });
+
+    const panel = GraphPanel.instance();
+    await panel?.pushChanges(['Src/A.cs']);
+    await panel?.pushFocus('Src/A.cs', 2);
+
+    const excerpts = state.panels.at(-1)?.posted.filter((entry) => (entry as { type?: string }).type === 'excerpt');
+    expect(excerpts?.length).toBeGreaterThan(0);
+  });
+
+  it('reports an excerpt as unavailable when the file has gone', async () => {
+    const send = await drive();
+
+    await send({ type: 'excerpt', file: 'Src/Missing.cs', line: 3 });
+
+    const excerpt = state.panels.at(-1)?.posted
+      .filter((entry) => (entry as { type?: string }).type === 'excerpt')
+      .at(-1) as { excerpt?: { text: string } } | undefined;
+    expect(excerpt?.excerpt?.text).toBe('');
+  });
+
+  it('says nothing when a push arrives before the page is ready', async () => {
+    const panel = open();
+
+    await panel.pushChanges(['Src/A.cs']);
+    await panel.pushFocus('Src/A.cs', 1);
+    await panel.pushProfileState(true);
+
+    expect(state.panels.at(-1)?.posted.filter((entry) => (entry as { type?: string }).type === 'changes')).toHaveLength(0);
+  });
+});

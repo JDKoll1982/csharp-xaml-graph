@@ -7,6 +7,19 @@ import { makeNonce, renderHtml } from './html';
 
 export type ModelLoader = (force?: boolean) => PromiseLike<GraphModel>;
 
+/**
+ * Whether the reader asked the graph to follow the editor cursor (FR-038).
+ *
+ * The toggle lives in the page and the selection listener lives in the host, so the flag is shared
+ * here rather than duplicated: the host only ever reads it.
+ */
+let syncEnabled = false;
+
+/** True while the reader has cursor syncing switched on. */
+export function isSyncEnabled(): boolean {
+  return syncEnabled;
+}
+
 /** The save-dialog filter each report format needs, and the button the dialog shows. */
 const EXPORT_FILTERS: Record<ReportFormat, { label: string; extension: string }> = {
   json: { label: 'JSON', extension: 'json' },
@@ -32,6 +45,19 @@ interface PanelMessage {
   report?: ExportReport;
   /** Present on `diagnostics`: the canvas state the debug report needs. */
   facts?: Record<string, unknown>;
+  /**
+   * Present on `excerpt`: the source excerpt a details pane asked for (FR-042). `from` is the
+   * one-based number of the first line in `text`, so the pane can mark the cited line.
+   */
+  excerpt?: { file: string; line: number; text: string; from: number };
+  /** Present on `sync`: whether the reader turned cursor syncing on (FR-038). */
+  sync?: boolean;
+  /** Present on `focus`: the type the cursor moved into (FR-039). */
+  focusType?: { file: string; line: number };
+  /** Present on `changes`: workspace-relative paths Git reports as modified (FR-054). */
+  changes?: string[];
+  /** Present on `profileState`: whether the workspace already carries a profile file (FR-053). */
+  profileExists?: boolean;
 }
 
 export class GraphPanel {
@@ -76,6 +102,8 @@ export class GraphPanel {
     );
 
     this.panel.onDidDispose(() => {
+      // Cursor syncing belongs to a page that is gone, so it turns off with it (FR-038).
+      syncEnabled = false;
       GraphPanel.current = undefined;
     }, undefined, this.context.subscriptions);
   }
@@ -249,9 +277,77 @@ export class GraphPanel {
         }
         break;
 
+      case 'sync':
+        // The page owns the toggle; the host only remembers it, because the selection listener lives here.
+        syncEnabled = message.sync === true;
+        break;
+
+      case 'excerpt':
+        if (message.file) {
+          await this.postExcerpt(message.file, message.line ?? 1);
+        }
+        break;
+
       default:
         break;
     }
+  }
+
+  /**
+   * Reads a short window of lines around a cited one and posts it to the details pane (FR-042).
+   *
+   * The window is eight lines, four either side, clamped to the file. A file that has since gone is
+   * reported as unavailable rather than failing the panel.
+   */
+  private async postExcerpt(file: string, line: number): Promise<void> {
+    if (!this.ready) {
+      return;
+    }
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const target = folder ? vscode.Uri.joinPath(folder.uri, file) : undefined;
+    try {
+      if (!target) {
+        throw new Error('no workspace folder');
+      }
+      const bytes = await vscode.workspace.fs.readFile(target);
+      const lines = Buffer.from(bytes).toString('utf8').split(/\r?\n/);
+      const centred = Math.min(Math.max(1, line), Math.max(1, lines.length));
+      const from = Math.max(1, centred - 4);
+      const to = Math.min(lines.length, centred + 4);
+      await this.panel.webview.postMessage({
+        type: 'excerpt',
+        excerpt: { file, line: centred, from, text: lines.slice(from - 1, to).join('\n') },
+      });
+    } catch {
+      await this.panel.webview.postMessage({
+        type: 'excerpt',
+        excerpt: { file, line, from: line, text: '' },
+      });
+    }
+  }
+
+  /** Sends the paths Git reports as modified, so the page can badge what changed (FR-054). */
+  async pushChanges(changes: readonly string[]): Promise<void> {
+    if (!this.ready) {
+      return;
+    }
+    await this.panel.webview.postMessage({ type: 'changes', changes: [...changes] });
+  }
+
+  /** Sends whether the workspace has a profile file, so the setup banner can stay quiet when it does (FR-053). */
+  async pushProfileState(exists: boolean): Promise<void> {
+    if (!this.ready) {
+      return;
+    }
+    await this.panel.webview.postMessage({ type: 'profileState', profileExists: exists });
+  }
+
+  /** Sends the place the editor cursor is in, so the page can focus the type there (FR-039). */
+  async pushFocus(file: string, line: number): Promise<void> {
+    if (!this.ready) {
+      return;
+    }
+    await this.panel.webview.postMessage({ type: 'focusType', focusType: { file, line } });
   }
 
   /**
