@@ -39,6 +39,11 @@ import {
   type VisibleReport,
 } from './reports';
 import { DEFAULT_GRAPH_SETTINGS, UNPACKED_LAYOUT_LABEL, toUnpackedLayout, type GraphSettings } from '../../graph/settings';
+import {
+  GLOSSARY_CLEANUP_FILE,
+  GLOSSARY_CONVENTIONS_FILE,
+  GLOSSARY_RISKS_FILE,
+} from '../../glossary';
 
 cytoscape.use(dagre);
 
@@ -3507,22 +3512,63 @@ function setExportOpen(open: boolean): void {
   element<HTMLButtonElement>('export').setAttribute('aria-expanded', String(open));
 }
 
+/** The report the flyout's radio picks, or the glossary, which is a reference rather than a report. */
+type ExportPick = ReportKind | 'glossary';
+
 /** The report and format currently picked in the flyout. */
-function selectedReport(): { kind: ReportKind; format: ReportFormat } {
+function selectedReport(): { kind: ExportPick; format: ReportFormat } {
   const picked = <T extends string>(name: string, fallback: T): T => {
     const input = document.querySelector(`input[name="${name}"]:checked`) as HTMLInputElement | null;
     return (input?.value as T) ?? fallback;
   };
-  return { kind: picked<ReportKind>('report', 'visible'), format: picked<ReportFormat>('format', 'json') };
+  return { kind: picked<ExportPick>('report', 'visible'), format: picked<ReportFormat>('format', 'json') };
+}
+
+/** The format the reader had picked before the glossary pinned Markdown, so leaving restores it. */
+let formatBeforeGlossary: ReportFormat | undefined;
+
+/**
+ * The glossary is Markdown only, so its pick pins the format choices; leaving the glossary restores
+ * whatever format was chosen before, rather than leaving Markdown behind as a side effect.
+ */
+function syncExportFormat(kind: ExportPick): void {
+  const formats: ReportFormat[] = ['json', 'csv', 'markdown'];
+  if (kind === 'glossary') {
+    if (formatBeforeGlossary === undefined) {
+      formatBeforeGlossary = selectedReport().format;
+    }
+    for (const format of formats) {
+      const input = element<HTMLInputElement>(`format-${format}`);
+      input.disabled = true;
+      input.checked = format === 'markdown';
+    }
+    return;
+  }
+  for (const format of formats) {
+    element<HTMLInputElement>(`format-${format}`).disabled = false;
+  }
+  if (formatBeforeGlossary !== undefined) {
+    element<HTMLInputElement>(`format-${formatBeforeGlossary}`).checked = true;
+    formatBeforeGlossary = undefined;
+  }
+}
+
+/** A report needs a graph to describe; the glossary is built from the catalogue, so it never does. */
+function syncExportRun(): void {
+  element<HTMLButtonElement>('export-run').disabled = selectedReport().kind !== 'glossary' && !model;
 }
 
 /** Names the file the current pick would write, so the choice is not a guess. */
 function updateExportHint(): void {
   const { kind, format } = selectedReport();
   const hint = document.getElementById('export-hint');
-  if (hint) {
-    hint.textContent = reportHint(kind, format);
+  if (!hint) {
+    return;
   }
+  hint.textContent = kind === 'glossary'
+    ? `${GLOSSARY_CONVENTIONS_FILE}, ${GLOSSARY_RISKS_FILE} and ${GLOSSARY_CLEANUP_FILE}`
+      + ' · written to the workspace root'
+    : reportHint(kind, format);
 }
 
 /* ---------------------------------------------------------------- controls */
@@ -3785,20 +3831,30 @@ function wireControls(): void {
     const open = Boolean(element<HTMLDivElement>('export-flyout').hidden);
     setExportOpen(open);
     // A report needs a graph to describe, so the run button says so instead of doing nothing.
-    element<HTMLButtonElement>('export-run').disabled = !model;
+    syncExportRun();
     updateExportHint();
   });
   element<HTMLButtonElement>('export-close').addEventListener('click', () => setExportOpen(false));
 
-  for (const name of ['report', 'format']) {
-    for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
-      input.addEventListener('change', updateExportHint);
-    }
+  for (const input of document.querySelectorAll('input[name="report"]')) {
+    input.addEventListener('change', () => {
+      const { kind } = selectedReport();
+      syncExportFormat(kind);
+      syncExportRun();
+      updateExportHint();
+    });
+  }
+  for (const input of document.querySelectorAll('input[name="format"]')) {
+    input.addEventListener('change', updateExportHint);
   }
 
   element<HTMLButtonElement>('export-run').addEventListener('click', () => {
     const { kind, format } = selectedReport();
     setExportOpen(false);
+    if (kind === 'glossary') {
+      vscode.postMessage({ type: 'glossary' });
+      return;
+    }
     sendReport(kind, format);
   });
 

@@ -92,8 +92,9 @@ function visibilityFlyout(): string {
 }
 
 /**
- * The export flyout: one button in the toolbar, six reports and three formats behind it. Every
- * choice is a radio, so the pick survives the flyout closing and reopening until it is changed.
+ * The export flyout: one button in the toolbar, six reports, the AI glossary and three formats behind
+ * it. Every choice is a radio, so the pick survives the flyout closing and reopening until it is
+ * changed.
  */
 function exportFlyout(): string {
   const choice = (name: string, value: string, label: string, hint: string, checked = false): string =>
@@ -117,6 +118,7 @@ function exportFlyout(): string {
           ${choice('report', 'modules', 'Module summary', 'counts per module')}
           ${choice('report', 'matrix', 'Dependency matrix', 'module to module')}
           ${choice('report', 'conventions', 'Convention violations', 'documented rules broken')}
+          ${choice('report', 'glossary', 'AI glossary', '3 files in the root')}
         </div>
       </section>
       <section>

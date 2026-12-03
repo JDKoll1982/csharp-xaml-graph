@@ -2614,6 +2614,43 @@ describe('main: the export flyout', () => {
     expect(el<HTMLDivElement>('export-flyout').hidden).toBe(true);
   });
 
+  it('offers the AI glossary, pins Markdown for it, and asks the host to write the files', () => {
+    posted.length = 0;
+    click('export');
+    el<HTMLInputElement>('format-json').checked = true;
+    el<HTMLInputElement>('format-json').dispatchEvent(new Event('change'));
+
+    const glossary = el<HTMLInputElement>('report-glossary');
+    glossary.checked = true;
+    glossary.dispatchEvent(new Event('change'));
+
+    const hint = el('export-hint').textContent ?? '';
+    expect(hint).toContain('csharp-xaml-graph.conventions.glossary.md');
+    expect(hint).toContain('csharp-xaml-graph.risks.glossary.md');
+    expect(hint).toContain('csharp-xaml-graph.cleanup.glossary.md');
+    expect(hint).toContain('workspace root');
+
+    // The glossary is Markdown only, so the other format choices are pinned out of reach.
+    expect(el<HTMLInputElement>('format-markdown').checked).toBe(true);
+    expect(el<HTMLInputElement>('format-json').disabled).toBe(true);
+    expect(el<HTMLInputElement>('format-csv').disabled).toBe(true);
+    // It is built from the catalogue rather than the graph, so it needs no model to run.
+    expect(el<HTMLButtonElement>('export-run').disabled).toBe(false);
+    expect(posted).toEqual([]);
+
+    click('export-run');
+    expect(posted.at(-1)).toEqual({ type: 'glossary' });
+    expect(el<HTMLDivElement>('export-flyout').hidden).toBe(true);
+
+    // Leaving the glossary restores the format that was picked before it, not Markdown.
+    click('export');
+    const findings = el<HTMLInputElement>('report-findings');
+    findings.checked = true;
+    findings.dispatchEvent(new Event('change'));
+    expect(el<HTMLInputElement>('format-json').checked).toBe(true);
+    expect(el<HTMLInputElement>('format-json').disabled).toBe(false);
+  });
+
   it('writes each report under its own name', () => {
     expect(exportAs('visible').fileName).toBe('dependency-graph-view.json');
     expect(exportAs('workspace').fileName).toBe('dependency-graph.json');

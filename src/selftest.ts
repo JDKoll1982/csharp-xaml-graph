@@ -17,6 +17,16 @@ import { componentGroups, groupRootFor, packedGroups, packedLayout } from './web
 import { gridLayout } from './webview/client/grid';
 import { renderHtml } from './webview/html';
 import { renderMenuHtml } from './menu/menuHtml';
+import {
+  CLEANUP_RULES,
+  GLOSSARY_MARKER,
+  cleanupGlossary,
+  conventionsGlossary,
+  glossaryFiles,
+  risksGlossary,
+} from './glossary';
+import { CONVENTION_RULES } from './conventions/catalog';
+import { RISK_RULES } from './workflow/riskCatalog';
 import { DEFAULT_GRAPH_SETTINGS } from './graph/settings';
 import { buildSections } from './debug/report';
 import { renderDebugHtml, sectionText } from './debug/reportHtml';
@@ -1755,7 +1765,7 @@ async function main(): Promise<void> {
       && activationSource.includes('await panel.requestExport()'),
   });
 
-  /* ---- the export flyout: six reports, three formats, each one a real document ---- */
+  /* ---- the export flyout: six reports, the AI glossary, three formats, each one a real document ---- */
 
   {
     const drawn = computeVisible(model, { ...defaults, layers: [...defaults.layers], edgeKinds: [...defaults.edgeKinds] });
@@ -1794,6 +1804,33 @@ async function main(): Promise<void> {
       detail: wrong.length === 0
         ? `${built.length} reports`
         : `wrong: ${wrong.map((entry) => entry.fileName).join(', ')}`,
+    });
+  }
+
+  /* ---- the AI glossary: a dictionary for every rule the extension can report ---- */
+
+  {
+    const files = glossaryFiles();
+    const conventions = conventionsGlossary();
+    const risks = risksGlossary();
+    const cleanup = cleanupGlossary();
+    const missingConventions = CONVENTION_RULES.filter((rule) => !conventions.includes(`\`${rule.id}\``));
+    const missingRisks = RISK_RULES.filter((rule) => !risks.includes(`\`${rule.id}\``));
+    const missingCleanup = CLEANUP_RULES.filter((rule) => !cleanup.includes(`\`${rule.id}\``));
+    const missing = [
+      ...missingConventions.map((rule) => `convention ${rule.id}`),
+      ...missingRisks.map((rule) => `risk ${rule.id}`),
+      ...missingCleanup.map((rule) => `cleanup ${rule.id}`),
+    ];
+    checks.push({
+      name: 'the AI glossary explains every convention, risk and cleanup finding the extension reports',
+      passed: html.includes('id="report-glossary"')
+        && files.length === 3
+        && files.every((file) => file.content.startsWith(GLOSSARY_MARKER))
+        && missing.length === 0,
+      detail: missing.length === 0
+        ? `${CONVENTION_RULES.length} conventions, ${RISK_RULES.length} risks, ${CLEANUP_RULES.length} cleanup kinds`
+        : `missing: ${missing.join(', ')}`,
     });
   }
 

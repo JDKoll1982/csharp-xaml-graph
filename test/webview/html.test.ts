@@ -50,6 +50,7 @@ describe('renderHtml', () => {
       'fit', 'repack', 'unpack-status', 'toggle-panel', 'reanalyze', 'export', 'update-profile',
       'export-flyout', 'export-close', 'export-run', 'export-hint',
       'report-visible', 'report-workspace', 'report-findings', 'report-modules', 'report-matrix',
+      'report-glossary',
       'format-json', 'format-csv', 'format-markdown',
       'cy', 'view-controls', 'zoom-region', 'zoom-slider', 'view-reset', 'zoom-rect',
       'progress', 'progress-message', 'progress-percent', 'progress-fill',

@@ -142,6 +142,21 @@ describe('before any model arrives', () => {
     expect(posted).toEqual([]);
   });
 
+  it('still writes the glossary before a model exists, because it needs no graph', () => {
+    el<HTMLButtonElement>('export-close').click();
+    el<HTMLButtonElement>('export').click();
+
+    const glossary = el<HTMLInputElement>('report-glossary');
+    glossary.checked = true;
+    glossary.dispatchEvent(new Event('change'));
+
+    const run = el<HTMLButtonElement>('export-run');
+    expect(run.disabled).toBe(false);
+    posted.length = 0;
+    run.click();
+    expect(posted.at(-1)).toEqual({ type: 'glossary' });
+  });
+
   it('holds a request until a model exists, then applies it', async () => {
     send({
       type: 'request',

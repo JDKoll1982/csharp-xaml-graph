@@ -3,6 +3,12 @@ import type { GraphModel } from '../graph/model';
 import type { GraphRequest } from '../graph/request';
 import { DEFAULT_GRAPH_SETTINGS, toUnpackedLayout, type GraphSettings } from '../graph/settings';
 import type { ExportReport, ReportFormat } from './client/reports';
+import {
+  GLOSSARY_CLEANUP_FILE,
+  GLOSSARY_CONVENTIONS_FILE,
+  GLOSSARY_RISKS_FILE,
+  planGlossary,
+} from '../glossary';
 import { makeNonce, renderHtml } from './html';
 
 export type ModelLoader = (force?: boolean) => PromiseLike<GraphModel>;
@@ -256,6 +262,10 @@ export class GraphPanel {
         await this.exportReport(message.report);
         break;
 
+      case 'glossary':
+        await this.writeGlossary();
+        break;
+
       case 'reveal':
         await GraphPanel.reveal(message.file, message.line);
         break;
@@ -381,6 +391,72 @@ export class GraphPanel {
     void vscode.window.showInformationMessage(
       `${report.title ?? 'Report'} exported to ${target.fsPath}${summary}`,
     );
+  }
+
+  /**
+   * Writes the AI glossary into the workspace root.
+   *
+   * The glossary is three Markdown dictionaries — conventions, risks and cleanup findings — built
+   * from the extension's own catalogues, so an assistant reading an export can look up what a rule id
+   * means instead of guessing. It is reference material rather than a report, so it lands at the root
+   * with no save dialog, and a file without the generated marker (one the reader edited) is left alone.
+   */
+  private async writeGlossary(): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+      void vscode.window.showWarningMessage(
+        'Open the workspace folder you want the AI glossary written into.',
+      );
+      return;
+    }
+
+    const plan = await planGlossary(async (name) => {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(folder.uri, name));
+        return Buffer.from(bytes).toString('utf8');
+      } catch {
+        return undefined;
+      }
+    });
+
+    let written = 0;
+    try {
+      for (const file of plan.writes) {
+        await vscode.workspace.fs.writeFile(
+          vscode.Uri.joinPath(folder.uri, file.name),
+          Buffer.from(file.content, 'utf8'),
+        );
+        written += 1;
+      }
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      void vscode.window.showWarningMessage(`The AI glossary could not be written (${text}).`);
+      return;
+    }
+
+    const kept = plan.owned.length > 0
+      ? `, ${plan.owned.length} hand-edited file(s) left alone`
+      : '';
+    const choice = await vscode.window.showInformationMessage(
+      `AI glossary in ${folder.name}: ${written} written, ${plan.unchanged.length} unchanged${kept}.`,
+      'Open conventions',
+      'Open risks',
+      'Open cleanup',
+    );
+
+    const open = choice === 'Open conventions' ? GLOSSARY_CONVENTIONS_FILE
+      : choice === 'Open risks' ? GLOSSARY_RISKS_FILE
+        : choice === 'Open cleanup' ? GLOSSARY_CLEANUP_FILE
+          : undefined;
+    if (!open) {
+      return;
+    }
+    try {
+      const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder.uri, open));
+      await vscode.window.showTextDocument(document, { preview: true });
+    } catch {
+      // A file the reader deleted between the message and the click is not an error worth reporting.
+    }
   }
 
   private static async reveal(file: string | undefined, line: number | undefined): Promise<void> {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphPanel, readGraphSettings } from '../../src/webview/panel';
+import { GLOSSARY_MARKER } from '../../src/glossary';
 import type { GraphModel } from '../../src/graph/model';
 import { graphEdge, graphModel, graphNode } from '../support/model';
 import { makeContext, resetVscodeState, state, Uri } from '../support/vscode';
@@ -251,8 +252,56 @@ describe('GraphPanel: export', () => {
     expect((state.saveDialogOptions as { defaultUri: Uri }).defaultUri.path).toBe('/ext/dependency-graph-view.json');
   });
 
-  it('queues an export asked for before the page is listening', async () => {
+  it('writes the AI glossary to the workspace root, with no save dialog', async () => {
     open();
+    await state.panels[0].send({ type: 'ready' });
+    state.saveTarget = Uri.file('/work/unwanted.json');
+
+    await state.panels[0].send({ type: 'glossary' });
+
+    const paths = state.writtenFiles.map((file) => file.path).sort();
+    expect(paths).toEqual([
+      '/work/csharp-xaml-graph.cleanup.glossary.md',
+      '/work/csharp-xaml-graph.conventions.glossary.md',
+      '/work/csharp-xaml-graph.risks.glossary.md',
+    ]);
+    for (const file of state.writtenFiles) {
+      expect(file.text.startsWith(GLOSSARY_MARKER)).toBe(true);
+    }
+    expect(state.saveDialogOptions).toBeUndefined();
+    expect(state.messages.at(-1)?.message).toBe('AI glossary in work: 3 written, 0 unchanged.');
+  });
+
+  it('leaves a hand-edited glossary alone instead of overwriting it', async () => {
+    state.fileContents['/work/csharp-xaml-graph.risks.glossary.md'] = '# my own notes\n';
+    open();
+    await state.panels[0].send({ type: 'ready' });
+
+    await state.panels[0].send({ type: 'glossary' });
+
+    expect(state.writtenFiles.map((file) => file.path)).not.toContain(
+      '/work/csharp-xaml-graph.risks.glossary.md',
+    );
+    expect(state.messages.at(-1)?.message).toBe(
+      'AI glossary in work: 2 written, 0 unchanged, 1 hand-edited file(s) left alone.',
+    );
+  });
+
+  it('asks for a folder rather than writing a glossary nowhere', async () => {
+    state.folders = [];
+    open();
+    await state.panels[0].send({ type: 'ready' });
+
+    await state.panels[0].send({ type: 'glossary' });
+
+    expect(state.writtenFiles).toEqual([]);
+    expect(state.messages.at(-1)).toMatchObject({
+      level: 'warning',
+      message: 'Open the workspace folder you want the AI glossary written into.',
+    });
+  });
+
+  it('queues an export asked for before the page is listening', async () => {    open();
     await GraphPanel.instance()!.requestExport();
     expect(state.panels[0].posted.some((message) => (message as { type: string }).type === 'requestExport')).toBe(false);
 
