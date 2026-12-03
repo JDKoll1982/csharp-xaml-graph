@@ -389,10 +389,21 @@ drew — not what a re-parse might produce later.
 | **Module summary** | one row per module: types by layer, outgoing and incoming links, findings | `module-summary.*` |
 | **Dependency matrix** | how many links run from each module to each other module | `dependency-matrix.*` |
 | **Convention violations** | every place the code breaks a documented convention, with where each rule comes from | `convention-violations.*` |
+| **AI glossary** | a dictionary for every convention, risk and cleanup finding the extension can report | `csharp-xaml-graph.*.glossary.md` |
 
 Each report can be written as **JSON**, **CSV** or **Markdown**. JSON carries the full data, CSV is
 one row per record (a type, a finding, a module or a module pair) so it pivots or imports directly,
 and Markdown is a readable page with the counts as tables.
+
+**AI glossary** is reference material rather than a report: it writes three Markdown dictionaries to
+the workspace root — `csharp-xaml-graph.conventions.glossary.md`,
+`csharp-xaml-graph.risks.glossary.md` and `csharp-xaml-graph.cleanup.glossary.md` — with no save
+dialog. Each one explains, for every rule id the extension can declare in an export, what the rule
+means, what counts as a violation, where the rule comes from, and which fields of an export carry it,
+so an assistant reading a report can look an id up instead of guessing. The glossary is built from the
+extension's own catalogues, so it cannot drift from what the analysis reports; a file you edited by
+hand (it no longer carries the generated marker) is left alone. The format choices are pinned to
+Markdown while the glossary is picked, because it has no JSON or CSV form.
 
 The **Visible graph** JSON is the shape export has always written:
 
