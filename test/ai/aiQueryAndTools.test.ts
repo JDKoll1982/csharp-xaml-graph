@@ -356,6 +356,19 @@ describe('VS Code Language Model Tools registration', () => {
     expect(riskPayload.riskSpots[0].rule).toBe('workflow.catch-all');
     expect(riskPayload.byRule[0].count).toBe(1);
   });
+
+  it('exposes each contributed tool under one identifier only', () => {
+    const manifest = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as {
+      contributes: { languageModelTools: { name: string; toolReferenceName?: string }[] };
+    };
+    const tools = manifest.contributes.languageModelTools;
+    const identifiers = tools.map((tool) => tool.toolReferenceName ?? tool.name);
+
+    expect(tools.length).toBeGreaterThan(0);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(tools.length);
+    expect(new Set(identifiers).size).toBe(identifiers.length);
+    expect(identifiers).toEqual(tools.map((tool) => tool.name));
+  });
 });
 
 describe('Headless CLI (runQueryCli)', () => {

@@ -108,7 +108,7 @@
         "displayName": "C#/XAML Workspace Summary",
         "modelDescription": "Returns an overview of the C#/XAML workspace across all three features: dependency graph (nodes by layer, edges by kind, findings), convention violations, and logic workflow entry points.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgSummary",
+        "toolReferenceName": "csharpXamlGraph_summary",
         "inputSchema": {
           "type": "object",
           "properties": {}
@@ -119,7 +119,7 @@
         "displayName": "C#/XAML Search Types & Dependencies",
         "modelDescription": "Search C#/XAML types by name, file, layer, or module, or pass `type` (and optional `hops`) to inspect a type's dependency neighborhood.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgSearchTypes",
+        "toolReferenceName": "csharpXamlGraph_searchTypes",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -137,7 +137,7 @@
         "displayName": "C#/XAML Dependency Findings",
         "modelDescription": "List dependency graph findings (cycles, dead-binding, unbound-view, unused-type, unused-member) with file locations and details.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgFindings",
+        "toolReferenceName": "csharpXamlGraph_findings",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -154,7 +154,7 @@
         "displayName": "C#/XAML Convention Violations",
         "modelDescription": "Query Microsoft-cited C#/XAML convention violations by category, rule id, severity, or file.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgConventions",
+        "toolReferenceName": "csharpXamlGraph_conventions",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -172,7 +172,7 @@
         "displayName": "C#/XAML Logic Workflows",
         "modelDescription": "List logic workflow entry points (Command, UI event, Lifecycle, Background) or pass `sequence` (id or label) to trace its steps, decision forks, and risk spots.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgWorkflows",
+        "toolReferenceName": "csharpXamlGraph_workflows",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -189,7 +189,7 @@
         "displayName": "C#/XAML Repository Risks",
         "modelDescription": "List every workflow risk spot the rules found in every C# file of the repository — swallowed catches, catch-alls, fire-and-forget async, async void, uncovered throws, placeholders and unenforced conventions — not just the files one sequence touched. Filter by `rule`, `severity`, `file` or `query`.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgRisks",
+        "toolReferenceName": "csharpXamlGraph_risks",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -206,7 +206,7 @@
         "displayName": "C#/XAML All-Features Audit Snapshot",
         "modelDescription": "Collect findings across all 3 features (dependency findings, convention violations, workflow logic risk spots) in one payload for validating against the codebase.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "cxgAuditSnapshot",
+        "toolReferenceName": "csharpXamlGraph_auditSnapshot",
         "inputSchema": {
           "type": "object",
           "properties": {
