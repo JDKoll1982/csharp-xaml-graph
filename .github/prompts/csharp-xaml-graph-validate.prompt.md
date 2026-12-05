@@ -7,7 +7,7 @@ mode: agent
 # Validate C#/XAML Extension Findings
 
 Run the extension across all three features (**Dependency**, **Conventions**, and **Workflow Logic**)
-using `csharpXamlGraph_auditSnapshot` (or `node out/query.js . --validate-all`).
+using `csharpXamlGraph_auditSnapshot` (or `node <extension-folder>/out/query.js . --validate-all`).
 
 Verify the findings against the actual C#/XAML files in this workspace. Do **not** explore
 why the extension failed—only report **where** it produced false findings so the extension

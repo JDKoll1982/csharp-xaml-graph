@@ -31,8 +31,12 @@ in one call.
 
 ## 2. Headless CLI (Terminal / Copilot CLI)
 
-If `out/query.js` is available (either in this repo or in the installed extension folder),
-run it directly against any checkout path:
+The CLI ships as `out/query.js` inside the extension folder (or in its own checkout). When
+the extension's checkout is the workspace it is `./out/query.js`; otherwise resolve it from
+the installed extension folder (`<extensions>/*csharp-xaml-graph*/out/query.js`, overridable
+with the `CSHARP_XAML_GRAPH_CLI` environment variable) and run the commands below from that
+folder so the relative path resolves. When no `out/query.js` exists, ask the user to have it
+generated — `npm run compile` in this checkout, or install/update the extension:
 
 ```bash
 node out/query.js <repo-path> --summary

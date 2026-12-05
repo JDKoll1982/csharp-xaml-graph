@@ -22,7 +22,7 @@ Use this skill when asked to validate the extension's findings or audit its accu
 
 ## Steps
 
-1. Gather findings using `csharpXamlGraph_auditSnapshot` (or `node out/query.js <repo> --validate-all`).
+1. Gather findings using `csharpXamlGraph_auditSnapshot` (or `node <extension-folder>/out/query.js <repo> --validate-all`).
    If a feature has many findings, also inspect representative items with
    `csharpXamlGraph_findings`, `csharpXamlGraph_conventions`, and `csharpXamlGraph_workflows`.
 2. Check each finding (or a thorough sample if the repo is huge, noting the sample size)
