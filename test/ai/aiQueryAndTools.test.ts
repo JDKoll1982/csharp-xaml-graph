@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   buildValidationSnapshot,
@@ -17,6 +18,7 @@ import {
   AI_HOOK_JSON_PATH,
   AI_INSTRUCTIONS_PATH,
   AI_VALIDATE_SKILL_PATH,
+  aiHookScript,
   installAiResources,
   planAiResources,
 } from '../../src/ai/resources';
@@ -306,6 +308,154 @@ describe('AI resources installer & ownership preservation', () => {
       }
     });
     expect(plan.owned).toContain(AI_INSTRUCTIONS_PATH);
+  });
+});
+
+/** The first interpreter on this machine that runs the generated hook; undefined when there is none. */
+function interpreter(): string | undefined {
+  for (const candidate of ['python3', 'python']) {
+    const probe = spawnSync(candidate, ['--version'], { encoding: 'utf8' });
+    if (probe.status === 0) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+const python = interpreter();
+
+interface HookResult {
+  status: number | null;
+  context: string;
+}
+
+/** Runs the hook with an isolated home and extension root, so the host's installs never leak in. */
+function runHook(
+  script: string,
+  cwd: string,
+  mode: 'session' | 'prompt',
+  stdin = '',
+  env: Record<string, string> = {},
+): HookResult {
+  const home = mkdtempSync(join(tmpdir(), 'cxg-home-'));
+  tempDirs.push(home);
+  const extensions = mkdtempSync(join(tmpdir(), 'cxg-ext-'));
+  tempDirs.push(extensions);
+  const result = spawnSync(python as string, [script, mode], {
+    cwd,
+    input: stdin,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      VSCODE_EXTENSIONS: extensions,
+      CSHARP_XAML_GRAPH_CLI: '',
+      ...env,
+    },
+  });
+  const text = (result.stdout ?? '').trim();
+  const output = text ? JSON.parse(text) as { additionalContext?: string } : {};
+  return { status: result.status, context: output.additionalContext ?? '' };
+}
+
+describe.skipIf(!python)('the generated AI hook, run as the runtime runs it', () => {
+  it('prompts the user to install the extension when no CLI can be found', () => {
+    const repo = makeTempRepo();
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session');
+    expect(session.status).toBe(0);
+    expect(session.context).toContain('csharpXamlGraph_summary');
+    expect(session.context).toContain('prompt the user to install or update the C#/XAML Dependency Graph extension');
+    expect(session.context).not.toContain('node "');
+
+    const prompt = runHook(script, repo, 'prompt', JSON.stringify({ prompt: 'search the xaml bindings' }));
+    expect(prompt.status).toBe(0);
+    expect(prompt.context).toContain('csharpXamlGraph_* tools');
+    expect(prompt.context).toContain('prompt the user to install or update');
+    expect(prompt.context).not.toContain('node "');
+  });
+
+  it('prompts the user to build the CLI when the workspace is an extension checkout without it', () => {
+    const repo = makeTempRepo();
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'csharp-xaml-graph' }), 'utf8');
+
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session');
+    expect(session.status).toBe(0);
+    expect(session.context).toContain('prompt the user to generate it with `npm run compile`');
+    expect(session.context).not.toContain('node "');
+  });
+
+  it('finds a sibling out/query.js checkout', () => {
+    const repo = makeTempRepo();
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'csharp-xaml-graph' }), 'utf8');
+    mkdirSync(join(repo, 'out'), { recursive: true });
+    writeFileSync(join(repo, 'out', 'query.js'), '// compiled CLI\n', 'utf8');
+
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session');
+    expect(session.status).toBe(0);
+    expect(session.context).toContain('node "out/query.js"');
+    expect(session.context).toContain('--validate-all');
+  });
+
+  it('ignores an unrelated out/query.js in a repository that is not the extension', () => {
+    const repo = makeTempRepo();
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'some-other-app' }), 'utf8');
+    mkdirSync(join(repo, 'out'), { recursive: true });
+    writeFileSync(join(repo, 'out', 'query.js'), '// some other CLI\n', 'utf8');
+
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session');
+    expect(session.status).toBe(0);
+    expect(session.context).not.toContain('node "');
+    expect(session.context).not.toContain('npm run compile');
+  });
+
+  it('finds the CLI in an installed extension folder of another repository', () => {
+    const repo = makeTempRepo();
+    const extensions = mkdtempSync(join(tmpdir(), 'cxg-installed-'));
+    tempDirs.push(extensions);
+    const extensionFolder = join(extensions, 'mtm-local.csharp-xaml-graph-0.8.2');
+    const cli = join(extensionFolder, 'out', 'query.js');
+    mkdirSync(join(extensionFolder, 'out'), { recursive: true });
+    writeFileSync(cli, '// compiled CLI\n', 'utf8');
+
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session', '', { VSCODE_EXTENSIONS: extensions });
+    expect(session.status).toBe(0);
+    expect(session.context).toContain(`node "${cli}"`);
+
+    const prompt = runHook(script, repo, 'prompt', JSON.stringify({ prompt: 'dependency cycle?' }), {
+      VSCODE_EXTENSIONS: extensions,
+    });
+    expect(prompt.status).toBe(0);
+    expect(prompt.context).toContain(`node "${cli}"`);
+  });
+
+  it('prefers the CLI the CSHARP_XAML_GRAPH_CLI override names', () => {
+    const repo = makeTempRepo();
+    const cli = join(repo, 'tools', 'query.js');
+    mkdirSync(join(repo, 'tools'), { recursive: true });
+    writeFileSync(cli, '// compiled CLI\n', 'utf8');
+
+    const script = join(repo, 'csharp-xaml-graph-ai.py');
+    writeFileSync(script, aiHookScript(), 'utf8');
+
+    const session = runHook(script, repo, 'session', '', { CSHARP_XAML_GRAPH_CLI: cli });
+    expect(session.status).toBe(0);
+    expect(session.context).toContain(`node "${cli}"`);
   });
 });
 
