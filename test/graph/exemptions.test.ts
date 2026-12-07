@@ -87,4 +87,34 @@ describe('applyExemptions: what is marked, and what is left unused', () => {
     expect(marked).toEqual(findings);
     expect(unused).toEqual([]);
   });
+
+  it('covers a convention violation and a risk spot with the same rule-and-file match', () => {
+    const violations = [{
+      id: 'mvvm.thin-codebehind:Views/Shell.xaml.cs:85',
+      rule: 'mvvm.thin-codebehind',
+      category: 'mvvm' as const,
+      severity: 'high' as const,
+      title: 'Code-behind is UI lifecycle only',
+      detail: '14 statements of logic in the code-behind, first at line 85.',
+      file: 'Views/Shell.xaml.cs',
+      line: 85,
+    }];
+    const spots = [{
+      ruleId: 'workflow.fire-and-forget' as const,
+      file: 'Core/Log.cs',
+      line: 88,
+      detail: 'Async runs unawaited.',
+    }];
+
+    const result = applyExemptions([], [
+      { rule: 'mvvm.thin-codebehind', file: 'Views/Shell.xaml.cs', reason: 'composition surface' },
+      { rule: 'workflow.fire-and-forget', file: 'Core/Log.cs', reason: 'configuration extension' },
+    ], violations, spots);
+
+    expect(result.violations[0].suppressed).toBe(true);
+    expect(result.violations[0].suppressionReason).toBe('composition surface');
+    expect(result.riskSpots[0].suppressed).toBe(true);
+    expect(result.riskSpots[0].suppressionReason).toBe('configuration extension');
+    expect(result.unused).toEqual([]);
+  });
 });

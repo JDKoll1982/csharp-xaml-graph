@@ -87,6 +87,84 @@ describe('discoverEntryPoints: XAML handlers and commands', () => {
 
     expect(discoverEntryPoints([csharp(windowSource)], [xaml(orphan)])).toEqual([]);
   });
+
+  it('lists one workflow when a handler is attached to several controls', () => {
+    const many = `<Window x:Class="Sample.Views.MainWindow">
+  <Button Click="OnSave" />
+  <Button Click="OnSave" />
+  <Button Click="OnSave" />
+</Window>`;
+
+    const entries = discoverEntryPoints([csharp(windowSource)], [xaml(many)]);
+    expect(entries.filter((entry) => entry.method === 'OnSave')).toHaveLength(1);
+  });
+
+  it('does not read a property path ending in Command as a command of its own', () => {
+    const shell = `<Window x:Class="Sample.Views.MainWindow">
+  <Button Command="{x:Bind ShellActionBar.Save.Command, Mode=OneWay}" />
+</Window>`;
+
+    const entries = discoverEntryPoints([csharp(windowSource)], [xaml(shell)]);
+    expect(entries.some((entry) => entry.method === 'Command')).toBe(false);
+  });
+
+  it('does not attribute a template binding to the page that declares the template', () => {
+    const templated = `<Window x:Class="Sample.Views.MainWindow"
+    xmlns:models="using:Sample.Models">
+  <ListView>
+    <ListView.ItemTemplate>
+      <DataTemplate x:DataType="models:Row">
+        <Button Command="{x:Bind ActionCommand}" />
+      </DataTemplate>
+    </ListView.ItemTemplate>
+  </ListView>
+</Window>`;
+
+    const entries = discoverEntryPoints([csharp(windowSource)], [xaml(templated)]);
+    expect(entries.some((entry) => entry.method === 'ActionCommand')).toBe(false);
+  });
+});
+
+describe('discoverEntryPoints: handlers attached by code', () => {
+  beforeAll(async () => {
+    await initCSharpGrammar(grammarPath);
+  });
+
+  const wired = `namespace Sample.Views
+{
+  public class Panel
+  {
+    private readonly Timer _timer;
+
+    public Panel()
+    {
+      _timer.Tick += OnTick;
+    }
+
+    private void OnTick(object? sender, EventArgs e) { }
+  }
+}`;
+
+  it('yields a UI event entry point for a += handler the corpus declares', () => {
+    const file = parseCSharpFile('src/Views/Panel.cs', wired, undefined, { collectMethodCalls: true });
+    const entries = discoverEntryPoints([file], []).map(summary);
+
+    expect(entries).toContainEqual({
+      type: 'Sample.Views.Panel',
+      method: 'OnTick',
+      file: 'src/Views/Panel.cs',
+      kind: 'UI event',
+      evidence: 'code-subscription',
+      label: 'OnTick',
+    });
+  });
+
+  it('invents nothing for a += whose handler is not a workspace method', () => {
+    const external = wired.replace('OnTick;', 'Framework.OnTick;');
+    const file = parseCSharpFile('src/Views/Panel.cs', external, undefined, { collectMethodCalls: true });
+
+    expect(discoverEntryPoints([file], [])).toEqual([]);
+  });
 });
 
 describe('discoverEntryPoints: lifecycle, app constructor and background', () => {

@@ -39,7 +39,7 @@ const FILES: Record<string, string> = {
     {
         public void Save()
         {
-            System.Console.WriteLine("saved");
+            _client.Submit();
         }
     }
 }`,
@@ -88,7 +88,7 @@ describe('walk: order and depth', () => {
   it('follows a call into another workspace file and ends at the boundary', async () => {
     const drawn = await draw(FILES, mainEntry);
 
-    expect(drawn.steps.map((step) => step.label)).toEqual(['Save', 'WriteLine']);
+    expect(drawn.steps.map((step) => step.label)).toEqual(['Save', 'Submit']);
     expect(drawn.steps[0].boundary).toBe(false);
     expect(drawn.steps.at(-1)?.boundary).toBe(true);
   });
@@ -105,9 +105,47 @@ describe('walk: order and depth', () => {
   });
 });
 
+describe('walk: partial types and framework calls', () => {
+  const partial: Record<string, string> = {
+    'src/App/Main.cs': `namespace App
+{
+    public partial class Main
+    {
+        public void Run()
+        {
+            Navigate();
+        }
+    }
+}`,
+    'src/App/Main.Search.cs': `namespace App
+{
+    public partial class Main
+    {
+        private void Navigate()
+        {
+            Save();
+            System.Console.WriteLine("done");
+        }
+
+        private void Save() { }
+    }
+}`,
+  };
+
+  it('finds a method declared in another file of a partial type', async () => {
+    const drawn = await draw(partial, entryOf('App.Main', 'Run', 'src/App/Main.cs'));
+    expect(drawn.steps.map((step) => step.label)).toEqual(['Navigate', 'Save']);
+    expect(drawn.steps[1].file).toBe('src/App/Main.Search.cs');
+  });
+
+  it('draws no step for a framework call that resolves to nothing', async () => {
+    const drawn = await draw(partial, entryOf('App.Main', 'Run', 'src/App/Main.cs'));
+    expect(drawn.steps.some((step) => step.label === 'WriteLine')).toBe(false);
+  });
+});
+
 describe('walk: forks', () => {
-  const forked: Record<string, string> = {
-    'src/F.cs': `namespace N
+  const forked: Record<string, string> = {    'src/F.cs': `namespace N
 {
     public class F
     {
@@ -563,3 +601,4 @@ describe('walk: a library call does not drag the walk into the workspace', () =>
     expect(drawn.steps.every((step) => step.file !== 'src/App/Storage.cs')).toBe(true);
   });
 });
+

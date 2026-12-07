@@ -511,6 +511,44 @@ describe('risks: a failure that is handled or resolved elsewhere is not a findin
   });
 });
 
+describe('risks: a framework call is not an async gap', () => {
+  it('leaves a configuration extension named Async alone', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        public void Run()
+        {
+            configuration.WriteTo.Async(sink => sink.Sink(new GuardedSink()));
+        }
+    }
+}`;
+
+    // Serilog's WriteTo.Async returns the builder it is chained on; there is no task to await.
+    expect(rules(scan('src/S.cs', source, [4, 7]))).not.toContain('workflow.fire-and-forget');
+  });
+
+  it('honours a comment that introduces a best-effort step', () => {
+    const source = `namespace N
+{
+    public class S
+    {
+        public void Run()
+        {
+            // Persisting is best-effort: the cache above already lets this session read the secret.
+            try
+            {
+                Write();
+            }
+            catch (System.IO.IOException) { }
+        }
+    }
+}`;
+
+    expect(rules(scan('src/S.cs', source, [4, 7]))).not.toContain('workflow.swallowed-catch');
+  });
+});
+
 describe('risks: the spot is tied to the method that owns its line', () => {
   const source = `namespace N
 {

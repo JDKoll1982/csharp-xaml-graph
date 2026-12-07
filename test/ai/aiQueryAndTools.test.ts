@@ -14,6 +14,7 @@ import {
   queryWorkflowList,
   queryWorkflowTrace,
 } from '../../src/ai/query';
+import { scanRepoRisks } from '../../src/workflow/repoRisks';
 import {
   AI_HOOK_JSON_PATH,
   AI_INSTRUCTIONS_PATH,
@@ -270,20 +271,39 @@ describe('AI query helpers across all 3 features', () => {
     await initCSharpGrammar(join(process.cwd(), 'media', 'tree-sitter-c_sharp.wasm'));
     const list = queryWorkflowList(sampleWorkflowIndex, { query: 'OnSave' });
     expect(list.totalMatches).toBe(1);
+    expect(list.truncated).toBe(false);
 
     const read = async () => 'namespace App.Views { class MainPage { void OnSave() { try { } catch { } } } }';
     const trace = await queryWorkflowTrace(sampleWorkflowIndex, 'OnSave', read);
     expect(trace.entry.method).toBe('OnSave');
     expect(trace.steps.length).toBeGreaterThanOrEqual(1);
 
+    const repoRisks = scanRepoRisks([{ path: 'src/S.cs', text: 'namespace N { class S { void R() { try { } catch { } } } }' }]);
     const snapshot = await buildValidationSnapshot(
       sampleModel,
       conventionsFromModel(sampleModel),
       sampleWorkflowIndex,
       read,
+      undefined,
+      { repoRisks },
     );
     expect(snapshot.dependencyFindings).toHaveLength(1);
     expect(snapshot.conventionViolations).toHaveLength(1);
+    // The snapshot answers the same risk question `--risks` does, not just the sampled sequences'.
+    expect(snapshot.repoRiskSummary.totalSpots).toBe(repoRisks.riskSpots.length);
+    expect(snapshot.repoRiskSpots).toHaveLength(repoRisks.riskSpots.length);
+  });
+
+  it('says when a workflow list was cut short by its limit', () => {
+    const [first] = sampleWorkflowIndex.entryPoints;
+    const doubled = {
+      ...sampleWorkflowIndex,
+      entryPoints: [first, { ...first, method: 'OnOther', label: 'OnOther' }],
+    };
+    const list = queryWorkflowList(doubled, { limit: 1 });
+    expect(list.totalMatches).toBe(2);
+    expect(list.truncated).toBe(true);
+    expect(list.sequences).toHaveLength(1);
   });
 });
 

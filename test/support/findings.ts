@@ -18,6 +18,8 @@ export interface FindingInputOptions {
   usings?: Record<string, string[]>;
   /** The conventions the rules are judged by. Absent means the built-in conventions. */
   conventions?: CompiledConventions;
+  /** Which paths belong to a test project. Absent means none. */
+  isTestFile?: (path: string) => boolean;
 }
 
 /** A `FindingInput` with every field filled, so a test states only what it is about. */
@@ -55,6 +57,7 @@ export function makeFindingInput(options: FindingInputOptions = {}): FindingInpu
     usingsFor: (fullName: string) => options.usings?.[fullName] ?? [],
     xamlFiles: options.xamlFiles ?? [],
     sources: options.sources ?? [],
+    isTestFile: options.isTestFile,
     conventions: options.conventions ?? compileConventions(),
   };
 }
@@ -68,6 +71,7 @@ export function xamlFile(partial: Partial<XamlFile> & { path: string }): XamlFil
     elementTags: [],
     dataTypes: [],
     bindings: [],
+    typeReferences: [],
     xmlnsUsing: {},
     handlerNames: [],
     ...partial,

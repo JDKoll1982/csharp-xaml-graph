@@ -64,6 +64,7 @@ const xamlFile = (partial: Partial<XamlFile> & { path: string }): XamlFile => ({
   elementTags: [],
   dataTypes: [],
   bindings: [],
+  typeReferences: [],
   xmlnsUsing: {},
   handlerNames: [],
   ...partial,

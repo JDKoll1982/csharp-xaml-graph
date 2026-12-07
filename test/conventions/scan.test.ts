@@ -149,6 +149,42 @@ describe('conventions: naming', () => {
     expect(only(violations, 'naming.constant-pascal')[0].detail).toContain('maxItems');
   });
 
+  it('treats an all-capitals constant as not PascalCase, and accepts a real one', async () => {
+    const violations = await scan({
+      'Src/TitleBar.cs': [
+        'public class TitleBar',
+        '{',
+        '    private const int WAINACTIVE = 0x00;',
+        '    private const int MaxRetries = 3;',
+        '}',
+      ].join('\n'),
+    });
+
+    const found = only(violations, 'naming.constant-pascal');
+    expect(found).toHaveLength(1);
+    expect(found[0].detail).toContain('WAINACTIVE');
+  });
+
+  it('exempts a mediator Handle and a test method from the Async suffix rule', async () => {
+    const violations = await scan({
+      'Src/RemovePartHandler.cs': [
+        'public class RemovePartHandler : IRequestHandler<Ping, Pong>',
+        '{',
+        '    public async Task Handle(Ping request, CancellationToken token) { await Task.Delay(1); }',
+        '}',
+      ].join('\n'),
+      'App.Tests/OrderTests.cs': [
+        'public class OrderTests',
+        '{',
+        '    [Fact]',
+        '    public async Task LoadsRows_ShouldReturnOne_WhenTheRowExists() { await Task.Delay(1); }',
+        '}',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'naming.async-suffix')).toEqual([]);
+  });
+
   it('flags an awaited task-returning method with no Async suffix', async () => {
     const violations = await scan({
       'Src/Store.cs': [
@@ -205,6 +241,18 @@ describe('conventions: naming', () => {
     expect(found).toHaveLength(1);
     expect(found[0].detail).toContain('HTTP');
   });
+
+  it('leaves a product name and a native interop struct alone', async () => {
+    const violations = await scan({
+      'Src/MySql.cs': [
+        'namespace Shop;',
+        'public interface IService_MySQL_Orders {}',
+        'public struct INPUT { public int Type; }',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'naming.acronym-casing')).toEqual([]);
+  });
 });
 
 describe('conventions: file layout', () => {
@@ -260,6 +308,23 @@ describe('conventions: async', () => {
     const found = only(violations, 'async.no-async-void');
     expect(found).toHaveLength(1);
     expect(found[0].detail).toContain('FireAndForget');
+  });
+
+  it('accepts the ContentDialog handler shape and a nullable sender', async () => {
+    const violations = await scan({
+      'Src/OrderPage.xaml.cs': [
+        'namespace Shop;',
+        '',
+        'public partial class OrderPage',
+        '{',
+        '    private async void OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args) { await Task.Delay(1); }',
+        '    private async void OnTick(object? sender, EventArgs e) { await Task.Delay(1); }',
+        '    private async void OnWired(object sender, RoutedEventArgs e) { await Task.Delay(1); }',
+        '}',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'async.no-async-void')).toEqual([]);
   });
 });
 
@@ -433,7 +498,7 @@ describe('conventions: XAML', () => {
 
   it('flags every off-scale spacing attribute on a line, not the first', async () => {
     const violations = await scan({}, {
-      'Src/Page.xaml': '<Page><Grid Margin="0,0,60,0" RowSpacing="6" /></Page>',
+      'Src/Page.xaml': '<Page><Grid Margin="0,0,58,0" RowSpacing="6" /></Page>',
     });
 
     // Reporting only the margin left the reader fixing one value and wondering why the row remained.
@@ -441,6 +506,15 @@ describe('conventions: XAML', () => {
     expect(found).toHaveLength(2);
     expect(found.map((entry) => entry.detail).join(' ')).toContain('Margin');
     expect(found.map((entry) => entry.detail).join(' ')).toContain('RowSpacing');
+  });
+
+  it('accepts any whole multiple of 4, not just the short scale', async () => {
+    // 80, 220 and 260 are 20, 55 and 65 times 4: the guidance asks for increments of 4.
+    const violations = await scan({}, {
+      'Src/Page.xaml': '<Page><Grid Margin="0,0,260,0" /><Grid Margin="0,0,220,0" /><Grid Margin="0,0,80,0" /></Page>',
+    });
+
+    expect(only(violations, 'xaml.spacing-scale')).toEqual([]);
   });
 
   it('rejects a fractional spacing value rather than rounding it onto the scale', async () => {
@@ -472,9 +546,9 @@ describe('conventions: MVVM and dependency injection', () => {
         '{',
         '    public OrderPage() { InitializeComponent(); }',
         '',
-        '    private void OnSave(object sender, RoutedEventArgs e)',
+        '    private void Configure(Order order)',
         '    {',
-        '        if (sender is null) { return; }',
+        '        if (order.IsDraft) { Submit(order); } else { Save(order); }',
         '    }',
         '}',
       ].join('\n'),
@@ -483,6 +557,31 @@ describe('conventions: MVVM and dependency injection', () => {
     const found = only(violations, 'mvvm.thin-codebehind');
     expect(found).toHaveLength(1);
     expect(found[0].line).toBe(7);
+  });
+
+  it('leaves an event handler body and a guard clause out of the measure', async () => {
+    const violations = await scan({
+      'Src/OrderPage.xaml.cs': [
+        'public partial class OrderPage',
+        '{',
+        '    private void OnSave(object sender, RoutedEventArgs e)',
+        '    {',
+        '        if (sender is null) { return; }',
+        '        if (e.Handled) { UpdateVisualState(); }',
+        '    }',
+        '',
+        '    private void Load()',
+        '    {',
+        '        if (App.MainWindow is not { } owner)',
+        '        {',
+        '            return;',
+        '        }',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'mvvm.thin-codebehind')).toEqual([]);
   });
 
   it('flags a try block and a catch clause in the code-behind', async () => {
@@ -608,6 +707,25 @@ describe('conventions: MVVM and dependency injection', () => {
     expect(found).toHaveLength(1);
     expect(found[0].file).toBe('Src/App.xaml.cs');
   });
+
+  it('leaves the throw-away service collection a test builds alone', async () => {
+    const violations = await scan({
+      'App.Tests/RegistrationTests.cs': [
+        'public class RegistrationTests',
+        '{',
+        '    [Fact]',
+        '    public void RegistersEverything()',
+        '    {',
+        '        var services = new ServiceCollection();',
+        '        services.AddSingleton<IThing, Thing>();',
+        '        Assert.NotEmpty(services);',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+
+    expect(only(violations, 'di.centralised-registration')).toEqual([]);
+  });
 });
 
 describe('conventions: data access', () => {
@@ -635,9 +753,17 @@ describe('conventions: data access', () => {
     expect(only(violations, 'data.no-credentials')).toEqual([]);
   });
 
-  it('still reads a template that carries a password key as a credential', async () => {
+  it('does not read a password written as an interpolation hole as a credential', async () => {
     const violations = await scan({
       'Src/Settings.cs': 'public class S { private string C(string s, string d, string p) => $"Server={s};Database={d};Password={p}"; }',
+    });
+
+    expect(only(violations, 'data.no-credentials')).toEqual([]);
+  });
+
+  it('reads a literal password written into source as a credential', async () => {
+    const violations = await scan({
+      'Src/Settings.cs': 'public class S { private string C(string s) => $"Server={s};Database=app;User Id=sa;Password=Hunter2"; }',
     });
 
     expect(only(violations, 'data.no-credentials')).toHaveLength(1);

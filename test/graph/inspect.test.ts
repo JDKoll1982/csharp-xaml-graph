@@ -72,13 +72,13 @@ describe('the inspection reports a folder without deciding anything', () => {
     expect(inspection.readable).toBe(true);
     expect(inspection.problem).toBeUndefined();
     // The counts track the baseline checkout beside this one, which is edited independently of this
-    // repository. Re-recorded 2026-12-01 after it gained two C# files; the walk itself is unchanged.
-    expect(inspection.structure?.csharpFiles).toBe(896);
+    // repository. Re-recorded 2026-12-01 after it gained two C# files, and 2026-12-07 after it lost one; the walk itself is unchanged.
+    expect(inspection.structure?.csharpFiles).toBe(895);
     expect(inspection.structure?.xamlFiles).toBe(94);
     expect(inspection.structure?.projectFiles).toHaveLength(16);
     expect(inspection.structure?.solutionFiles).toHaveLength(1);
-    expect(inspection.files).toEqual({ csharp: 896, xaml: 94, truncated: false });
-    expect(inspection.evidence?.csharpFiles).toBe(896);
+    expect(inspection.files).toEqual({ csharp: 895, xaml: 94, truncated: false });
+    expect(inspection.evidence?.csharpFiles).toBe(895);
     expect(inspection.evidence?.xamlFiles).toBe(94);
   });
 
@@ -196,3 +196,5 @@ describe('the derivation the analysis and the inspection share', () => {
     expect(analysis).not.toContain('function mergeDeclarations');
   });
 });
+
+

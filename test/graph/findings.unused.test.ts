@@ -265,6 +265,42 @@ describe('computeFindings: unused types', () => {
     expect(findings[0].detail).toContain('Nothing in the analysed files refers to it, by type name or by edge.');
     expect(findings[0].detail).not.toContain('check its registration');
   });
+
+  it('calls a class a class even when the profile maps its namespace to the view layer', () => {
+    const findings = unusedTypes({
+      decls: [typeDecl({ name: 'Show', namespace: 'N.Converters' })],
+      nodes: [graphNode({ id: 'N.Converters.Show', layer: 'view' })],
+    });
+    expect(findings[0].title).toBe('Unused class: Show');
+    expect(findings[0].detail).not.toContain('check its registration');
+  });
+
+  it('counts a type the markup names through an xmlns prefix as used', () => {
+    // `{x:Bind ui:Show.If(...)}` is resolved by the XAML compiler, so no C# identifier names it.
+    expect(unusedTypes({
+      decls: [typeDecl({ name: 'Show', namespace: 'N.Converters' })],
+      nodes: [graphNode({ id: 'N.Converters.Show', layer: 'view' })],
+      xamlFiles: [xamlFile({
+        path: 'MainWindow.xaml',
+        className: 'N.MainWindow',
+        typeReferences: [{ local: 'Show', fullName: 'N.Converters.Show', line: 152 }],
+      })],
+    })).toEqual([]);
+  });
+
+  it('never reports a test class, which the runner discovers by reflection', () => {
+    expect(unusedTypes({
+      decls: [typeDecl({ name: 'OrderTests', namespace: 'N.Tests' })],
+      files: { 'N.Tests.OrderTests': 'App.Tests/OrderTests.cs' },
+      isTestFile: (path) => path.startsWith('App.Tests/'),
+    })).toEqual([]);
+  });
+
+  it('never reports a handler a mediator resolves by interface', () => {
+    expect(unusedTypes({
+      decls: [typeDecl({ name: 'RemovePartHandler', namespace: 'N', bases: ['IRequestHandler'] })],
+    })).toEqual([]);
+  });
 });
 
 describe('computeFindings: unused members', () => {

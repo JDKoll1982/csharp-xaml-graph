@@ -53,8 +53,8 @@ describe('the built-in selection', () => {
     const { csharp, xaml } = walk(repositoryRoot);
 
     // The counts track the baseline checkout beside this one, which is edited independently of this
-    // repository. Re-recorded 2026-12-01 after it gained two C# files; a silent shrink is still visible.
-    expect(csharp).toHaveLength(896);
+    // repository. Re-recorded 2026-12-01 after it gained two C# files, and 2026-12-07 after it lost one; a silent change is still visible.
+    expect(csharp).toHaveLength(895);
     expect(xaml).toHaveLength(94);
   });
 
@@ -121,3 +121,4 @@ describe('the pattern grammar', () => {
     expect(problems[0].message).toContain('It was not used.');
   });
 });
+

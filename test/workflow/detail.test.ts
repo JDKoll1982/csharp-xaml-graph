@@ -340,6 +340,37 @@ describe('parseFileDetail: structure', () => {
 });
 
 describe('detail: members other than plain methods', () => {
+  it('names a conditional-access invocation by its member, not by the whole expression', () => {
+    const detail = parse(`namespace N
+{
+    public class S
+    {
+        public void Run()
+        {
+            var activePageType = _current ?? Frame.Content?.GetType();
+            var flag = active != null && active.Namespace?.StartsWith("x") == true;
+        }
+    }
+}`);
+
+    const run = method(detail, 'Run');
+    const names = run.body.flatMap((node) => ('call' in node ? [node.call.name] : []));
+    expect(names).toEqual(['GetType', 'StartsWith']);
+  });
+
+  it('does not treat the nameof keyword as a call', () => {
+    const detail = parse(`namespace N
+{
+    public class S
+    {
+        public void Run() { var name = nameof(Run); }
+    }
+}`);
+
+    const run = method(detail, 'Run');
+    expect(run.body.filter((node) => 'call' in node)).toEqual([]);
+  });
+
   it('reads both accessors of a property and the steps inside them', () => {
     const detail = parse(`namespace N
 {

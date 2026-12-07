@@ -171,6 +171,37 @@ describe('parseXamlFile', () => {
     expect(handlers).toEqual(['OnSave', 'OnTap']);
   });
 
+  it('records a type the markup names through an xmlns prefix', () => {
+    const markup = `<Page xmlns:ui="using:Sample.Converters">
+  <TextBlock Visibility="{x:Bind ui:Show.If(ViewModel.IsReady), Mode=OneWay}" />
+  <ui:Show />
+</Page>`;
+    const file = parseXamlFile('a.xaml', markup);
+    const names = file.typeReferences.map((reference) => reference.fullName);
+    expect(names).toContain('Sample.Converters.Show');
+  });
+
+  it('ignores markup-namespace prefixes, which name no CLR type', () => {
+    const markup = `<Page xmlns:ui="using:Sample.Converters">
+  <TextBlock Text="{x:Bind Name, Mode=OneWay}" x:Name="Text" />
+</Page>`;
+    expect(parseXamlFile('a.xaml', markup).typeReferences).toEqual([]);
+  });
+
+  it('recognizes an event by its name suffix, not by a short allow-list', () => {
+    const markup = `<Page>
+  <AutoSuggestBox QueryChanged="OnQueryChanged" QuerySubmitted="OnQuerySubmitted" />
+  <ListView ItemInvoked="OnItemInvoked" AutoGeneratingColumn="OnAutoGeneratingColumn" />
+  <PasswordBox PasswordChanged="OnPasswordChanged" PreviewKeyDown="OnPreviewKeyDown" />
+  <TextBlock Mode="OneWay" Tag="OnQueryChanged" />
+</Page>`;
+    const handlers = parseXamlFile('a.xaml', markup).handlerNames;
+    expect(handlers).toEqual([
+      'OnQueryChanged', 'OnQuerySubmitted', 'OnItemInvoked',
+      'OnAutoGeneratingColumn', 'OnPasswordChanged', 'OnPreviewKeyDown',
+    ]);
+  });
+
   it('reads page-level bindings with their dialect, expression and line', () => {
     const file = parseXamlFile('a.xaml', page);
     const status = file.bindings.find((binding) => binding.expression === 'ViewModel.StatusMessage');

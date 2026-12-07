@@ -41,7 +41,7 @@ const expectedCalls: MethodCallRecord[] = [
   { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: '_dep', name: 'Do', line: 15, site: 'call' },
   { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: '_dep', name: 'Plain', line: 16, site: 'call' },
   { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: '', name: 'Other', line: 17, site: 'create' },
-  { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: 'btn', name: 'Click', line: 18, site: 'subscribe' },
+  { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: 'btn', name: 'Click', handler: 'Handler', line: 18, site: 'subscribe' },
   { ownerType: 'N.S', ownerMethod: 'Run', ownerLine: 13, receiver: '', name: 'handler', line: 19, site: 'invoke' },
 ];
 
@@ -80,7 +80,7 @@ describe('parseCSharpFile: opt-in method-call collection', () => {
     });
   });
 
-  it('records a += on a member access as a subscribe site', () => {
+  it('records a += on a member access as a subscribe site with its handler', () => {
     const calls = parseWithCalls(source).methodCalls ?? [];
     expect(calls).toContainEqual({
       ownerType: 'N.S',
@@ -88,6 +88,7 @@ describe('parseCSharpFile: opt-in method-call collection', () => {
       ownerLine: 13,
       receiver: 'btn',
       name: 'Click',
+      handler: 'Handler',
       line: 18,
       site: 'subscribe',
     });
