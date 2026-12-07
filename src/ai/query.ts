@@ -48,6 +48,8 @@ export interface SummaryResult {
     edgesByKind: Record<string, number>;
     findingsByKind: Record<string, number>;
     totalFindings: number;
+    /** How many findings a documented exception covers; they are still listed (FR-076). */
+    suppressedFindings: number;
   };
   conventions: {
     totalViolations: number;
@@ -55,6 +57,8 @@ export interface SummaryResult {
     truncated: boolean;
     byCategory: Record<string, number>;
     bySeverity: Record<string, number>;
+    /** How many violations a documented exception covers. */
+    suppressedViolations: number;
   };
   workflows: {
     totalEntryPoints: number;
@@ -113,6 +117,7 @@ export function querySummary(
       edgesByKind,
       findingsByKind,
       totalFindings: model.findings.length,
+      suppressedFindings: model.findings.filter((finding) => finding.suppressed).length,
     },
     conventions: {
       totalViolations: conventions.violations.length,
@@ -120,6 +125,7 @@ export function querySummary(
       truncated: conventions.truncated,
       byCategory,
       bySeverity,
+      suppressedViolations: conventions.violations.filter((violation) => violation.suppressed).length,
     },
     workflows: {
       totalEntryPoints: workflowIndex.entryPoints.length,
@@ -380,8 +386,8 @@ export interface WorkflowsQueryOptions {
 export function queryWorkflowList(
   index: WorkflowIndex,
   options: WorkflowsQueryOptions = {},
-): { totalMatches: number; sequences: WorkflowListItem[] } {
-  const limit = Math.max(1, Math.min(300, options.limit ?? 100));
+): { totalMatches: number; truncated: boolean; sequences: WorkflowListItem[] } {
+  const limit = Math.max(1, Math.min(2000, options.limit ?? 100));
   const needle = options.query?.trim().toLowerCase() ?? '';
   const fileNeedle = options.file?.trim().toLowerCase() ?? '';
 
@@ -412,7 +418,11 @@ export function queryWorkflowList(
     return true;
   });
 
-  return { totalMatches: matched.length, sequences: matched.slice(0, limit) };
+  return {
+    totalMatches: matched.length,
+    truncated: matched.length > limit,
+    sequences: matched.slice(0, limit),
+  };
 }
 
 export interface WorkflowTraceResult {
@@ -433,7 +443,18 @@ export async function queryWorkflowTrace(
   read: (path: string) => Promise<string>,
   projectText?: string,
 ): Promise<WorkflowTraceResult> {
-  const all = queryWorkflowList(index, { limit: 1000 }).sequences;
+  // The list is capped for a reader; a trace lookup must reach every entry point, so it searches the
+  // index itself rather than the paginated query.
+  const all: WorkflowListItem[] = index.entryPoints.map((entry) => ({
+    id: sequenceId(entry.file, entry.type, entry.method),
+    label: entry.label,
+    type: entry.type,
+    method: entry.method,
+    file: entry.file,
+    line: entry.line,
+    startKind: entry.kind,
+    evidence: entry.evidence,
+  }));
   const needle = idOrQuery.trim().toLowerCase();
   const exact = all.find((item) => item.id.toLowerCase() === needle);
   const partial = exact ?? all.find((item) =>
@@ -475,6 +496,9 @@ export interface RepoRiskRow {
   file: string;
   line: number;
   detail: string;
+  /** True when a documented exception covers the spot; it is still listed with its reason. */
+  suppressed?: boolean;
+  suppressionReason?: string;
 }
 
 export interface RepoRisksResult {
@@ -486,6 +510,8 @@ export interface RepoRisksResult {
   totalSpots: number;
   /** How many spots the filters matched. */
   totalMatches: number;
+  /** How many of the spots a documented exception covers. */
+  suppressedSpots: number;
   /** One row per rule that fired, worst count first, so a reader sees the shape at a glance. */
   byRule: { rule: RiskRuleId; title: string; severity: RiskSeverity; count: number }[];
   riskSpots: RepoRiskRow[];
@@ -516,6 +542,8 @@ export function queryRepoRisks(
       file: spot.file,
       line: spot.line,
       detail: spot.detail,
+      ...(spot.suppressed ? { suppressed: true } : {}),
+      ...(spot.suppressionReason ? { suppressionReason: spot.suppressionReason } : {}),
     };
   });
 
@@ -556,6 +584,7 @@ export function queryRepoRisks(
     truncated: scan.truncated,
     totalSpots: rows.length,
     totalMatches: matched.length,
+    suppressedSpots: rows.filter((row) => row.suppressed).length,
     byRule,
     riskSpots: matched.slice(0, limit),
   };
@@ -566,6 +595,17 @@ export interface ValidationSnapshot {
   summary: SummaryResult;
   dependencyFindings: Finding[];
   conventionViolations: ConventionViolation[];
+  /**
+   * The repository-wide risk scan — the same answer `--risks` gives — so the two commands cannot
+   * disagree about whether a spot exists. A sequence's own spots are a subset of these.
+   */
+  repoRiskSpots: RepoRiskRow[];
+  repoRiskSummary: {
+    filesScanned: number;
+    totalSpots: number;
+    suppressedSpots: number;
+    truncated: boolean;
+  };
   workflowRisks: {
     sequenceId: string;
     entryLabel: string;
@@ -580,6 +620,9 @@ export interface ValidationSnapshotOptions {
   maxDependencyFindings?: number;
   maxConventionViolations?: number;
   maxWorkflowSequences?: number;
+  /** The repository-wide scan, when the caller already ran it. */
+  repoRisks?: RepoRiskScan;
+  maxRepoRiskSpots?: number;
 }
 
 /**
@@ -628,6 +671,15 @@ export async function buildValidationSnapshot(
     summary,
     dependencyFindings,
     conventionViolations,
+    repoRiskSpots: options.repoRisks
+      ? queryRepoRisks(options.repoRisks, { limit: options.maxRepoRiskSpots ?? 500 }).riskSpots
+      : [],
+    repoRiskSummary: {
+      filesScanned: options.repoRisks?.filesScanned ?? 0,
+      totalSpots: options.repoRisks?.riskSpots.length ?? 0,
+      suppressedSpots: (options.repoRisks?.riskSpots ?? []).filter((spot) => spot.suppressed).length,
+      truncated: options.repoRisks?.truncated ?? false,
+    },
     workflowRisks,
   };
 }

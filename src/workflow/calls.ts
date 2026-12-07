@@ -69,11 +69,45 @@ export function namesLibraryType(receiver: string): boolean {
 }
 
 /**
+ * Members the language or the base class library defines. A traced call to one of these is the
+ * framework doing its job, not a step of the application's workflow, so it gets no step.
+ *
+ * The list is deliberately short and only holds names that are never an application's own method in
+ * practice. A workspace method with the same name still resolves before this is consulted.
+ */
+export const FRAMEWORK_MEMBER_NAMES = new Set([
+  'nameof', 'GetType', 'ToString', 'GetHashCode', 'Equals', 'ReferenceEquals',
+  'FirstOrDefault', 'SingleOrDefault', 'LastOrDefault', 'ThrowIfNull', 'IsNullOrEmpty',
+  'IsNullOrWhiteSpace', 'Clamp', 'FromArgb', 'FromRgb', 'GetValue', 'SetValue',
+  'StartsWith', 'EndsWith', 'Substring', 'Trim', 'TrimStart', 'TrimEnd',
+  'ToLower', 'ToUpper', 'ToLowerInvariant', 'ToUpperInvariant', 'PadLeft', 'PadRight',
+  'Add', 'AddRange', 'Clear', 'Empty',
+]);
+
+/** Type names the framework provides, whose construction is not a workflow step. */
+export const FRAMEWORK_TYPE_NAMES = new Set([
+  'Thickness', 'CornerRadius', 'SolidColorBrush', 'LinearGradientBrush', 'Point', 'Rect', 'Size',
+  'Color', 'Brush', 'Uri', 'TimeSpan', 'StringBuilder', 'List', 'IList', 'Dictionary', 'IDictionary',
+  'HashSet', 'ISet', 'Queue', 'Stack', 'TaskCompletionSource', 'CancellationTokenSource',
+]);
+
+/**
+ * True when a call that resolved to nothing is nonetheless framework work rather than an edge that
+ * leaves the workspace. Used to keep `Equals`, `GetType`, `new Thickness(...)` and `File.Exists` out
+ * of a trace that is meant to show the application's logic.
+ */
+export function isFrameworkStep(call: MethodCall): boolean {
+  if (call.site === 'create') {
+    return FRAMEWORK_TYPE_NAMES.has(call.name) || BCL_TYPE_NAMES.has(call.name);
+  }
+  return FRAMEWORK_MEMBER_NAMES.has(call.name) || namesLibraryType(call.receiver);
+}
+
+/**
  * Resolves a call to a `MethodKey` by name: its own type first, then across the workspace.
  * Returns `null` when no candidate remains, when more than one remains (never guess between two
  * types), or when the call's name is empty.
- */
-export function resolveCall(call: MethodCall, table: MethodKey[]): MethodKey | null {
+ */export function resolveCall(call: MethodCall, table: MethodKey[]): MethodKey | null {
   if (call.name === '') {
     return null;
   }

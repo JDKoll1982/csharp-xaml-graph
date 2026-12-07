@@ -22,6 +22,10 @@ export interface ConventionViolation {
   line: number;
   /** The graph node the violation points at, when the rule is about a declared type. */
   nodeId?: string;
+  /** True when a documented exception covers this violation; it stays in the list with its reason. */
+  suppressed?: boolean;
+  /** The reason the repository recorded, copied onto the violation so the report carries it. */
+  suppressionReason?: string;
 }
 
 export interface ConventionTextFile {
@@ -39,6 +43,12 @@ export interface ConventionInput {
   xamlText: ConventionTextFile[];
   /** Project and database files the analysis does not parse: `*.csproj`, `*.props`, `*.sql`. */
   project: ConventionTextFile[];
+  /**
+   * True when a path belongs to a test project. Test code is discovered by the runner, so the
+   * application conventions do not govern its names, its fixtures' dummy credentials, or the service
+   * collection a test builds to assert a registration.
+   */
+  isTestFile?: (path: string) => boolean;
 }
 
 export interface ConventionScanResult {
@@ -56,23 +66,27 @@ const TEST_ATTRIBUTES = new Set([
   'Fact', 'Theory', 'Test', 'TestMethod', 'DataTestMethod', 'TestCase', 'TestInitialize',
 ]);
 
-const BANNED_ABBREVIATIONS = new Set(['cfg', 'usr', 'msg', 'auth', 'sess', 'rpt', 'ws']);
+/** Attributes whose name marks a test method, including the runner's prefixed variants (`SkippableFact`). */
+function isTestAttribute(name: string): boolean {
+  return TEST_ATTRIBUTES.has(name) || /(?:Fact|Theory|TestMethod|DataTestMethod|TestCase)$/.test(name);
+}
 
-const SPACING_SCALE = new Set([0, 4, 8, 12, 16, 24, 32, 40, 48]);
+const BANNED_ABBREVIATIONS = new Set(['cfg', 'usr', 'msg', 'auth', 'sess', 'rpt', 'ws']);
 
 /**
  * Whether a signature is shaped like an event handler's.
  *
- * `async void` is allowed only for event handlers, and a handler is `(object sender, EventArgs e)` or a
- * single argument derived from `EventArgs`.
+ * `async void` is allowed only for event handlers, and a handler is `(object sender, EventArgs e)`, a
+ * single argument derived from `EventArgs`, or a framework-raised pair whose second argument derives
+ * from `EventArgs` — `OnPrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs
+ * args)` is the ContentDialog form. Nullable annotations (`object?`) do not change the shape.
  */
 function isEventHandlerSignature(parameters: string[]): boolean {
-  if (parameters.length === 1) {
-    return /EventArgs$/.test(parameters[0].trim());
+  const stripped = parameters.map((parameter) => parameter.replace(/\?/g, '').trim());
+  if (stripped.length === 1) {
+    return /EventArgs$/.test(stripped[0]);
   }
-  return parameters.length === 2
-    && /^(?:object|System\.Object)$/.test(parameters[0].trim())
-    && /EventArgs$/.test(parameters[1].trim());
+  return stripped.length === 2 && /EventArgs$/.test(stripped[1]);
 }
 
 const REGISTRATION = /\bservices\s*\.\s*Add(?:Singleton|Transient|Scoped|HostedService|KeyedSingleton|KeyedTransient|KeyedScoped)\b/;
@@ -82,6 +96,20 @@ const CREDENTIAL_KEY = /\b(?:Server|Data\s+Source|Initial\s+Catalog|Database|Use
 const PASCAL = /^[A-Z][A-Za-z0-9_]*$/;
 const UNDERSCORE_CAMEL = /^_[a-z][A-Za-z0-9]*$/;
 const STATIC_CAMEL = /^s_[a-z][A-Za-z0-9]*$/;
+
+/**
+ * A constant is PascalCase when it starts with a capital and is not written in full capitals.
+ *
+ * `PASCAL` alone accepts `WAINACTIVE`: every letter is in the upper-case part of the character
+ * class. PascalCase capitalises each word, so a name with no lower-case letter at all is the
+ * screaming-snake habit, not PascalCase.
+ */
+function isPascalConstant(name: string): boolean {
+  return PASCAL.test(name) && (name.length === 1 || /[a-z]/.test(name));
+}
+
+/** Product names whose casing is the product's, not an acronym's to be re-cased. */
+const PRODUCT_NAMES = ['MySQL', 'PostgreSQL', 'SQLite', 'MSSQL'];
 
 /** Files a build writes, which no convention governs. */
 function isGenerated(path: string): boolean {
@@ -117,7 +145,7 @@ function longAcronym(name: string): string | null {
 }
 
 function hasTestAttribute(decl: { attributes: string[] }): boolean {
-  return decl.attributes.some((attribute) => TEST_ATTRIBUTES.has(attribute));
+  return decl.attributes.some(isTestAttribute);
 }
 
 /**
@@ -237,10 +265,34 @@ export function scanConventions(input: ConventionInput): ConventionScanResult {
 /* ---------------------------------------------------------------- declarations */
 
 function scanDeclarations(input: ConventionInput, collector: Collector): void {
+  const isTest = input.isTestFile ?? ((): boolean => false);
+
+  /**
+   * Methods the framework or a subscription calls rather than the code. A XAML handler and a
+   * `+=` target are both event handlers, whatever their signature looks like.
+   */
+  const wiredHandlers = new Set<string>(input.xaml.flatMap((file) => file.handlerNames));
+  for (const file of input.csharpText) {
+    if (typeof file.text !== 'string') {
+      continue;
+    }
+    for (const match of file.text.matchAll(/\+=\s*([A-Za-z_][A-Za-z0-9_]*)\s*[;,)]/g)) {
+      wiredHandlers.add(match[1]);
+    }
+  }
+
+  /** Interfaces whose `Handle` name a mediator requires and a rename would break. */
+  const DISPATCHER_BASES = new Set([
+    'IRequestHandler', 'IStreamRequestHandler', 'INotificationHandler',
+    'IRequestPreProcessor', 'IRequestPostProcessor', 'IRequestExceptionHandler',
+    'IPipelineBehavior', 'IStreamPipelineBehavior',
+  ]);
+
   for (const file of input.csharp) {
     if (isGenerated(file.path)) {
       continue;
     }
+    const inTestProject = isTest(file.path);
     const nested = nestedNames(file.types);
 
     for (const decl of file.types) {
@@ -265,9 +317,13 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
       }
 
       // An acronym of three or more letters is written as a word — `HtmlTag`, not `HTMLTag` — while a
-      // two-letter acronym keeps both capitals, which is why only a longer run is reported.
+      // two-letter acronym keeps both capitals, which is why only a longer run is reported. A native
+      // interop struct mirrors its Windows header name (`INPUT`, `KEYBDINPUT`) and is left alone, as
+      // is a product name such as `MySQL` whose casing belongs to the product.
       const acronym = longAcronym(decl.name);
-      if (acronym) {
+      const productNamed = PRODUCT_NAMES.some((product) => decl.name.includes(product));
+      const nativeInterop = decl.kind === 'struct' && !/[a-z]/.test(decl.name);
+      if (acronym && !productNamed && !nativeInterop) {
         collector.add(
           'naming.acronym-casing',
           file.path,
@@ -305,7 +361,7 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
 
       for (const field of decl.fields) {
         if (field.isConst) {
-          if (!PASCAL.test(field.name)) {
+          if (!isPascalConstant(field.name)) {
             collector.add(
               'naming.constant-pascal',
               file.path,
@@ -358,10 +414,12 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
         }
 
         // The TAP guidance allows `async void` for an event handler and for nothing else: the caller
-        // cannot await it or catch what it throws.
+        // cannot await it or catch what it throws. A method the markup or a `+=` wires to an event is
+        // a handler even when its signature is the framework's own pair rather than `object`/`EventArgs`.
         if (method.isAsync
           && /^void\b/.test(method.returnType)
-          && !isEventHandlerSignature(method.rawParamTypes)) {
+          && !isEventHandlerSignature(method.rawParamTypes)
+          && !wiredHandlers.has(method.name)) {
           collector.add(
             'async.no-async-void',
             file.path,
@@ -371,11 +429,17 @@ function scanDeclarations(input: ConventionInput, collector: Collector): void {
           );
         }
 
+        // A mediator calls `Handle` by name, so the interface fixes it; renaming it breaks dispatch.
+        const dispatchesByInterface = method.name === 'Handle'
+          && decl.bases.some((base) => DISPATCHER_BASES.has(base.split('<')[0]));
+
         if (method.isAsync
           && /^(?:Task|ValueTask)\b/.test(method.returnType)
           && !method.name.endsWith('Async')
           && !method.isOverride
-          && !method.isPartial) {
+          && !method.isPartial
+          && !dispatchesByInterface
+          && !inTestProject) {
           collector.add(
             'naming.async-suffix',
             file.path,
@@ -639,8 +703,11 @@ function literalColours(line: string): ColourUse[] {
 }
 
 /**
- * The first off-scale component of a thickness, or null when every component is on the scale.
+ * The first component of a thickness that is not a whole multiple of 4, or null when every component
+ * is on the scale.
  *
+ * Microsoft's alignment guidance asks for dimensions "in increments of 4 epx", so the test is
+ * divisibility, not membership of a short list: `260` is on the scale (65 × 4) and `20` is on it too.
  * A fractional value is off the scale even when it rounds to one on it: `4.4` is not 4, and a
  * convention that says "only these values" does not mean "these values, near enough".
  */
@@ -653,7 +720,7 @@ function spacingOffScale(value: string): number | null {
       continue;
     }
     const size = Number(part);
-    if (!Number.isInteger(size) || !SPACING_SCALE.has(Math.abs(size))) {
+    if (!Number.isInteger(size) || Math.abs(size) % 4 !== 0) {
       return size;
     }
   }
@@ -794,8 +861,147 @@ function codeBehindBases(input: ConventionInput): Map<string, Set<string>> {
 /** A type that is the application or a window: the shell, not a view behind markup. */
 const SHELL_BASES = new Set(['Application', 'Window', 'WindowEx']);
 
+/**
+ * The line span a member occupies, from its declaration line to its closing brace.
+ *
+ * Used to tell a statement inside an event handler — which is exactly what a page's code-behind is
+ * for — from one in a helper the code-behind wrote for itself. An expression-bodied member has no
+ * braces, so its span is its own line.
+ */
+function memberSpan(code: string[], startLine: number): { start: number; end: number } {
+  const start = Math.max(0, startLine - 1);
+  let depth = 0;
+  let opened = false;
+  for (let at = start; at < code.length; at += 1) {
+    for (const character of code[at]) {
+      if (character === '{') {
+        depth += 1;
+        opened = true;
+      } else if (character === '}') {
+        depth -= 1;
+      }
+    }
+    if (opened && depth === 0) {
+      return { start: startLine, end: at + 1 };
+    }
+    if (!opened && at > start + 3) {
+      break;
+    }
+  }
+  return { start: startLine, end: startLine };
+}
+
+/** A method the framework or the markup calls: `(object sender, XEventArgs e)`, `OnX`, `Foo_Click`. */
+function isHandlerMethod(method: { name: string; rawParamTypes: string[] }, wired: Set<string>): boolean {
+  const parameters = method.rawParamTypes.map((type) => type.replace(/\?/g, '').trim());
+  const signature = parameters.length === 2 && /EventArgs$/.test(parameters[1]);
+  const lifecycleOverride = /^On[A-Z]/.test(method.name) && /EventArgs$/.test(parameters[parameters.length - 1] ?? '');
+  const convention = /_(?:Click|Changed|Tapped|Loaded|SelectionChanged|PointerPressed|KeyDown|Invoked|Submitted|Activated|Closed|Opened|DoubleTapped)$/.test(method.name);
+  return signature || lifecycleOverride || convention || wired.has(method.name);
+}
+
+/**
+ * True when the `if` on this line is a guard clause: its whole body is `return`, `continue`,
+ * `break`, `throw`, `Close()` or `Hide()`, and it has no `else`.
+ *
+ * Refusing an input and leaving the handler is lifecycle boilerplate, not the branching logic the
+ * rule is about — `if (App.MainWindow is not { } owner) { return; }` is what a page's code-behind is
+ * *for*. The condition is read by matching parentheses, because it can span lines and can itself
+ * contain braces (`is not { } owner`), and the body is read from the block that follows it.
+ */
+function isGuardClause(code: string[], index: number): boolean {
+  if (!/^[\s{}]*if\s*\(/.test(code[index])) {
+    return false;
+  }
+
+  const window = code.slice(index, Math.min(code.length, index + 12)).join('\n');
+  const open = window.indexOf('(');
+
+  let depth = 0;
+  let close = -1;
+  for (let at = open; at < window.length; at += 1) {
+    if (window[at] === '(') {
+      depth += 1;
+    } else if (window[at] === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        close = at;
+        break;
+      }
+    }
+  }
+  if (close < 0) {
+    return false;
+  }
+
+  let brace = -1;
+  for (let at = close + 1; at < window.length; at += 1) {
+    if (window[at] === '{') {
+      brace = at;
+      break;
+    }
+    if (window[at] === ';') {
+      return false;
+    }
+  }
+  if (brace < 0) {
+    return false;
+  }
+
+  const firstStatement = window.slice(brace + 1)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && line !== '{' && line !== '}' && !line.startsWith('//'))
+    [0] ?? '';
+  const leaves = /^(?:return|continue|break|throw)\b/.test(firstStatement)
+    || /^(?:Close|Hide)\s*\(\s*\)\s*;/.test(firstStatement);
+  if (!leaves) {
+    return false;
+  }
+
+  // The end of this `if` block: an `else` right after it makes a two-way branch, not a guard.
+  let blockDepth = 0;
+  for (let at = brace; at < window.length; at += 1) {
+    if (window[at] === '{') {
+      blockDepth += 1;
+    } else if (window[at] === '}') {
+      blockDepth -= 1;
+      if (blockDepth === 0) {
+        const after = window.slice(at + 1).replace(/^\s+/, '');
+        return !after.startsWith('else');
+      }
+    }
+  }
+  return true;
+}
+
 function scanCodeBehind(input: ConventionInput, collector: Collector): void {
   const bases = codeBehindBases(input);
+
+  // Which code-behind member each XAML handler belongs to, so an event-handler body can be told from
+  // a helper the file wrote for itself.
+  const parsedByPath = new Map(input.csharp.map((file) => [file.path, file]));
+  const fileOfType = new Map<string, string>();
+  for (const file of input.csharp) {
+    for (const decl of file.types) {
+      fileOfType.set(decl.fullName, file.path);
+    }
+  }
+  const wiredByFile = new Map<string, Set<string>>();
+  for (const xaml of input.xaml) {
+    if (!xaml.className) {
+      continue;
+    }
+    const file = fileOfType.get(xaml.className);
+    if (!file) {
+      continue;
+    }
+    const names = wiredByFile.get(file) ?? new Set<string>();
+    for (const handler of xaml.handlerNames) {
+      names.add(handler);
+    }
+    wiredByFile.set(file, names);
+  }
 
   for (const file of input.csharpText) {
     if (!isCodeBehind(file.path) || isGenerated(file.path) || typeof file.text !== 'string') {
@@ -806,14 +1012,30 @@ function scanCodeBehind(input: ConventionInput, collector: Collector): void {
       continue;
     }
 
-    const found: number[] = [];
     const code = codeLines(file.text);
+    const wired = wiredByFile.get(file.path) ?? new Set<string>();
+    // A handler's body is UI glue: an `if` that unwraps the sender or a loop over the visual tree is
+    // what the code-behind exists to hold, not the business logic this rule is about.
+    const handlerSpans: { start: number; end: number }[] = [];
+    for (const decl of parsedByPath.get(file.path)?.types ?? []) {
+      for (const method of decl.methods) {
+        if (isHandlerMethod(method, wired)) {
+          handlerSpans.push(memberSpan(code, method.line));
+        }
+      }
+    }
+
+    const found: number[] = [];
     for (let index = 0; index < code.length; index += 1) {
       if (!code[index].trim()) {
         continue;
       }
-      if (BUSINESS.test(code[index])) {
-        found.push(index + 1);
+      const line = index + 1;
+      if (handlerSpans.some((span) => line >= span.start && line <= span.end)) {
+        continue;
+      }
+      if (BUSINESS.test(code[index]) && !isGuardClause(code, index)) {
+        found.push(line);
       }
     }
     if (found.length > 0) {
@@ -830,6 +1052,7 @@ function scanCodeBehind(input: ConventionInput, collector: Collector): void {
 /* ---------------------------------------------------------------- raw text */
 
 function scanText(input: ConventionInput, collector: Collector): void {
+  const isTest = input.isTestFile ?? ((): boolean => false);
   const files: { file: ConventionTextFile; csharp: boolean }[] = [
     ...input.csharpText.map((file) => ({ file, csharp: true })),
     ...input.xamlText.map((file) => ({ file, csharp: false })),
@@ -840,6 +1063,9 @@ function scanText(input: ConventionInput, collector: Collector): void {
       continue;
     }
     const registrationAllowed = /dependenc|registration|serviceextensions|servicecollection/i.test(file.path);
+    // A test fixture's dummy connection string is not a secret, and the service collection a test
+    // builds to assert a registration is not the composition root.
+    const inTestProject = isTest(file.path);
 
     for (const { line, text } of linesOf(file.text)) {
       const trimmed = text.trim();
@@ -856,7 +1082,7 @@ function scanText(input: ConventionInput, collector: Collector): void {
         );
       }
 
-      if (csharp && REGISTRATION.test(text) && !registrationAllowed) {
+      if (csharp && !inTestProject && REGISTRATION.test(text) && !registrationAllowed) {
         collector.add(
           'di.centralised-registration',
           file.path,
@@ -865,7 +1091,7 @@ function scanText(input: ConventionInput, collector: Collector): void {
         );
       }
 
-      if (csharp && looksLikeConnectionString(text)) {
+      if (csharp && !inTestProject && looksLikeConnectionString(text)) {
         collector.add(
           'data.no-credentials',
           file.path,
@@ -896,14 +1122,25 @@ function looksLikeConnectionString(line: string): boolean {
       return false;
     }
     // A credential names one. Without a password key the literal is a host and a database name, which
-    // is not a secret, so it is not reported (FR-067). A template with no literal value in it at all is
-    // likewise not a credential (FR-068).
-    return SECRET_KEY.test(literal);
+    // is not a secret, so it is not reported (FR-067). A template whose password is an interpolation
+    // hole — `Password={Password}` — composes the secret at run time, so nothing is committed
+    // (FR-068); only a literal value is a credential written into source.
+    return hasLiteralSecret(literal);
   });
 }
 
-/** The keys that carry a secret. Without one of these the literal is a template, not a credential. */
-const SECRET_KEY = /(?:^|[";{\s])(?:Password|Pwd)\s*=/i;
+/** The password key and the value written after it. */
+const SECRET_ASSIGNMENT = /(?:^|[";{\s])(?:Password|Pwd)\s*=\s*([^;"}]*)/i;
+
+/** True when a password key carries a value rather than an interpolation hole. */
+function hasLiteralSecret(literal: string): boolean {
+  const assignment = SECRET_ASSIGNMENT.exec(literal);
+  if (!assignment) {
+    return false;
+  }
+  const value = assignment[1].trim();
+  return value !== '' && !value.startsWith('{');
+}
 
 /* ---------------------------------------------------------------- project */
 

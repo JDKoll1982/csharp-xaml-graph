@@ -12,7 +12,6 @@ import type {
   Fork,
   Loop,
   LoopKind,
-  MethodCall,
   MethodDetail,
   SequenceDetail,
   Step,
@@ -79,39 +78,72 @@ function walkAll(node: any, visit: (current: any) => void): void {
   }
 }
 
+/**
+ * The name a call invokes and the receiver it is made on, or null when the invocation's function is
+ * not a callable name.
+ *
+ * `a?.GetType()` is an `invocation_expression` whose function is a `conditional_access_expression`
+ * wrapping the whole expression before the `?.`, so reading its text yields
+ * `_p ?? Frame.Content?.GetType`. Only the member binding names the method; anything else is not a
+ * call this walk can follow.
+ */
+function calleeOf(fn: any): { name: string; receiver: string } | null {
+  if (!fn) {
+    return null;
+  }
+  const nameOfNode = (node: any): string => (node?.type === 'generic_name'
+    ? text(node.childForFieldName?.('name') ?? named(node)[0])
+    : text(node)).trim();
+
+  switch (fn.type) {
+    case 'identifier':
+      return { name: text(fn).trim(), receiver: '' };
+    case 'generic_name':
+      return { name: nameOfNode(fn), receiver: '' };
+    case 'member_access_expression':
+    case 'member_binding_expression': {
+      const receiver = text(fn.childForFieldName?.('expression') ?? named(fn)[0]).trim();
+      const nameNode = fn.childForFieldName?.('name') ?? named(fn)[named(fn).length - 1];
+      return { name: nameOfNode(nameNode), receiver };
+    }
+    case 'conditional_access_expression': {
+      const binding = named(fn).find((child: any) => child.type === 'member_binding_expression');
+      if (!binding) {
+        return null;
+      }
+      const nameNode = named(binding).find((child: any) =>
+        child.type === 'identifier' || child.type === 'generic_name');
+      const receiverNode = named(fn).find((child: any) => child.type !== 'member_binding_expression');
+      return { name: nameOfNode(nameNode), receiver: text(receiverNode).trim() };
+    }
+    default:
+      return null;
+  }
+}
+
 function stepFromInvocation(current: any, ctx: BodyContext): Step | undefined {
   const fn = current.childForFieldName?.('function') ?? named(current)[0];
-  if (!fn) {
+  const callee = calleeOf(fn);
+  if (!callee || !callee.name) {
+    return undefined;
+  }
+  // `nameof(x)` is a language keyword with a call's syntax; nothing runs.
+  if (callee.name === 'nameof') {
     return undefined;
   }
 
-  let record: Omit<MethodCall, 'file'>;
-  if (fn.type === 'member_access_expression') {
-    const receiver = text(fn.childForFieldName?.('expression') ?? named(fn)[0]).trim();
-    const nameNode = fn.childForFieldName?.('name') ?? named(fn)[named(fn).length - 1];
-    record = {
+  return {
+    call: {
       ownerType: ctx.ownerType,
       ownerMethod: ctx.ownerMethod,
       ownerLine: ctx.ownerLine,
-      receiver,
-      name: nameNode?.type === 'generic_name'
-        ? text(nameNode.childForFieldName?.('name') ?? named(nameNode)[0]).trim()
-        : text(nameNode).trim(),
+      receiver: callee.receiver,
+      name: callee.name,
       line: lineOf(current),
-      site: 'call',
-    };
-  } else {
-    record = {
-      ownerType: ctx.ownerType,
-      ownerMethod: ctx.ownerMethod,
-      ownerLine: ctx.ownerLine,
-      receiver: '',
-      name: text(fn).trim(),
-      line: lineOf(current),
-      site: 'invoke',
-    };
-  }
-  return { call: { ...record, file: ctx.file } };
+      file: ctx.file,
+      site: callee.receiver ? 'call' : 'invoke',
+    },
+  };
 }
 
 function stepFromCreation(current: any, ctx: BodyContext): Step | undefined {

@@ -384,8 +384,8 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Spacing is on the 4 epx scale',
     category: 'xaml',
     severity: 'medium',
-    statement: 'Every margin, padding, spacing and size is 0 or one of 4, 8, 12, 16, 24, 32, 40, 48.',
-    measure: 'a spacing value off the scale',
+    statement: 'Every margin, padding and spacing is a whole multiple of 4 epx.',
+    measure: 'a margin, padding or spacing value that is not a multiple of 4',
     sources: [
       {
         publisher: LEARN,
@@ -419,10 +419,11 @@ export const CONVENTION_RULES: ConventionRule[] = [
     title: 'Code-behind is UI lifecycle only',
     category: 'mvvm',
     severity: 'high',
-    statement: 'A page\'s `.xaml.cs` holds lifecycle boilerplate; a branch, a loop, a `try`, a `catch` or a'
-      + ' data call in one is a defect. The application and the shell window are the composition root,'
-      + ' not a page behind markup, and are out of scope.',
-    measure: 'a branch, loop, `try`/`catch` or data call in a page\'s code-behind',
+    statement: 'A page\'s `.xaml.cs` holds lifecycle boilerplate; a branch that chooses between outcomes, a loop,'
+      + ' a `try`, a `catch` or a data call in one is a defect. An event handler\'s body and a guard clause'
+      + ' that refuses an input are boilerplate, not logic. The application and the shell window are the'
+      + ' composition root, not a page behind markup, and are out of scope.',
+    measure: 'a loop, `try`/`catch`, data call, or a non-guard branch, outside an event handler, in a page\'s code-behind',
     sources: [
       {
         publisher: LEARN,

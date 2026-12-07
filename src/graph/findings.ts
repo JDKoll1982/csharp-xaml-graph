@@ -27,6 +27,12 @@ export interface FindingInput {
   /** Every analysed source (C# and XAML), for member-usage counting. */
   sources: string[];
   /**
+   * True when a path belongs to a test project. A test class is discovered by the runner through
+   * reflection, so it can never look used in a reference search, and it is not application code to
+   * report as dead.
+   */
+  isTestFile?: (path: string) => boolean;
+  /**
    * The repository's conventions: which types are entry points, which bases are transparent, which
    * attributes generate members. Absent means the built-in conventions.
    */
@@ -323,6 +329,7 @@ function hasCycleWithin(component: string[], edges: GraphEdge[]): boolean {  if 
 /** Builds every cleanup finding the graph can support. */
 export function computeFindings(input: FindingInput): FindingResult {
   const { nodes, edges, decls, files, declarationCounts, index, usingsFor, xamlFiles, sources, conventions } = input;
+  const isTestFile = input.isTestFile ?? (() => false);
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const findings: Finding[] = [];
   let sequence = 0;
@@ -480,6 +487,15 @@ export function computeFindings(input: FindingInput): FindingResult {
     // construction edges would make a low-severity reference note look like a construction loop.
     const loopEdges = edges.filter((edge) =>
       edge.kind === 'reference' && members.has(edge.source) && members.has(edge.target));
+    // Say what the edges actually are. Some groups close through declared member types, and calling
+    // every edge "low-confidence" misdescribes the evidence a reader would go and check.
+    const lowCount = loopEdges.filter((edge) => edge.confidence === 'low').length;
+    const declaredCount = loopEdges.length - lowCount;
+    const confidenceText = declaredCount === 0
+      ? `${lowCount} low-confidence reference${lowCount === 1 ? '' : 's'} — static access, \`typeof\`, or an attribute`
+      : lowCount === 0
+        ? `${declaredCount} declared member reference${declaredCount === 1 ? '' : 's'} (a property, field or return type naming the other side)`
+        : `${declaredCount} declared member reference${declaredCount === 1 ? '' : 's'} and ${lowCount} low-confidence one${lowCount === 1 ? '' : 's'} (static access, \`typeof\`, or an attribute)`;
     const sampled = [...component].sort((left, right) => left.localeCompare(right)).slice(0, REFERENCE_GROUP_SAMPLE);
     for (const id of sampled) {
       inCycle.add(id);
@@ -494,9 +510,9 @@ export function computeFindings(input: FindingInput): FindingResult {
       title: component.length <= 3
         ? `Cycle of ${component.length}: ${names.join(' ↔ ')}`
         : `Mutual references across ${component.length} types: ${names.slice(0, 4).join(' ↔ ')}${truncated ? ' …' : ''}`,
-      detail: `${component.length} types reach each other only through low-confidence references — static`
-        + ' access, `typeof`, or an attribute. Nothing here blocks construction, so this is a tangle of'
-        + ' shared constants and helpers rather than a dependency loop to break.'
+      detail: `${component.length} types reach each other through ${confidenceText}. No construction call`
+        + ' is part of the loop, so nothing here blocks construction; this is a tangle of shared state,'
+        + ' constants and helpers rather than a dependency loop to break.'
         + (truncated ? ` Only ${sampled.length} members are listed and highlighted so the canvas stays readable.` : ''),
       nodeIds: sampled,
       edgeIds: loopEdges.filter((edge) => sampled.includes(edge.source) && sampled.includes(edge.target))
@@ -732,8 +748,45 @@ export function computeFindings(input: FindingInput): FindingResult {
   const calledExtensionHolder = (fullName: string): boolean =>
     (extensionHolders.get(fullName) ?? []).some((name) => (extensionOccurrences.get(name) ?? 0) > 1);
 
+  /**
+   * Types the markup names through an `xmlns` prefix. `{x:Bind ui:Show.If(...)}` is resolved by the
+   * XAML compiler, so it never appears as a C# identifier; without this a static binding helper
+   * reads as dead however often the markup calls it.
+   */
+  const xamlTypeReferences = new Set<string>();
+  // A bare local name is only evidence when exactly one analysed type carries it, so a common name
+  // in an unrelated namespace cannot hide a genuinely dead type.
+  const labelCounts = new Map<string, number>();
+  for (const node of nodes) {
+    if (node.layer !== 'external') {
+      labelCounts.set(node.label, (labelCounts.get(node.label) ?? 0) + 1);
+    }
+  }
+  for (const xaml of xamlFiles) {
+    for (const reference of xaml.typeReferences) {
+      xamlTypeReferences.add(reference.fullName);
+      if (labelCounts.get(reference.local) === 1) {
+        xamlTypeReferences.add(reference.local);
+      }
+    }
+  }
+
+  /** Interfaces whose implementations a runner or mediator resolves by type at run time. */
+  const DISPATCHED_BASES = new Set([
+    'IRequestHandler', 'IStreamRequestHandler', 'INotificationHandler',
+    'IRequestPreProcessor', 'IRequestPostProcessor', 'IRequestExceptionHandler',
+    'IPipelineBehavior', 'IStreamPipelineBehavior',
+  ]);
+  const dispatchedByReflection = (fullName: string): boolean =>
+    (decls.get(fullName)?.bases ?? []).some((base) => DISPATCHED_BASES.has(base.split('<')[0]));
+
   for (const node of nodes) {
     if (node.layer === 'external') {
+      continue;
+    }
+    // Test classes and test members are created by the runner, not by a reference the graph can see.
+    const declaredIn = files.get(node.id);
+    if (declaredIn && isTestFile(declaredIn)) {
       continue;
     }
     if (conventions.entryPoints.has(node.label)) {
@@ -743,6 +796,12 @@ export function computeFindings(input: FindingInput): FindingResult {
       continue;
     }
     if (typeofUsed.has(node.id)) {
+      continue;
+    }
+    if (xamlTypeReferences.has(node.fullName) || xamlTypeReferences.has(node.label)) {
+      continue;
+    }
+    if (dispatchedByReflection(node.id)) {
       continue;
     }
 
@@ -773,19 +832,20 @@ export function computeFindings(input: FindingInput): FindingResult {
 
     unusedTypes.add(node.id);
 
-    const reason = node.layer === 'view'
+    // The profile may map a namespace to the `view` layer without the type being a view at all — a
+    // `Converters` namespace holds binding helpers. Only a type a XAML file declares is a view.
+    const isView = node.layer === 'view' && Boolean(node.xamlFile);
+    const reason = isView
       ? 'It is not registered with the container and nothing navigates to it.'
-      : 'Nothing in the analysed files refers to it, by type name or by edge. Test projects are '
-        + 'excluded from the analysis, so a type used only by its tests is reported here — check that '
-        + 'before treating it as dead.';
+      : 'Nothing in the analysed files refers to it, by type name or by edge.';
 
     findings.push({
       id: nextId('unusedtype'),
       kind: 'unused-type',
       severity: 'medium',
-      title: `Unused ${node.layer === 'view' ? 'view' : node.kind}: ${node.label}`,
+      title: `Unused ${isView ? 'view' : node.kind}: ${node.label}`,
       detail: `${node.fullName} is never referenced. ${reason}`
-        + (node.layer === 'view' ? ' A view is normally reached by navigation, so check its registration.' : ''),
+        + (isView ? ' A view is normally reached by navigation, so check its registration.' : ''),
       nodeIds: [node.id],
       location: node.location,
     });
@@ -823,6 +883,11 @@ export function computeFindings(input: FindingInput): FindingResult {
   for (const [fullName, decl] of decls) {
     // A member of an unused type is reported once, as the type, not again per member.
     if (unusedTypes.has(fullName)) {
+      continue;
+    }
+    // A test member is exercised by the runner, and a test project is not application code.
+    const declaredIn = files.get(fullName);
+    if (declaredIn && isTestFile(declaredIn)) {
       continue;
     }
 

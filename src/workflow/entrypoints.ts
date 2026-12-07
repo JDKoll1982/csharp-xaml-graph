@@ -1,6 +1,7 @@
 import type { CSharpFile, TypeDecl } from '../graph/csharp/parser';
 import type { XamlFile } from '../graph/xaml/parser';
 import type { EntryPoint } from './model';
+import { sequenceId } from './tree';
 
 /**
  * Discovers every place the repository's own evidence proves the application starts a sequence.
@@ -39,10 +40,15 @@ function isHostedServiceBase(base: string): boolean {
   return base === 'IHostedService' || base.endsWith('.IHostedService');
 }
 
-/** The command name a binding names: the last member of its path, e.g. `SaveCommand`. */
+/**
+ * The command name a binding names: the last member of its path, e.g. `SaveCommand`.
+ *
+ * `{x:Bind ShellActionBar.Slot.Command}` ends in the literal `Command`, which is the *property* on
+ * the path rather than a command of its own; a command's name always has a prefix (`SaveCommand`).
+ */
 function commandNameOf(binding: { path: string[] }): string | undefined {
   const last = binding.path[binding.path.length - 1];
-  return last && last.endsWith('Command') ? last : undefined;
+  return last && last !== 'Command' && last.endsWith('Command') ? last : undefined;
 }
 
 export function discoverEntryPoints(
@@ -93,12 +99,17 @@ export function discoverEntryPoints(
     }
   }
 
-  // XAML commands: a binding whose path ends in `Command` starts a sequence under the page's type.
+  // XAML commands: a binding whose path ends in `<Name>Command` starts a sequence under the page's
+  // type. A binding inside a `DataTemplate` is not the page's: its data context is the row, so the
+  // command belongs to the row model the template declares and not to the page that holds it.
   for (const file of xaml) {
     if (!file.className) {
       continue;
     }
     for (const binding of file.bindings) {
+      if (binding.inTemplate) {
+        continue;
+      }
       const command = commandNameOf(binding);
       if (!command) {
         continue;
@@ -165,5 +176,46 @@ export function discoverEntryPoints(
     }
   }
 
-  return out;
+  // Code-registered handlers: `Tick += OnTick` in a constructor is as much an entry point as a XAML
+  // handler, and nothing in the markup names it. The handler must be a method the corpus declares,
+  // so an event whose handler is a framework method is not invented.
+  const allDeclarations = [...typesByName.values()].flat();
+  for (const file of csharp) {
+    for (const call of file.methodCalls ?? []) {
+      if (call.site !== 'subscribe') {
+        continue;
+      }
+      const handler = (call.handler ?? '').trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(handler)) {
+        continue;
+      }
+      const own = allDeclarations.find((entry) => entry.decl.fullName === call.ownerType
+        && entry.decl.methods.some((method) => method.name === handler));
+      const owner = own ?? allDeclarations.find((entry) => entry.decl.methods.some((method) => method.name === handler));
+      if (!owner) {
+        continue;
+      }
+      const method = owner.decl.methods.find((candidate) => candidate.name === handler)!;
+      out.push({
+        type: owner.decl.fullName,
+        method: handler,
+        file: owner.file,
+        line: method.line,
+        kind: 'UI event',
+        evidence: 'code-subscription',
+        label: handler,
+      });
+    }
+  }
+
+  // One handler attached to several controls is one workflow, not one per attachment.
+  const seen = new Set<string>();
+  return out.filter((entry) => {
+    const id = sequenceId(entry.file, entry.type, entry.method);
+    if (seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+    return true;
+  });
 }

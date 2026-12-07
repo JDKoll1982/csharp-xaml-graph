@@ -96,6 +96,23 @@ function containsComment(node: any): boolean {
   return found;
 }
 
+/**
+ * True when a comment sits immediately before this statement.
+ *
+ * A best-effort step is introduced by a comment that says so — `// Persisting is best-effort: …` —
+ * and the comment is written above the `try`, not inside the empty `catch`. Reading only the catch
+ * body would report a documented fallback as a swallowed failure.
+ */
+function hasLeadingComment(node: any): boolean {
+  const parent = node?.parent;
+  if (!parent) {
+    return false;
+  }
+  const siblings = named(parent);
+  const at = siblings.findIndex((entry: any) => entry.startIndex === node.startIndex);
+  return at > 0 && siblings[at - 1].type === 'comment';
+}
+
 const LOOP_NODES = new Set(['for_statement', 'foreach_statement', 'while_statement', 'do_statement']);
 const METHOD_BOUNDARIES = new Set([
   'method_declaration',
@@ -332,7 +349,8 @@ function findingsIn(file: string, source: string, projectText: string | undefine
             || insideLoop(node)
             || insideCatch(node)
             || followedByStatement(tryStatement)
-            || containsComment(block);
+            || containsComment(block)
+            || hasLeadingComment(tryStatement);
           if (!expected) {
             findings.push({
               ruleId: 'workflow.swallowed-catch',
@@ -362,7 +380,10 @@ function findingsIn(file: string, source: string, projectText: string | undefine
           // The tail of a fluent chain returns the builder, not a running task: the work happened in
           // the inner call, so `Setup(...).ReturnsAsync(x)` says nothing about awaiting.
           const fluent = calleeReceiver(only)?.type === 'invocation_expression';
-          if (/Async$/.test(name) && !fluent) {
+          // A configuration extension can carry the bare name `Async` without returning a task —
+          // Serilog's `configuration.WriteTo.Async(...)` returns the builder it is chained on. The
+          // `*Async` suffix is the convention this rule keys on, and the bare name is not it.
+          if (/Async$/.test(name) && name !== 'Async' && !fluent) {
             findings.push({
               ruleId: 'workflow.fire-and-forget',
               line: lineOf(only),

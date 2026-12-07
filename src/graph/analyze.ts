@@ -8,6 +8,7 @@ import { computeFindings } from './findings';
 import type { XamlFile } from './xaml/parser';
 import { parseXamlFile } from './xaml/parser';
 import { deriveProfileEvidence, mergeDeclarations } from './inspect';
+import { testScopeOf } from './testScope';
 import { scanConventions, type ConventionTextFile } from '../conventions/scan';
 
 export interface AnalyzeInput {
@@ -668,6 +669,7 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
   }
 
   report('Running the cleanup rules');
+  const testScope = testScopeOf(options.projectFiles ?? []);
   const cleanup = computeFindings({
     nodes: [...nodes.values()],
     edges,
@@ -684,6 +686,7 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
       ...options.csharp.map((file) => file.text),
       ...options.xaml.map((file) => file.text),
     ],
+    isTestFile: testScope.isTestFile,
     conventions,
   });
 
@@ -712,6 +715,7 @@ export async function analyzeWorkspace(options: AnalyzeOptions): Promise<GraphMo
     xaml: xamlFiles,
     xamlText: options.xaml,
     project: options.projectFiles ?? [],
+    isTestFile: testScope.isTestFile,
   });
 
   const degree = new Map<string, number>();

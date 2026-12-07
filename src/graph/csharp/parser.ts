@@ -147,6 +147,8 @@ export interface MethodCallRecord {
   receiver: string;
   /** The called member's name, a constructed type's name, or an event's name. */
   name: string;
+  /** For a `+=` subscription, the handler it attaches, e.g. `OnNavigated`. */
+  handler?: string;
   /** 1-based line of the call. */
   line: number;
   site: 'call' | 'create' | 'subscribe' | 'invoke';
@@ -485,12 +487,14 @@ function collectMethodCallsFromNode(
       }
       const receiver = text(left.childForFieldName?.('expression') ?? named(left)[0]).trim();
       const nameNode = left.childForFieldName?.('name') ?? named(left)[named(left).length - 1];
+      const right = current.childForFieldName?.('right') ?? named(current)[1];
       records.push({
         ownerType,
         ownerMethod,
         ownerLine,
         receiver,
         name: text(nameNode).trim(),
+        handler: text(right).trim(),
         line: lineOf(current),
         site: 'subscribe',
       });

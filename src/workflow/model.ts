@@ -6,6 +6,8 @@
  * caps every walk obeys.
  */
 
+import type { Exemption } from '../graph/profile';
+
 /** How a sequence begins, spelled and capitalised exactly as the spec pins them (FR-003). */
 export type StartKind = 'Command' | 'UI event' | 'Lifecycle' | 'Background';
 
@@ -15,7 +17,9 @@ export type EntryEvidence =
   | 'xaml-command'
   | 'lifecycle-override'
   | 'app-constructor'
-  | 'hosted-service';
+  | 'hosted-service'
+  /** A handler attached by code, `Tick += OnTick`, rather than by markup. */
+  | 'code-subscription';
 
 /** The kind of call site a MethodCall records. */
 export type MethodCallSite = 'call' | 'create' | 'subscribe' | 'invoke';
@@ -95,13 +99,20 @@ export interface WorkflowIndex {
   calls: Map<string, MethodCall[]>;
   /** Every declared method, for resolution. */
   methods: Map<string, MethodKey>;
-  /** Which file declares each type, so the walk can read the file a resolved call lives in. */
-  typeFiles: Map<string, string>;
+  /** Which files declare each type — a partial type's members are spread over several. */
+  typeFiles: Map<string, string[]>;
+  /**
+   * The declared type of each field and property, keyed `type::member`, so a call on a field
+   * receiver (`_service.Save()`) can be followed to the type that field holds.
+   */
+  memberTypes: Map<string, string>;
   entryPoints: EntryPoint[];
   /** The analysed file list, for the on-demand reader. */
   files: string[];
   /** When the index was built, for the refresh prompt. */
   analysisAt: number;
+  /** Documented exceptions, so a risk spot the repository accepts carries its reason (FR-076). */
+  exemptions?: Exemption[];
 }
 
 export interface MethodDetail {
@@ -258,6 +269,10 @@ export interface RiskSpot {
   line: number;
   /** One plain sentence naming what was found. */
   detail: string;
+  /** True when a documented exception covers this spot; it stays in the list with its reason. */
+  suppressed?: boolean;
+  /** The reason the repository recorded, copied onto the spot so the report carries it. */
+  suppressionReason?: string;
 }
 
 export interface DrawnSequence {

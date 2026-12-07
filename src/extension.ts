@@ -30,6 +30,7 @@ import {
   parseProfile,
   profileWarningText,
   recordsNothing,
+  type Exemption,
   type ProfileProblem,
   type RepositoryProfile,
 } from './graph/profile';
@@ -449,6 +450,8 @@ export function activate(context: vscode.ExtensionContext): void {
   let repoRiskScan: RepoRiskScan | undefined;
   // Read once per analysis, not once per sequence: project files are not part of any sequence.
   let workflowProjectText = '';
+  // The profile's documented exceptions, kept for the workflow index and the repository-wide scan.
+  let profileExemptions: Exemption[] | undefined;
   const registeredCommands: string[] = [];
 
   /**
@@ -486,19 +489,32 @@ export function activate(context: vscode.ExtensionContext): void {
       const { model, sources } = await buildModel(context, onProgress, (file) => parsed.push(file));
       // Applied on every analysis, so a reason from the compatibility gate survives a re-analyse.
       applyNotes(model);
-      // Then the documented exceptions, so a suppressed finding is still reported with its reason (FR-076).
+      // Then the documented exceptions, so a suppressed result is still reported with its reason (FR-076).
       const folder = vscode.workspace.workspaceFolders?.[0];
+      profileExemptions = undefined;
       if (folder) {
         const loaded = await loadProfile(folder);
-        const { findings, unused } = applyExemptions(model.findings, loaded.profile?.findings?.exemptions);
-        model.findings = findings;
-        for (const exemption of unused) {
+        profileExemptions = loaded.profile?.findings?.exemptions;
+        const applied = applyExemptions(
+          model.findings,
+          profileExemptions,
+          model.conventionViolations ?? [],
+        );
+        model.findings = applied.findings;
+        model.conventionViolations = applied.violations;
+        for (const exemption of applied.unused) {
           model.warnings.push(
-            `A documented exception for ${exemption.rule} in ${exemption.file} matches no current finding.`,
+            `A documented exception for ${exemption.rule} in ${exemption.file} matches no current result.`,
           );
         }
       }
-      workflowInput = { files: sources.files, parsed, xaml: sources.xaml, entryTypes: sources.entryTypes };
+      workflowInput = {
+        files: sources.files,
+        parsed,
+        xaml: sources.xaml,
+        entryTypes: sources.entryTypes,
+        exemptions: profileExemptions,
+      };
       workflowIndex = undefined;
       workflowCsharp = sources.csharp;
       repoRiskScan = undefined;
@@ -671,7 +687,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!workflowInput) {
         await loader(false);
       }
-      repoRiskScan = scanRepoRisks(workflowCsharp, workflowProjectText);
+      repoRiskScan = scanRepoRisks(workflowCsharp, workflowProjectText, profileExemptions);
     }
     return repoRiskScan;
   };

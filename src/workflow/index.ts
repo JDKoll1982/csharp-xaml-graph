@@ -1,5 +1,7 @@
 import type { CSharpFile } from '../graph/csharp/parser';
 import type { XamlFile } from '../graph/xaml/parser';
+import { applyExemptions } from '../graph/exemptions';
+import type { Exemption } from '../graph/profile';
 import { callKey, indexCalls } from './calls';
 import { discoverEntryPoints } from './entrypoints';
 import { evaluateRisks } from './risks';
@@ -17,6 +19,8 @@ export interface WorkflowIndexInput {
   xaml: XamlFile[];
   /** The type names the profile says start the application; each starts a sequence at its ctor. */
   entryTypes?: Iterable<string>;
+  /** Documented exceptions, applied to a sequence's risk spots when it is opened. */
+  exemptions?: Exemption[];
 }
 
 /**
@@ -44,10 +48,31 @@ export function buildWorkflowIndex(input: WorkflowIndexInput): WorkflowIndex {
     }
   }
 
-  const typeFiles = new Map<string, string>();
+  const typeFiles = new Map<string, string[]>();
   for (const file of input.parsed) {
     for (const type of file.types) {
-      typeFiles.set(type.fullName, file.path);
+      const files = typeFiles.get(type.fullName);
+      if (!files) {
+        typeFiles.set(type.fullName, [file.path]);
+      } else if (!files.includes(file.path)) {
+        files.push(file.path);
+      }
+    }
+  }
+
+  const memberTypes = new Map<string, string>();
+  for (const file of input.parsed) {
+    for (const type of file.types) {
+      for (const field of type.fields) {
+        if (field.type) {
+          memberTypes.set(callKey(type.fullName, field.name), field.type);
+        }
+      }
+      for (const property of type.properties) {
+        if (property.type) {
+          memberTypes.set(callKey(type.fullName, property.name), property.type);
+        }
+      }
     }
   }
 
@@ -55,9 +80,11 @@ export function buildWorkflowIndex(input: WorkflowIndexInput): WorkflowIndex {
     calls: indexCalls(calls),
     methods,
     typeFiles,
+    memberTypes,
     entryPoints: discoverEntryPoints(input.parsed, input.xaml, input.entryTypes),
     files: input.files,
     analysisAt: Date.now(),
+    ...(input.exemptions && input.exemptions.length > 0 ? { exemptions: input.exemptions } : {}),
   };
 }
 
@@ -86,5 +113,8 @@ export async function openSequence(
     return text;
   });
   drawn.riskSpots = evaluateRisks(drawn.steps, sources, projectText);
+  if (index.exemptions && index.exemptions.length > 0) {
+    drawn.riskSpots = applyExemptions([], index.exemptions, [], drawn.riskSpots).riskSpots;
+  }
   return drawn;
 }

@@ -1,4 +1,6 @@
 import type { RiskSpot } from './model';
+import type { Exemption } from '../graph/profile';
+import { applyExemptions } from '../graph/exemptions';
 import { evaluateRisks } from './risks';
 
 /**
@@ -43,6 +45,7 @@ export const REPO_RISK_CAP = 2000;
 export function scanRepoRisks(
   sources: readonly RepoRiskSource[],
   projectText?: string,
+  exemptions?: readonly Exemption[],
 ): RepoRiskScan {
   const texts = new Map<string, string>();
   for (const source of sources) {
@@ -70,5 +73,9 @@ export function scanRepoRisks(
   found.sort((left, right) =>
     left.file.localeCompare(right.file) || left.line - right.line || left.ruleId.localeCompare(right.ruleId));
 
-  return { riskSpots: found, filesScanned: texts.size, truncated };
+  const spots = exemptions && exemptions.length > 0
+    ? applyExemptions([], exemptions, [], found).riskSpots
+    : found;
+
+  return { riskSpots: spots, filesScanned: texts.size, truncated };
 }

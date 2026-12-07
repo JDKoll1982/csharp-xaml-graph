@@ -30,6 +30,15 @@ export interface XamlDataType {
   line: number;
 }
 
+/** A type the markup names through an `xmlns` prefix: `<ui:Show/>`, `ui:Show.If(...)`. */
+export interface XamlTypeReference {
+  /** The local name as written, e.g. `Show`. */
+  local: string;
+  /** The CLR name once the prefix is resolved, or the local name when it could not be. */
+  fullName: string;
+  line: number;
+}
+
 export interface XamlFile {
   path: string;
   className: string | null;
@@ -44,11 +53,51 @@ export interface XamlFile {
   elementTags: string[];
   dataTypes: XamlDataType[];
   bindings: XamlBinding[];
+  /**
+   * Types the markup names through an `xmlns` prefix — an element such as `<ui:Show/>` or a static
+   * call such as `{x:Bind ui:Show.If(...)}`. This is how a XAML-only consumer refers to a class, so
+   * it is the evidence the graph needs to tell a used binding helper from a dead one.
+   */
+  typeReferences: XamlTypeReference[];
   /** Prefix declared on any element, mapped to the CLR namespace from its `using:` URI. */
   xmlnsUsing: Record<string, string>;
   /** Attribute values that name a code-behind member, e.g. `Click="OnSave"`. */
   handlerNames: string[];
 }
+
+/**
+ * Attributes whose name marks an event a handler is attached to.
+ *
+ * The list is not exhaustive and is not meant to be: it is the long tail of the event names WinUI
+ * raises, matched by suffix so `QueryChanged`, `ResultInvoked`, `QuerySubmitted` and
+ * `AutoGeneratingColumn` are all recognized. The value still has to name a real method before an
+ * entry point is emitted, which is what keeps a property such as `Mode="OneWay"` from being read as
+ * a handler.
+ */
+const EVENT_ATTRIBUTE_SUFFIX = /(?:Click|Changed|Changing|Clicked|Invoked|Submitted|Selected|Selecting|Opened|Closed|Opening|Closing|Loaded|Unloaded|Tapped|DoubleTapped|RightTapped|Holding|Pressed|Released|Entered|Exited|Started|Completed|Canceled|Cancelled|Expanded|Collapsed|Checked|Unchecked|Activated|Deactivated|GeneratingColumn|DragStarting|DropCompleted|Down|Up)$/;
+
+/** Attribute names that carry a value, never a handler, even when the value looks like a name. */
+const NON_EVENT_ATTRIBUTES = new Set([
+  'Name', 'x:Name', 'x:Class', 'x:Uid', 'x:Key', 'x:DataType', 'x:FieldModifier', 'x:Load',
+  'Key', 'Tag', 'Text', 'Content', 'Header', 'Title', 'Glyph', 'Mode', 'Path', 'ElementName',
+  'Source', 'Style', 'Width', 'Height', 'Margin', 'Padding', 'Visibility', 'Orientation',
+  'FontSize', 'FontFamily', 'FontWeight', 'Foreground', 'Background', 'BorderBrush',
+  'HorizontalAlignment', 'VerticalAlignment', 'AutomationId', 'AutomationProperties.Name',
+]);
+
+/** True when an attribute name is the kind an event handler is attached through. */
+function isEventAttribute(name: string): boolean {
+  if (name.startsWith('x:') || name.includes('.')) {
+    return false;
+  }
+  if (NON_EVENT_ATTRIBUTES.has(name)) {
+    return false;
+  }
+  return EVENT_ATTRIBUTE_SUFFIX.test(name);
+}
+
+/** A prefixed type name as markup writes it: `ui:Show` in an element or `ui:Show.If(...)` in a value. */
+const PREFIXED_TYPE = /\b([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([A-Z][A-Za-z0-9_]*)\b/g;
 
 const ROOT_IDENTIFIER = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\.|\(|,|\s|$)/;
 const MEMBER_SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*/;
@@ -183,6 +232,11 @@ function resolveDataType(value: string, file: XamlFile): string | null {
   return namespace ? `${namespace}.${local}` : local;
 }
 
+/** The CLR namespace a `using:` URI declares, without an `;assembly=` qualifier. */
+function namespaceOf(uri: string): string {
+  return uri.split(';')[0].trim();
+}
+
 /** Parses one XAML file into the facts the graph needs, with exact 1-based line numbers. */
 export function parseXamlFile(relativePath: string, source: string): XamlFile {
   const lineStarts: number[] = [0];
@@ -214,11 +268,14 @@ export function parseXamlFile(relativePath: string, source: string): XamlFile {
     elementTags: [],
     dataTypes: [],
     bindings: [],
+    typeReferences: [],
     xmlnsUsing: {},
     handlerNames: [],
   };
 
   const stack: { name: string; isTemplate: boolean; dataType: string | null }[] = [];
+  /** Prefixed type names, kept unresolved until every `xmlns` in the file has been read. */
+  const pendingTypeRefs: { prefix: string; local: string; line: number }[] = [];
   let templateDepth = 0;
   let sawRoot = false;
 
@@ -268,6 +325,10 @@ export function parseXamlFile(relativePath: string, source: string): XamlFile {
         if (!name.includes('.')) {
           const local = name.includes(':') ? name.slice(name.indexOf(':') + 1) : name;
           file.elementTags.push(local);
+          const prefix = name.includes(':') ? name.slice(0, name.indexOf(':')) : '';
+          if (prefix) {
+            pendingTypeRefs.push({ prefix, local, line: elementLine });
+          }
         }
         // The template's own x:DataType scopes its children, so it goes on the stack before the
         // attribute loop reads any binding on this element.
@@ -285,7 +346,7 @@ export function parseXamlFile(relativePath: string, source: string): XamlFile {
             const prefix = attributeName.slice('xmlns:'.length);
             const usingMatch = /^using:\s*(.+)$/.exec(value);
             if (usingMatch) {
-              file.xmlnsUsing[prefix] = usingMatch[1].trim();
+              file.xmlnsUsing[prefix] = namespaceOf(usingMatch[1]);
             }
             continue;
           }
@@ -305,14 +366,28 @@ export function parseXamlFile(relativePath: string, source: string): XamlFile {
               file.dataTypes.push({ value: value.trim(), line: attributeLine(attributeName) });
               break;
             default:
-              // An event handler is a code-behind member named by the markup.
-              if (/^(Click|Tapped|DoubleTapped|SelectionChanged|TextChanged|Checked|Unchecked|Loaded|Unloaded|NavigationCompleted|ItemClick|PointerPressed|Holding|LostFocus|GotFocus|KeyDown|PointerEntered|PointerExited)$/.test(attributeName)) {
+              // An event handler is a code-behind member named by the markup. The attribute name
+              // says which events the markup raises; whether the value names a real method is
+              // decided by the workflow pass, which is the only place that has the code-behind.
+              if (isEventAttribute(attributeName)) {
                 const handler = value.trim();
                 if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(handler)) {
                   file.handlerNames.push(handler);
                 }
               }
               break;
+          }
+
+          // A XAML-only consumer names a class through its `xmlns` prefix: `<ui:Show/>` as an
+          // element, or `{x:Bind ui:Show.If(...)}` as a static call. That is the only reference a
+          // binding helper ever gets, so it is recorded here and resolved once every prefix is known.
+          PREFIXED_TYPE.lastIndex = 0;
+          let reference = PREFIXED_TYPE.exec(value);
+          while (reference !== null) {
+            if (reference[1] !== 'x' && reference[1] !== 'd') {
+              pendingTypeRefs.push({ prefix: reference[1], local: reference[2], line: attributeLine(attributeName) });
+            }
+            reference = PREFIXED_TYPE.exec(value);
           }
 
           // A binding lives inside the value of the property it feeds, not as its own attribute.
@@ -350,6 +425,20 @@ export function parseXamlFile(relativePath: string, source: string): XamlFile {
 
   parser.write(source);
   parser.end();
+
+  // Resolve every prefixed name now that the file's `xmlns` prefixes are all known.
+  for (const reference of pendingTypeRefs) {
+    const namespace = file.xmlnsUsing[reference.prefix];
+    if (!namespace) {
+      // A markup-namespace prefix (`x:`, `d:`) or an undeclared one names no CLR type.
+      continue;
+    }
+    file.typeReferences.push({
+      local: reference.local,
+      fullName: `${namespace}.${reference.local}`,
+      line: reference.line,
+    });
+  }
 
   return file;
 }

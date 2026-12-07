@@ -11,6 +11,7 @@ import type { ConventionCategory, ConventionSeverity } from './conventions/catal
 import { analyzeWorkspace } from './graph/analyze';
 import { compileConventions } from './graph/conventions';
 import type { CSharpFile } from './graph/csharp/parser';
+import { applyExemptions } from './graph/exemptions';
 import { BUILT_IN_SELECTION } from './graph/files';
 import { collectProjectFiles, collectSources } from './graph/inspect';
 import type { FindingKind, FindingSeverity, NodeLayer } from './graph/model';
@@ -126,7 +127,7 @@ function usage(): string {
     '  --type <name>             Inspect a type neighborhood (--hops N)',
     '  --findings                List dependency findings (--kind, --severity, --file, --query)',
     '  --conventions             List convention violations (--category, --rule, --severity, --file, --query)',
-    '  --workflows               List workflow entry points (--query, --start-kind, --file)',
+    '  --workflows               List workflow entry points (--query, --start-kind, --file, --limit)',
     '  --sequence <id-or-label>  Trace a workflow sequence (steps, forks, riskSpots)',
     '  --risks                   List every risk spot in the repository (--rule, --severity, --file, --query, --limit)',
     '  --validate-all            Collect all 3 features for codebase validation (--out file)',
@@ -165,15 +166,28 @@ async function analyzeRepo(root: string) {
   });
 
   const xaml = sources.xaml.map((entry) => parseXamlFile(entry.path, entry.text));
+  const exemptions = profile?.findings?.exemptions;
   const workflowIndex = buildWorkflowIndex({
     files: sources.csharp.map((f) => f.path),
     parsed,
     xaml,
     entryTypes: compiled.entryPoints,
+    exemptions,
   });
   const projectText = projectFiles.map((f) => f.text).join('\n');
   const readFile = async (rel: string): Promise<string> => readFileSync(join(root, rel), 'utf8');
-  const repoRisks = scanRepoRisks(sources.csharp, projectText);
+  const scannedRisks = scanRepoRisks(sources.csharp, projectText, exemptions);
+
+  // A documented exception keeps its place and gains its reason (FR-076); it is never dropped.
+  const applied = applyExemptions(model.findings, exemptions, model.conventionViolations ?? [], scannedRisks.riskSpots);
+  model.findings = applied.findings;
+  model.conventionViolations = applied.violations;
+  for (const exemption of applied.unused) {
+    model.warnings.push(
+      `A documented exception for ${exemption.rule} in ${exemption.file} matches no current result.`,
+    );
+  }
+  const repoRisks = { ...scannedRisks, riskSpots: applied.riskSpots };
 
   return { model, workflowIndex, projectText, readFile, repoRisks };
 }
@@ -275,6 +289,7 @@ export async function runQueryCli(argv: string[]): Promise<number> {
       payload = await buildValidationSnapshot(model, conventions, workflowIndex, readFile, projectText, {
         maxDependencyFindings: args.limit,
         maxConventionViolations: args.limit,
+        repoRisks,
       });
       break;
   }

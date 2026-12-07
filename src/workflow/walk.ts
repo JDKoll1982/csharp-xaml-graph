@@ -1,4 +1,4 @@
-import { callKey, namesLibraryType } from './calls';
+import { callKey, isFrameworkStep, namesLibraryType } from './calls';
 import { parseFileDetail } from './detail';
 import {
   maxFiles,
@@ -48,7 +48,30 @@ function link(call: Step['call'], index: WorkflowIndex, byName: Map<string, Meth
   if (namesLibraryType(call.receiver)) {
     return { target: null, ambiguous: false };
   }
-  if (candidates.length === 1) {
+  // A unique name is not proof by itself. `map.Remove(key)` on a local does not reach the one
+  // workspace method called `Remove`, wherever that method lives. The receiver's declared type is the
+  // evidence: `_service.Save()` follows `Save` on the type `_service` is declared as, and nothing else.
+  const receiver = call.receiver.trim().replace(/^this\./, '');
+  const declaredType = receiver === 'this'
+    ? call.ownerType
+    : receiver !== '' && !receiver.includes('.')
+      ? index.memberTypes.get(callKey(call.ownerType, receiver))
+      : undefined;
+  if (declaredType) {
+    const typed = candidates.filter((key) =>
+      key.type === declaredType || key.type.split('.').pop() === declaredType);
+    return typed.length === 1
+      ? { target: typed[0], ambiguous: false }
+      : { target: null, ambiguous: typed.length > 1 };
+  }
+
+  // A receiver written as a type — `ViewModel.Save()`, `SomeType.Build()` — is evidence enough to
+  // follow a unique candidate. A value receiver whose type is unknown, like a local, is not.
+  const lastSegment = receiver.split('.').pop() ?? '';
+  const typeLike = lastSegment !== '' && /^[A-Z]/.test(lastSegment);
+  const namesCandidate = candidates.length === 1
+    && (lastSegment === candidates[0].type.split('.').pop() || lastSegment === candidates[0].type);
+  if (candidates.length === 1 && (receiver === '' || typeLike || namesCandidate)) {
     return { target: candidates[0], ambiguous: false };
   }
   // Two types declare this name: the walk never picks one of them.
@@ -73,27 +96,37 @@ async function readDetail(walk: Walk, key: MethodKey): Promise<MethodDetail | un
     return known;
   }
 
-  const file = walk.index.typeFiles.get(key.type);
-  if (!file || walk.parsedFiles.has(file)) {
+  const files = walk.index.typeFiles.get(key.type);
+  if (!files || files.length === 0) {
     return undefined;
   }
-  if (walk.parsedFiles.size >= maxFiles) {
-    walk.truncated = true;
-    walk.truncatedAt = walk.truncatedAt ?? `${key.type}.${key.method}`;
-    return undefined;
-  }
+  for (const candidate of files) {
+    if (walk.details.has(callKey(key.type, key.method))) {
+      return walk.details.get(callKey(key.type, key.method));
+    }
+    // A partial type spreads its members over several files; every one has to be read before the
+    // method can be called missing. Each file is parsed at most once per walk.
+    if (walk.parsedFiles.has(candidate)) {
+      continue;
+    }
+    if (walk.parsedFiles.size >= maxFiles) {
+      walk.truncated = true;
+      walk.truncatedAt = walk.truncatedAt ?? `${key.type}.${key.method}`;
+      return undefined;
+    }
 
-  walk.parsedFiles.add(file);
-  let source: string;
-  try {
-    source = await walk.read(file);
-  } catch {
-    return undefined;
-  }
+    walk.parsedFiles.add(candidate);
+    let source: string;
+    try {
+      source = await walk.read(candidate);
+    } catch {
+      continue;
+    }
 
-  const detail = parseFileDetail(file, source);
-  for (const method of detail) {
-    walk.details.set(callKey(method.key.type, method.key.method), method);
+    const detail = parseFileDetail(candidate, source);
+    for (const method of detail) {
+      walk.details.set(callKey(method.key.type, method.key.method), method);
+    }
   }
   return walk.details.get(callKey(key.type, key.method));
 }
@@ -178,6 +211,10 @@ async function visitStep(
   }
 
   const { target, ambiguous } = link(node.call, walk.index, byName);
+  // A framework member or type with no workspace target is not a step of this workflow.
+  if (!target && !ambiguous && isFrameworkStep(node.call)) {
+    return;
+  }
   const targetKey = target ? callKey(target.type, target.method) : '';
   const depth = target ? depthOf(walk, target) : 0;
 
@@ -380,7 +417,7 @@ function fileOf(walk: Walk, node: BodyNode): string {
     return node.call.file;
   }
   return walk.path.length > 0
-    ? walk.index.typeFiles.get(walk.path[walk.path.length - 1].type) ?? walk.entry.file
+    ? walk.index.typeFiles.get(walk.path[walk.path.length - 1].type)?.[0] ?? walk.entry.file
     : walk.entry.file;
 }
 
