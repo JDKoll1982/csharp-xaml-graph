@@ -44,7 +44,7 @@ node out/query.js <repo-path> --search <term> [--layer view|viewmodel|service|mo
 node out/query.js <repo-path> --type <TypeName> [--hops 2]
 node out/query.js <repo-path> --findings [--kind cycle|dead-binding|unbound-view|unused-type|unused-member] [--severity high|medium|low]
 node out/query.js <repo-path> --conventions [--category naming|layout|async|xaml|mvvm|dependency-injection|data|project] [--rule <substr>] [--file <substr>]
-node out/query.js <repo-path> --workflows [--query <term>]
+node out/query.js <repo-path> --workflows [--query <term>] [--start-kind <kind>] [--limit 2000]
 node out/query.js <repo-path> --sequence <id-or-label>
 node out/query.js <repo-path> --risks [--rule <substr>] [--severity high|medium|low] [--file <substr>]
 node out/query.js <repo-path> --validate-all [--out csharp-xaml-graph.snapshot.json]
@@ -57,3 +57,4 @@ When asked to validate the extension's findings, use the `csharp-xaml-graph-vali
 against the actual C#/XAML files across **all three features** and write a report of any
 false findings. Do **not** investigate why the extension failed—only report **where** it
 failed so the extension can be updated.
+

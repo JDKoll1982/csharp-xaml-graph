@@ -40,10 +40,10 @@ A place the repository's own evidence proves the application calls.
 | `file` | string | workspace-relative path |
 | `line` | number | 1-based |
 | `kind` | `Command` \| `UI event` \| `Lifecycle` \| `Background` | exactly one, spelled as the spec pins it (`FR-003`) |
-| `evidence` | `xaml-handler` \| `xaml-command` \| `lifecycle-override` \| `app-constructor` \| `hosted-service` | what proved it (`FR-005`) |
+| `evidence` | `xaml-handler` \| `xaml-command` \| `code-subscription` \| `lifecycle-override` \| `app-constructor` \| `hosted-service` | what proved it (`FR-005`) |
 | `label` | string | the name shown in the tree, e.g. `SaveCommand` or `MainWindow.OnSave` |
 
-Invariant: `evidence` and `kind` agree — `xaml-handler` yields `UI event`, `xaml-command` yields `Command`, `lifecycle-override` and `app-constructor` yield `Lifecycle`, `hosted-service` yields `Background`.
+Invariant: `evidence` and `kind` agree — `xaml-handler` and `code-subscription` yield `UI event`, `xaml-command` yields `Command`, `lifecycle-override` and `app-constructor` yield `Lifecycle`, `hosted-service` yields `Background`. One handler attached to several controls is one entry point, so the list is de-duplicated by sequence id.
 
 ### Sequence
 

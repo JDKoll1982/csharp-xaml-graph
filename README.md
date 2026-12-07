@@ -550,12 +550,23 @@ distinction is written down:
   string being *displayed* (`Text="#FF4682B4"` in a colour-picker demo) is neither.
 - A `FontSize` that names a resource or a binding is not **raw**, which is the rule's own word, and a
   glyph size is still a size a page set.
-- `async void` is allowed where the method is shaped like an event handler, not banned wherever the
-  two words appear.
+- Spacing is measured against the guidance's own words — increments of 4 — not against the handful of
+  values one design system happened to list, so `260` and `80` are on the scale and `6` is not.
+- `async void` is allowed where the method is shaped like an event handler or where the markup or a
+  `+=` wires it to one, not banned wherever the two words appear.
+- A constant written in full capitals (`WAINACTIVE`, `PAGE_SIZE`) is not PascalCase; a native interop
+  struct (`INPUT`) and a product name (`MySQL`) keep the casing their source gives them.
+- A mediator's `Handle` keeps its name — the interface fixes it — and a test method is named for what
+  it proves rather than for the `Async` convention.
+- A test project is not application code: the runner discovers its classes, so its fixtures, dummy
+  connection strings and throw-away service collections are out of scope.
+- A type the markup names through an `xmlns` prefix — `{x:Bind ui:Show.If(...)}` — is used, even
+  though the XAML compiler resolves it and no C# identifier names it.
 - A test name is read the way Microsoft states it — method, scenario and expected behaviour, in
   underscore-separated parts — rather than against one team's vocabulary of categories.
-- A page's `.xaml.cs` is scanned; the application and the shell window are the composition root, not a
-  page behind markup, and are out of scope.
+- A page's `.xaml.cs` is scanned outside its event-handler bodies and its guard clauses; the
+  application and the shell window are the composition root, not a page behind markup, and are out of
+  scope.
 
 Where a row can be reported twice on one line — two spacing attributes, two colour literals — both are
 reported, because fixing one and leaving the row would be a puzzle.
@@ -656,8 +667,9 @@ auditable rather than invisible:
 }
 ```
 
-A suppressed finding is still reported, marked `suppressed` with the reason beside it. An exception that
-matches nothing is named as unused, so a stale decision is visible.
+A suppressed result is still reported, marked `suppressed` with the reason beside it — whether it is a
+dependency finding, a convention violation or a workflow risk spot. An exception that matches nothing
+is named as unused, so a stale decision is visible.
 
 This is a complete example for a repository whose services end in `Handler`, whose view models live in
 a `Screens` folder, and whose registrations run through a `Wire<TScreen, TPage>()` call:
