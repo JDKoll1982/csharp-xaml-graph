@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -17,6 +17,7 @@ import {
 import { scanRepoRisks } from '../../src/workflow/repoRisks';
 import {
   AI_HOOK_JSON_PATH,
+  AI_HOOK_SCRIPT_PATH,
   AI_INSTRUCTIONS_PATH,
   AI_VALIDATE_SCRIPT_PATH,
   AI_VALIDATE_SKILL_PATH,
@@ -309,8 +310,7 @@ describe('AI query helpers across all 3 features', () => {
 });
 
 describe('AI resources installer & ownership preservation', () => {
-  it('installs instructions, hooks, skill and script, and preserves user-owned files', async () => {
-    const repo = makeTempRepo();
+  it('installs instructions, hooks, skill and script, and preserves user-owned files', async () => {    const repo = makeTempRepo();
     const first = await installAiResources(repo);
     expect(first.written).toContain(AI_INSTRUCTIONS_PATH);
     expect(first.written).toContain(AI_HOOK_JSON_PATH);
@@ -330,6 +330,45 @@ describe('AI resources installer & ownership preservation', () => {
       }
     });
     expect(plan.owned).toContain(AI_INSTRUCTIONS_PATH);
+  });
+
+  it('leaves the instruction alone when the repository keeps it at user scope', async () => {
+    const repo = makeTempRepo();
+
+    const result = await installAiResources(repo, { skipInstructions: true });
+
+    expect(result.written).not.toContain(AI_INSTRUCTIONS_PATH);
+    expect(existsSync(join(repo, AI_INSTRUCTIONS_PATH))).toBe(false);
+    // Everything else still installs: only the promoted instruction is skipped.
+    expect(result.written).toContain(AI_VALIDATE_SCRIPT_PATH);
+  });
+
+  it('writes into the folder case the repository already uses', async () => {
+    const repo = makeTempRepo();
+    mkdirSync(join(repo, '.github', 'Skills'), { recursive: true });
+
+    const result = await installAiResources(repo);
+
+    expect(result.written).toContain('.github/Skills/csharp-xaml-graph-validate/scripts/Invoke-FindingsValidation.ps1');
+    // Windows resolves skills to Skills, so the proof is the exact directory name on disk.
+    expect(readdirSync(join(repo, '.github'))).not.toContain('skills');
+    const hook = readFileSync(join(repo, AI_HOOK_SCRIPT_PATH), 'utf8');
+    expect(hook).toContain('.github/Skills/csharp-xaml-graph-validate/SKILL.md');
+  });
+
+  it('rewrites a file whose folder reference still has the wrong case', async () => {
+    const repo = makeTempRepo();
+    mkdirSync(join(repo, '.github', 'Skills'), { recursive: true });
+    await installAiResources(repo);
+
+    // Put the canonical spelling back, as an older release would have written it.
+    const target = join(repo, AI_HOOK_SCRIPT_PATH);
+    writeFileSync(target, readFileSync(target, 'utf8').replaceAll('.github/Skills/', '.github/skills/'), 'utf8');
+
+    const again = await installAiResources(repo);
+
+    expect(again.written).toContain(AI_HOOK_SCRIPT_PATH);
+    expect(readFileSync(target, 'utf8')).toContain('.github/Skills/csharp-xaml-graph-validate/SKILL.md');
   });
 });
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -151,6 +151,41 @@ describe('installProfileResources', () => {
     root = mkdtempSync(join(tmpdir(), 'profile-resources-'));
     return root;
   };
+
+  describe('folder case', () => {
+    it('writes into the folder a checkout already has, instead of creating a second one', () => {
+      const where = folder();
+      // This repository keeps `Skills` capitalised; a lowercase `skills` beside it is a different
+      // folder on Linux and macOS, and the skill text would then point at the empty one.
+      mkdirSync(join(where, '.github', 'Skills'), { recursive: true });
+
+      const result = installProfileResources(where);
+
+      expect(result.error).toBeUndefined();
+      expect(result.written).toContain('.github/Skills/csharp-xaml-graph-profile/SKILL.md');
+      // Windows resolves skills to Skills, so the proof is the exact directory name on disk.
+      expect(readdirSync(join(where, '.github'))).not.toContain('skills');
+    });
+
+    it('spells the folder it links to the way the checkout spells it', () => {
+      const where = folder();
+      mkdirSync(join(where, '.github', 'Skills'), { recursive: true });
+
+      installProfileResources(where);
+
+      const skill = readFileSync(join(where, '.github', 'Skills', 'csharp-xaml-graph-profile', 'SKILL.md'), 'utf8');
+      expect(skill).toContain('.github/Skills/csharp-xaml-graph-profile/references/reply-shape.md');
+      expect(skill).not.toContain('.github/skills/');
+    });
+
+    it('keeps the canonical lowercase spelling when the checkout has no such folder yet', () => {
+      const where = folder();
+
+      const result = installProfileResources(where);
+
+      expect(result.written).toContain('.github/skills/csharp-xaml-graph-profile/SKILL.md');
+    });
+  });
 
   it('writes the four files the skill links', () => {
     const where = folder();
