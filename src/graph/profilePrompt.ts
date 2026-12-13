@@ -69,7 +69,7 @@ function referenceBlock(references: ProfileReferences): string[] {
     `- ${references.instructions}: every key the profile accepts — what it means, the shape of its`,
     '  value, whether it is required, and what the extension does when it is absent. Do not write a',
     '  key that file does not name, and do not rename or re-nest one of these.',
-    `- ${references.prompt}: the shape a reply must take.`,
+    `- ${references.replyShape}: the shape a reply must take.`,
     `- ${references.skill}: how to answer, including the additions-only rule an update follows.`,
   ];
 }
@@ -136,7 +136,7 @@ export function buildSetupPrompt(
     '   State any folder that holds generated, vendored or sample code which should stay out.',
     `   XAML root elements seen: ${quotePlain(evidence.xamlRootTags.map((tag) => `${tag.tag} (${tag.files})`))}`,
     '',
-    `Reply with one JSON object only, in the shape given in ${references.prompt}, and nothing else.`,
+    `Reply with one JSON object only, in the shape given in ${references.replyShape}, and nothing else.`,
   ].join('\n');
 }
 
@@ -217,7 +217,7 @@ export function buildRefreshPrompt(
     'and propose only the additions. Every declaration already in the file is kept as written, so a',
     'key you leave out stays exactly as it is.',
     '',
-    `Reply with the additions as one JSON object in the shape given in ${references.prompt}. Include`,
+    `Reply with the additions as one JSON object in the shape given in ${references.replyShape}. Include`,
     'only the keys that change or are new.',
   );
 

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PROFILE_FILE_NAME } from './profile';
 import { renderContract } from './profileContract';
@@ -15,22 +15,36 @@ import { renderContract } from './profileContract';
 /** Workspace-relative path of the instructions file that states the whole profile format. */
 export const PROFILE_INSTRUCTIONS_PATH = '.github/instructions/csharp-xaml-graph-profile.instructions.md';
 
-/** Workspace-relative path of the prompt file that holds the reply shape. */
-export const PROFILE_PROMPT_PATH = '.github/prompts/csharp-xaml-graph-profile.prompt.md';
-
 /** Workspace-relative path of the skill that says how to answer the questions. */
 export const PROFILE_SKILL_PATH = '.github/skills/csharp-xaml-graph-profile/SKILL.md';
 
-/** The three paths, handed to the prompt builder so no prompt has a path written twice. */
+/** Workspace-relative path of the reply shape, a reference the skill links to. */
+export const PROFILE_REPLY_SHAPE_PATH =
+  '.github/skills/csharp-xaml-graph-profile/references/reply-shape.md';
+
+/** Workspace-relative path of the skill's evidence-gathering script. */
+export const PROFILE_SCRIPT_PATH =
+  '.github/skills/csharp-xaml-graph-profile/scripts/Get-ProfileEvidence.ps1';
+
+/**
+ * Prompt files this extension used to generate.
+ *
+ * A prompt runs only in VS Code's Local harness, which is deprecated, so the reply shape is a skill
+ * reference instead. An upgrade deletes a stale prompt here, but only while it still carries the
+ * generated marker: a file the reader wrote belongs to the repository.
+ */
+export const PROFILE_OBSOLETE_PATHS = ['.github/prompts/csharp-xaml-graph-profile.prompt.md'];
+
+/** The reference paths, handed to the prompt builder so no prompt has a path written twice. */
 export interface ProfileReferences {
   instructions: string;
-  prompt: string;
+  replyShape: string;
   skill: string;
 }
 
 export const PROFILE_REFERENCES: ProfileReferences = {
   instructions: PROFILE_INSTRUCTIONS_PATH,
-  prompt: PROFILE_PROMPT_PATH,
+  replyShape: PROFILE_REPLY_SHAPE_PATH,
   skill: PROFILE_SKILL_PATH,
 };
 
@@ -42,6 +56,10 @@ export const PROFILE_REFERENCES: ProfileReferences = {
  */
 export const GENERATED_MARKER =
   '<!-- csharp-xaml-graph: generated reference file; edits are replaced on the next update. -->';
+
+/** The marker a generated script carries, so a later update replaces only what it wrote. */
+export const SCRIPT_MARKER =
+  '# csharp-xaml-graph: generated script; edits are replaced on the next update.';
 
 /** The shape a reply must take. It is a format, not an answer, so it is not part of a question. */
 export const PROFILE_REPLY_SHAPE = JSON.stringify({
@@ -94,12 +112,11 @@ export function instructionsMarkdown(): string {
   );
 }
 
-/** The prompt file: the shape a reply must take, and nothing about this repository. */
-export function promptMarkdown(): string {
+/** The reply shape as a skill reference: a format, not an answer, so it is not part of a question. */
+export function replyShapeMarkdown(): string {
   return document(
     [
-      'description: \'The shape a C#/XAML conventions profile reply must take: one JSON object, keys limited to the accepted format\'',
-      'mode: agent',
+      "description: 'The shape a C#/XAML conventions profile reply must take: one JSON object, keys limited to the accepted format.'",
     ],
     [
       '# The reply shape',
@@ -112,6 +129,104 @@ export function promptMarkdown(): string {
       '```',
     ],
   );
+}
+
+/** The skill's evidence script: what the profile questions are answered from. */
+export function profileScript(): string {
+  return `${SCRIPT_MARKER}
+<#
+.SYNOPSIS
+    Prints the evidence a C#/XAML conventions profile is built from.
+
+.DESCRIPTION
+    Runs the headless CLI and reports the conventions and dependency counts per category, plus whether
+    a profile already exists, so the profile questions in the conversation can be answered from real
+    evidence instead of a guess. Nothing about a repository is hardcoded.
+
+.PARAMETER RepoPath
+    Repository to inspect. Defaults to the current directory.
+
+.PARAMETER CliPath
+    Path to out/query.js. Defaults to $env:CSHARP_XAML_GRAPH_CLI, then a local out/query.js, then the
+    newest installed extension folder that ships one.
+
+.EXAMPLE
+    pwsh -File Get-ProfileEvidence.ps1 -RepoPath .
+#>
+[CmdletBinding()]
+param(
+    [Parameter()][string]$RepoPath = (Get-Location).Path,
+    [Parameter()][string]$CliPath
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Resolve-Cli {
+    param([string]$Explicit)
+
+    if ($Explicit) {
+        if (-not (Test-Path -LiteralPath $Explicit)) { throw "CLI not found: $Explicit" }
+        return (Resolve-Path -LiteralPath $Explicit).Path
+    }
+    if ($env:CSHARP_XAML_GRAPH_CLI -and (Test-Path -LiteralPath $env:CSHARP_XAML_GRAPH_CLI)) {
+        return (Resolve-Path -LiteralPath $env:CSHARP_XAML_GRAPH_CLI).Path
+    }
+    $local = Join-Path (Get-Location) 'out/query.js'
+    if (Test-Path -LiteralPath $local) { return (Resolve-Path -LiteralPath $local).Path }
+
+    $roots = @(
+        $env:VSCODE_EXTENSIONS,
+        (Join-Path $HOME '.vscode/extensions'),
+        (Join-Path $HOME '.vscode-insiders/extensions'),
+        (Join-Path $HOME '.vscode-server/extensions')
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+
+    foreach ($root in $roots) {
+        foreach ($folder in (Get-ChildItem -LiteralPath $root -Directory -Filter '*csharp-xaml-graph*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+            $candidate = Join-Path $folder.FullName 'out/query.js'
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
+    }
+
+    throw 'out/query.js not found. Build it with npm run compile in the extension checkout, pass -CliPath, or set CSHARP_XAML_GRAPH_CLI.'
+}
+
+if (-not (Test-Path -LiteralPath $RepoPath)) { throw "Repository not found: $RepoPath" }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'node is not on PATH.' }
+
+$repository = (Resolve-Path -LiteralPath $RepoPath).Path
+$cli = Resolve-Cli -Explicit $CliPath
+$profilePath = Join-Path $repository 'csharp-xaml-graph.profile.json'
+
+'profile:    {0}' -f $(if (Test-Path -LiteralPath $profilePath) { $profilePath } else { '(none yet)' })
+
+$raw = & node $cli $repository --conventions
+if ($LASTEXITCODE -ne 0) { throw "The CLI exited with code $LASTEXITCODE." }
+
+# The CLI answers with one object: totalMatches, truncated, and the violations it kept.
+$payload = $raw | ConvertFrom-Json
+$violations = @()
+if ($null -ne $payload.PSObject.Properties['violations']) { $violations = @($payload.violations) }
+
+if ($null -ne $payload.PSObject.Properties['totalMatches']) {
+    'conventions: {0} violation(s) found, {1} listed' -f $payload.totalMatches, $violations.Count
+}
+else {
+    'conventions: {0} violation(s)' -f $violations.Count
+}
+if ($null -ne $payload.PSObject.Properties['truncated'] -and $payload.truncated) {
+    'note: the list was truncated; raise --limit to see every violation.'
+}
+
+$violations |
+    Group-Object category |
+    Sort-Object Count -Descending |
+    ForEach-Object { '  {0,-24} {1}' -f $_.Name, $_.Count }
+
+''
+'Answer the profile questions from the evidence quoted in the conversation. Never invent a type, call, attribute or root element it does not show.'
+`;
 }
 
 /** The skill: how to answer the questions, shared by the create and the update conversation. */
@@ -132,10 +247,19 @@ export function skillMarkdown(): string {
       '  type, call, attribute or root element the evidence does not show.',
       `- Read \`${PROFILE_INSTRUCTIONS_PATH}\` for every key the profile accepts. Do not write a key that`,
       '  file does not name, and do not rename or re-nest one of these.',
-      `- Reply with one JSON object only, in the shape given in \`${PROFILE_PROMPT_PATH}\`. Leave out a key`,
+      `- Reply with one JSON object only, in the shape given in \`${PROFILE_REPLY_SHAPE_PATH}\`. Leave out a key`,
       '  you are not sure about: an absent key keeps the built-in convention.',
       '- When a profile already exists, propose additions only. Every declaration already in the file is',
       '  kept as written, so a key you leave out stays exactly as it is.',
+      '',
+      '## Scripts',
+      '',
+      '`scripts/Get-ProfileEvidence.ps1` prints the conventions counts per category and whether a profile',
+      'already exists. Use it when the conversation has not quoted enough evidence to answer a question.',
+      '',
+      '```powershell',
+      'pwsh -File scripts/Get-ProfileEvidence.ps1 -RepoPath .',
+      '```',
       '',
       '## What reads the profile',
       '',
@@ -154,14 +278,17 @@ export function skillMarkdown(): string {
 export interface ProfileResourceFile {
   path: string;
   content: string;
+  /** The line that proves the extension wrote the file, so a reader's own file is never replaced. */
+  marker: string;
 }
 
-/** The three files, in the order they are written. */
+/** The four files, in the order they are written. */
 export function profileResourceFiles(): ProfileResourceFile[] {
   return [
-    { path: PROFILE_INSTRUCTIONS_PATH, content: instructionsMarkdown() },
-    { path: PROFILE_PROMPT_PATH, content: promptMarkdown() },
-    { path: PROFILE_SKILL_PATH, content: skillMarkdown() },
+    { path: PROFILE_INSTRUCTIONS_PATH, content: instructionsMarkdown(), marker: GENERATED_MARKER },
+    { path: PROFILE_SKILL_PATH, content: skillMarkdown(), marker: GENERATED_MARKER },
+    { path: PROFILE_REPLY_SHAPE_PATH, content: replyShapeMarkdown(), marker: GENERATED_MARKER },
+    { path: PROFILE_SCRIPT_PATH, content: profileScript(), marker: SCRIPT_MARKER },
   ];
 }
 
@@ -173,6 +300,8 @@ export interface ResourcePlan {
   unchanged: string[];
   /** Files the reader owns, because they carry no generated marker: never touched. */
   owned: string[];
+  /** Stale generated files to delete, so an upgrade leaves no duplicate of a shipped skill. */
+  obsolete: string[];
 }
 
 /** Reads one file's text, or undefined when it is absent. Async so the editor's filesystem can answer. */
@@ -186,12 +315,12 @@ export type ResourceReader = (path: string) => string | undefined | Promise<stri
  * marker belongs to the repository and is left alone.
  */
 export async function planProfileResources(read: ResourceReader): Promise<ResourcePlan> {
-  const plan: ResourcePlan = { writes: [], unchanged: [], owned: [] };
+  const plan: ResourcePlan = { writes: [], unchanged: [], owned: [], obsolete: [] };
 
   for (const file of profileResourceFiles()) {
     const existing = await read(file.path);
 
-    if (existing !== undefined && !existing.includes(GENERATED_MARKER)) {
+    if (existing !== undefined && !existing.includes(file.marker)) {
       plan.owned.push(file.path);
       continue;
     }
@@ -202,13 +331,22 @@ export async function planProfileResources(read: ResourceReader): Promise<Resour
     plan.writes.push(file);
   }
 
+  for (const path of PROFILE_OBSOLETE_PATHS) {
+    const existing = await read(path);
+    if (existing !== undefined && existing.includes(GENERATED_MARKER)) {
+      plan.obsolete.push(path);
+    }
+  }
+
   return plan;
 }
 
 /** What a folder install did, including the first failure. */
-export interface ResourceInstallResult extends Omit<ResourcePlan, 'writes'> {
+export interface ResourceInstallResult extends Omit<ResourcePlan, 'writes' | 'obsolete'> {
   /** Files written or refreshed. */
   written: string[];
+  /** Stale generated files deleted. */
+  removed: string[];
   /** The first file that could not be written, with the reason. */
   error?: { path: string; message: string };
 }
@@ -233,13 +371,13 @@ function resourcePath(root: string, path: string): string {
  * whose folder refuses them is told which file was refused.
  */
 export function installProfileResources(root: string): ResourceInstallResult {
-  const result: ResourceInstallResult = { written: [], unchanged: [], owned: [] };
+  const result: ResourceInstallResult = { written: [], unchanged: [], owned: [], removed: [] };
 
   for (const file of profileResourceFiles()) {
     const target = resourcePath(root, file.path);
     const existing = readOrUndefined(target);
 
-    if (existing !== undefined && !existing.includes(GENERATED_MARKER)) {
+    if (existing !== undefined && !existing.includes(file.marker)) {
       result.owned.push(file.path);
       continue;
     }
@@ -254,6 +392,20 @@ export function installProfileResources(root: string): ResourceInstallResult {
       result.written.push(file.path);
     } catch (error) {
       return { ...result, error: { path: file.path, message: (error as Error).message } };
+    }
+  }
+
+  for (const path of PROFILE_OBSOLETE_PATHS) {
+    const target = resourcePath(root, path);
+    const existing = readOrUndefined(target);
+    if (existing === undefined || !existing.includes(GENERATED_MARKER)) {
+      continue;
+    }
+    try {
+      unlinkSync(target);
+      result.removed.push(path);
+    } catch {
+      // A stale file that cannot be removed is reported by its absence from `removed`, not fatal.
     }
   }
 

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
@@ -10,14 +10,26 @@ import { dirname, join } from 'node:path';
 
 export const AI_INSTRUCTIONS_PATH = '.github/instructions/csharp-xaml-graph-ai.instructions.md';
 export const AI_VALIDATE_SKILL_PATH = '.github/skills/csharp-xaml-graph-validate/SKILL.md';
-export const AI_VALIDATE_PROMPT_PATH = '.github/prompts/csharp-xaml-graph-validate.prompt.md';
+export const AI_VALIDATE_SCRIPT_PATH =
+  '.github/skills/csharp-xaml-graph-validate/scripts/Invoke-FindingsValidation.ps1';
 export const AI_HOOK_JSON_PATH = '.github/hooks/csharp-xaml-graph-ai.json';
 export const AI_HOOK_SCRIPT_PATH = '.github/hooks/csharp-xaml-graph-ai.py';
+
+/**
+ * Prompt files this extension used to generate.
+ *
+ * Prompt files run only in VS Code's Local harness, which is deprecated and scheduled for removal, so
+ * every workflow this extension ships is a skill. An upgrade deletes a stale prompt here, but only
+ * when it still carries the generated marker: a file the reader wrote belongs to the repository.
+ */
+export const AI_OBSOLETE_PATHS = ['.github/prompts/csharp-xaml-graph-validate.prompt.md'];
 
 export const AI_GENERATED_MARKER =
   '<!-- csharp-xaml-graph: generated AI resource; edits are replaced on the next update. -->';
 export const AI_PY_MARKER =
   '# csharp-xaml-graph: generated AI hook; edits are replaced on the next update.';
+export const AI_SCRIPT_MARKER =
+  '# csharp-xaml-graph: generated AI script; edits are replaced on the next update.';
 export const AI_JSON_MARKER = '__csharp_xaml_graph_ai__';
 
 export interface AiResourceFile {
@@ -85,11 +97,16 @@ export function aiInstructionsMarkdown(): string {
       '',
       '## 3. Validating Findings Against the Codebase',
       '',
-      'When asked to validate the extension\'s findings, use the `csharp-xaml-graph-validate` skill',
-      '(or `.github/prompts/csharp-xaml-graph-validate.prompt.md`): verify each reported finding',
-      'against the actual C#/XAML files across **all three features** and write a report of any',
-      'false findings. Do **not** investigate why the extension failed—only report **where** it',
-      'failed so the extension can be updated.',
+      'When asked to validate the extension\'s findings, use the `csharp-xaml-graph-validate` skill.',
+      'It ships a script that collects the snapshot for you:',
+      '',
+      '```powershell',
+      'pwsh -File .github/skills/csharp-xaml-graph-validate/scripts/Invoke-FindingsValidation.ps1 -RepoPath .',
+      '```',
+      '',
+      'Verify each reported finding against the actual C#/XAML files across **all three features** and',
+      'write a report of any false findings. Do **not** investigate why the extension failed—only report',
+      '**where** it failed so the extension can be updated.',
     ],
   );
 }
@@ -127,6 +144,20 @@ export function aiValidateSkillMarkdown(): string {
       '3. Write the report to `csharp-xaml-graph.false-findings.md` at the workspace root with',
       '   one section per feature (`## Dependency`, `## Conventions`, `## Workflow Logic`).',
       '',
+      '## Scripts',
+      '',
+      '`scripts/Invoke-FindingsValidation.ps1` collects the snapshot this skill verifies and prints the',
+      'finding counts per feature. It finds the CLI by `-CliPath`, then `$env:CSHARP_XAML_GRAPH_CLI`, then',
+      'a local `out/query.js`, then the installed extension folder, so it works in any repository.',
+      '',
+      '```powershell',
+      '# collect into csharp-xaml-graph.snapshot.json in the current repository',
+      'pwsh -File scripts/Invoke-FindingsValidation.ps1 -RepoPath .',
+      '',
+      '# an explicit CLI, repository and output path',
+      'pwsh -File scripts/Invoke-FindingsValidation.ps1 -RepoPath C:\\src\\repo -CliPath C:\\ext\\out\\query.js -OutFile D:\\snap.json',
+      '```',
+      '',
       '## Report Format (`csharp-xaml-graph.false-findings.md`)',
       '',
       'For each false finding, record:',
@@ -142,25 +173,125 @@ export function aiValidateSkillMarkdown(): string {
   );
 }
 
-export function aiValidatePromptMarkdown(): string {
-  return mdDocument(
-    [
-      "description: 'Validate all 3 extension features (dependency, conventions, workflow logic) against the codebase and write a false-findings report.'",
-      'mode: agent',
-    ],
-    [
-      '# Validate C#/XAML Extension Findings',
-      '',
-      'Run the extension across all three features (**Dependency**, **Conventions**, and **Workflow Logic**)',
-      'using `csharpXamlGraph_auditSnapshot` (or `node <extension-folder>/out/query.js . --validate-all`).',
-      '',
-      'Verify the findings against the actual C#/XAML files in this workspace. Do **not** explore',
-      'why the extension failed—only report **where** it produced false findings so the extension',
-      'can be updated.',
-      '',
-      'Write the report to `csharp-xaml-graph.false-findings.md` following `.github/skills/csharp-xaml-graph-validate/SKILL.md`.',
-    ],
-  );
+export function aiValidateScript(): string {
+  return `${AI_SCRIPT_MARKER}
+<#
+.SYNOPSIS
+    Collects every finding from the C#/XAML Dependency Graph extension for validation.
+
+.DESCRIPTION
+    Runs the headless CLI in --validate-all mode, writes the snapshot the validation skill reads, and
+    prints the finding count per feature. Nothing about a repository is hardcoded: every path is a
+    parameter or is discovered at run time.
+
+.PARAMETER RepoPath
+    Repository to analyse. Defaults to the current directory.
+
+.PARAMETER CliPath
+    Path to out/query.js. Defaults to $env:CSHARP_XAML_GRAPH_CLI, then a local out/query.js, then the
+    newest installed extension folder that ships one.
+
+.PARAMETER OutFile
+    Snapshot to write. Defaults to csharp-xaml-graph.snapshot.json in the repository.
+
+.EXAMPLE
+    pwsh -File Invoke-FindingsValidation.ps1 -RepoPath .
+
+.EXAMPLE
+    pwsh -File Invoke-FindingsValidation.ps1 -RepoPath C:\\src\\repo -OutFile D:\\snap.json
+#>
+[CmdletBinding()]
+param(
+    [Parameter()][string]$RepoPath = (Get-Location).Path,
+    [Parameter()][string]$CliPath,
+    [Parameter()][string]$OutFile
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Resolve-Cli {
+    param([string]$Explicit)
+
+    if ($Explicit) {
+        if (-not (Test-Path -LiteralPath $Explicit)) { throw "CLI not found: $Explicit" }
+        return (Resolve-Path -LiteralPath $Explicit).Path
+    }
+
+    if ($env:CSHARP_XAML_GRAPH_CLI -and (Test-Path -LiteralPath $env:CSHARP_XAML_GRAPH_CLI)) {
+        return (Resolve-Path -LiteralPath $env:CSHARP_XAML_GRAPH_CLI).Path
+    }
+
+    $local = Join-Path (Get-Location) 'out/query.js'
+    if (Test-Path -LiteralPath $local) { return (Resolve-Path -LiteralPath $local).Path }
+
+    $roots = @(
+        $env:VSCODE_EXTENSIONS,
+        (Join-Path $HOME '.vscode/extensions'),
+        (Join-Path $HOME '.vscode-insiders/extensions'),
+        (Join-Path $HOME '.vscode-server/extensions')
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+
+    foreach ($root in $roots) {
+        $folders = Get-ChildItem -LiteralPath $root -Directory -Filter '*csharp-xaml-graph*' -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending
+        foreach ($folder in $folders) {
+            $candidate = Join-Path $folder.FullName 'out/query.js'
+            if (Test-Path -LiteralPath $candidate) { return $candidate }
+        }
+    }
+
+    throw 'out/query.js not found. Build it with npm run compile in the extension checkout, pass -CliPath, or set CSHARP_XAML_GRAPH_CLI.'
+}
+
+function Get-Count {
+    param($Object, [string]$Name)
+
+    if ($null -eq $Object) { return 0 }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return 0 }
+    return @($property.Value).Count
+}
+
+if (-not (Test-Path -LiteralPath $RepoPath)) { throw "Repository not found: $RepoPath" }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    throw 'node is not on PATH, so the headless CLI cannot run.'
+}
+
+$repository = (Resolve-Path -LiteralPath $RepoPath).Path
+$cli = Resolve-Cli -Explicit $CliPath
+if (-not $OutFile) { $OutFile = Join-Path $repository 'csharp-xaml-graph.snapshot.json' }
+
+$outDirectory = Split-Path -Parent $OutFile
+if ($outDirectory -and -not (Test-Path -LiteralPath $outDirectory)) {
+    throw "Output folder not found: $outDirectory"
+}
+
+Write-Host "cli:        $cli"
+Write-Host "repository: $repository"
+
+& node $cli $repository --validate-all --out $OutFile
+if ($LASTEXITCODE -ne 0) { throw "The CLI exited with code $LASTEXITCODE." }
+if (-not (Test-Path -LiteralPath $OutFile)) { throw "The CLI did not write $OutFile." }
+
+$snapshot = Get-Content -LiteralPath $OutFile -Raw | ConvertFrom-Json
+
+$workflowSequences = @()
+if ($null -ne $snapshot.PSObject.Properties['workflowRisks']) { $workflowSequences = @($snapshot.workflowRisks) }
+$workflowRiskSpots = 0
+foreach ($sequence in $workflowSequences) { $workflowRiskSpots += (Get-Count -Object $sequence -Name 'riskSpots') }
+
+''
+'Findings to verify:'
+'  dependencyFindings   {0}' -f (Get-Count -Object $snapshot -Name 'dependencyFindings')
+'  conventionViolations {0}' -f (Get-Count -Object $snapshot -Name 'conventionViolations')
+'  repoRiskSpots        {0}' -f (Get-Count -Object $snapshot -Name 'repoRiskSpots')
+'  workflowSequences    {0}' -f $workflowSequences.Count
+'  workflowRiskSpots    {0}' -f $workflowRiskSpots
+''
+'snapshot:   {0}' -f $OutFile
+'Next: verify each finding against the file and line it names, then write csharp-xaml-graph.false-findings.md.'
+`;
 }
 
 export function aiHookJson(): string {
@@ -317,7 +448,7 @@ export function aiResourceFiles(): AiResourceFile[] {
   return [
     { path: AI_INSTRUCTIONS_PATH, content: aiInstructionsMarkdown(), marker: AI_GENERATED_MARKER },
     { path: AI_VALIDATE_SKILL_PATH, content: aiValidateSkillMarkdown(), marker: AI_GENERATED_MARKER },
-    { path: AI_VALIDATE_PROMPT_PATH, content: aiValidatePromptMarkdown(), marker: AI_GENERATED_MARKER },
+    { path: AI_VALIDATE_SCRIPT_PATH, content: aiValidateScript(), marker: AI_SCRIPT_MARKER },
     { path: AI_HOOK_JSON_PATH, content: aiHookJson(), marker: AI_JSON_MARKER },
     { path: AI_HOOK_SCRIPT_PATH, content: aiHookScript(), marker: AI_PY_MARKER },
   ];
@@ -327,12 +458,14 @@ export interface AiResourcePlan {
   writes: AiResourceFile[];
   unchanged: string[];
   owned: string[];
+  /** Stale generated files to delete: a path this extension no longer ships, still carrying its marker. */
+  obsolete: string[];
 }
 
 export type AiResourceReader = (path: string) => string | undefined | Promise<string | undefined>;
 
 export async function planAiResources(read: AiResourceReader): Promise<AiResourcePlan> {
-  const plan: AiResourcePlan = { writes: [], unchanged: [], owned: [] };
+  const plan: AiResourcePlan = { writes: [], unchanged: [], owned: [], obsolete: [] };
   for (const file of aiResourceFiles()) {
     const existing = await read(file.path);
     if (existing !== undefined && !existing.includes(file.marker)) {
@@ -345,6 +478,14 @@ export async function planAiResources(read: AiResourceReader): Promise<AiResourc
     }
     plan.writes.push(file);
   }
+
+  for (const path of AI_OBSOLETE_PATHS) {
+    const existing = await read(path);
+    if (existing !== undefined && existing.includes(AI_GENERATED_MARKER)) {
+      plan.obsolete.push(path);
+    }
+  }
+
   return plan;
 }
 
@@ -352,6 +493,8 @@ export interface AiResourceInstallResult {
   written: string[];
   unchanged: string[];
   owned: string[];
+  /** Stale generated files deleted, so an upgrade leaves no duplicate of a shipped skill. */
+  removed: string[];
   error?: { path: string; message: string };
 }
 
@@ -366,6 +509,7 @@ function readOrUndefined(path: string): string | undefined {
 export async function installAiResources(root: string): Promise<AiResourceInstallResult> {
   const plan = await planAiResources((rel) => readOrUndefined(join(root, rel)));
   const written: string[] = [];
+  const removed: string[] = [];
 
   for (const file of plan.writes) {
     const target = join(root, file.path);
@@ -378,10 +522,20 @@ export async function installAiResources(root: string): Promise<AiResourceInstal
         written,
         unchanged: plan.unchanged,
         owned: plan.owned,
+        removed,
         error: { path: file.path, message: error instanceof Error ? error.message : String(error) },
       };
     }
   }
 
-  return { written, unchanged: plan.unchanged, owned: plan.owned };
+  for (const path of plan.obsolete) {
+    try {
+      unlinkSync(join(root, path));
+      removed.push(path);
+    } catch {
+      // A stale file that cannot be removed is reported by its absence from `removed`, not fatal.
+    }
+  }
+
+  return { written, unchanged: plan.unchanged, owned: plan.owned, removed };
 }

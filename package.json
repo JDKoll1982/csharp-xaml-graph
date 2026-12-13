@@ -2,7 +2,7 @@
   "name": "csharp-xaml-graph",
   "displayName": "C# / XAML Dependency Graph",
   "description": "Interactive dependency graph of C# class relationships and XAML View-to-ViewModel bindings for a WinUI 3 workspace.",
-  "version": "0.8.2",
+  "version": "0.9.1",
   "publisher": "mtm-local",
   "license": "UNLICENSED",
   "private": true,
@@ -123,12 +123,36 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "query": { "type": "string", "description": "Substring to match type name, fullName, file, or module." },
-            "type": { "type": "string", "description": "Exact or partial type name to inspect its dependency neighborhood." },
-            "hops": { "type": "number", "description": "Neighborhood depth (1-4) when `type` is provided." },
-            "layer": { "type": "string", "enum": ["view", "viewmodel", "service", "model", "external"] },
-            "module": { "type": "string", "description": "Filter by module name." },
-            "limit": { "type": "number", "description": "Maximum results (default 25)." }
+            "query": {
+              "type": "string",
+              "description": "Substring to match type name, fullName, file, or module."
+            },
+            "type": {
+              "type": "string",
+              "description": "Exact or partial type name to inspect its dependency neighborhood."
+            },
+            "hops": {
+              "type": "number",
+              "description": "Neighborhood depth (1-4) when `type` is provided."
+            },
+            "layer": {
+              "type": "string",
+              "enum": [
+                "view",
+                "viewmodel",
+                "service",
+                "model",
+                "external"
+              ]
+            },
+            "module": {
+              "type": "string",
+              "description": "Filter by module name."
+            },
+            "limit": {
+              "type": "number",
+              "description": "Maximum results (default 25)."
+            }
           }
         }
       },
@@ -141,11 +165,36 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "kind": { "type": "string", "enum": ["cycle", "dead-binding", "unbound-view", "unused-type", "unused-member"] },
-            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
-            "file": { "type": "string", "description": "Filter by file path substring." },
-            "query": { "type": "string", "description": "Filter by title, detail, or node id." },
-            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cycle",
+                "dead-binding",
+                "unbound-view",
+                "unused-type",
+                "unused-member"
+              ]
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "file": {
+              "type": "string",
+              "description": "Filter by file path substring."
+            },
+            "query": {
+              "type": "string",
+              "description": "Filter by title, detail, or node id."
+            },
+            "limit": {
+              "type": "number",
+              "description": "Maximum results (default 100)."
+            }
           }
         }
       },
@@ -158,12 +207,43 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "category": { "type": "string", "enum": ["naming", "layout", "async", "xaml", "mvvm", "dependency-injection", "data", "project"] },
-            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
-            "rule": { "type": "string", "description": "Rule id substring." },
-            "file": { "type": "string", "description": "File path substring." },
-            "query": { "type": "string", "description": "Search text." },
-            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+            "category": {
+              "type": "string",
+              "enum": [
+                "naming",
+                "layout",
+                "async",
+                "xaml",
+                "mvvm",
+                "dependency-injection",
+                "data",
+                "project"
+              ]
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "rule": {
+              "type": "string",
+              "description": "Rule id substring."
+            },
+            "file": {
+              "type": "string",
+              "description": "File path substring."
+            },
+            "query": {
+              "type": "string",
+              "description": "Search text."
+            },
+            "limit": {
+              "type": "number",
+              "description": "Maximum results (default 100)."
+            }
           }
         }
       },
@@ -176,11 +256,31 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "sequence": { "type": "string", "description": "Sequence id or label to trace in detail." },
-            "query": { "type": "string", "description": "Filter entry points by name or file." },
-            "startKind": { "type": "string", "enum": ["Command", "UI event", "Lifecycle", "Background"] },
-            "file": { "type": "string", "description": "Filter by file path substring." },
-            "limit": { "type": "number", "description": "Maximum results (default 100)." }
+            "sequence": {
+              "type": "string",
+              "description": "Sequence id or label to trace in detail."
+            },
+            "query": {
+              "type": "string",
+              "description": "Filter entry points by name or file."
+            },
+            "startKind": {
+              "type": "string",
+              "enum": [
+                "Command",
+                "UI event",
+                "Lifecycle",
+                "Background"
+              ]
+            },
+            "file": {
+              "type": "string",
+              "description": "Filter by file path substring."
+            },
+            "limit": {
+              "type": "number",
+              "description": "Maximum results (default 100)."
+            }
           }
         }
       },
@@ -193,11 +293,30 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "rule": { "type": "string", "description": "Rule id substring, e.g. workflow.catch-all." },
-            "severity": { "type": "string", "enum": ["high", "medium", "low"] },
-            "file": { "type": "string", "description": "Filter by file path substring." },
-            "query": { "type": "string", "description": "Search text across rule, title, file, subject and detail." },
-            "limit": { "type": "number", "description": "Maximum results (default 200)." }
+            "rule": {
+              "type": "string",
+              "description": "Rule id substring, e.g. workflow.catch-all."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "file": {
+              "type": "string",
+              "description": "Filter by file path substring."
+            },
+            "query": {
+              "type": "string",
+              "description": "Search text across rule, title, file, subject and detail."
+            },
+            "limit": {
+              "type": "number",
+              "description": "Maximum results (default 200)."
+            }
           }
         }
       },
@@ -210,9 +329,15 @@
         "inputSchema": {
           "type": "object",
           "properties": {
-            "maxDependencyFindings": { "type": "number" },
-            "maxConventionViolations": { "type": "number" },
-            "maxWorkflowSequences": { "type": "number" }
+            "maxDependencyFindings": {
+              "type": "number"
+            },
+            "maxConventionViolations": {
+              "type": "number"
+            },
+            "maxWorkflowSequences": {
+              "type": "number"
+            }
           }
         }
       }
@@ -350,6 +475,3 @@
     "vitest": "^5.1.2"
   }
 }
-
-
-

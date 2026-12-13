@@ -574,6 +574,9 @@ function runInstallResources(root: string): number {
   for (const path of installed.owned) {
     console.log(`owned: ${path}`);
   }
+  for (const path of installed.removed) {
+    console.log(`removed: ${path}`);
+  }
   return 0;
 }
 

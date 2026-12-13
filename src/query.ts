@@ -131,7 +131,7 @@ function usage(): string {
     '  --sequence <id-or-label>  Trace a workflow sequence (steps, forks, riskSpots)',
     '  --risks                   List every risk spot in the repository (--rule, --severity, --file, --query, --limit)',
     '  --validate-all            Collect all 3 features for codebase validation (--out file)',
-    '  --install-ai-resources    Install AI instructions, hooks, skill, and prompt into <repo>/.github/',
+    '  --install-ai-resources    Install AI instructions, hooks, skills and scripts into <repo>/.github/',
   ].join('\n');
 }
 

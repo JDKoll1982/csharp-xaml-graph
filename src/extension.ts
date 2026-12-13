@@ -37,7 +37,7 @@ import {
 import { buildRefreshPrompt, buildSetupPrompt, nothingToProfile } from './graph/profilePrompt';
 import { planProfileResources, PROFILE_REFERENCES, type ResourcePlan } from './graph/profileResources';
 import {
-  AI_VALIDATE_PROMPT_PATH,
+  AI_VALIDATE_SCRIPT_PATH,
   AI_VALIDATE_SKILL_PATH,
   planAiResources,
 } from './ai/resources';
@@ -1159,11 +1159,11 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     await ensureAiResources(current);
     const prompt = [
-      `Read ${AI_VALIDATE_SKILL_PATH} and ${AI_VALIDATE_PROMPT_PATH}.`,
+      `Read ${AI_VALIDATE_SKILL_PATH} and run ${AI_VALIDATE_SCRIPT_PATH}.`,
       `Run the extension across all three features (Dependency, Conventions, and Workflow Logic) for ${current.name}`,
       'using csharpXamlGraph_auditSnapshot (or the headless CLI), verify the findings against the actual',
       'C#/XAML codebase, and write a report of any false findings to csharp-xaml-graph.false-findings.md.',
-      'Do not investigate why the extension failed—only report where it failed.',
+      'Do not investigate why the extension failed—only report where it failed, following the skill.',
     ].join(' ');
     if (!await openChat(prompt)) {
       await vscode.env.clipboard.writeText(prompt);
