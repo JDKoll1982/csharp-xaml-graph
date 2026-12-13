@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PROFILE_CONTRACT, type ProfileField } from '../../src/graph/profileContract';
 import {
@@ -8,11 +8,13 @@ import {
   installProfileResources,
   instructionsMarkdown,
   PROFILE_INSTRUCTIONS_PATH,
-  PROFILE_PROMPT_PATH,
   PROFILE_REPLY_SHAPE,
+  PROFILE_REPLY_SHAPE_PATH,
+  PROFILE_SCRIPT_PATH,
   PROFILE_SKILL_PATH,
   profileResourceFiles,
-  promptMarkdown,
+  profileScript,
+  replyShapeMarkdown,
   skillMarkdown,
 } from '../../src/graph/profileResources';
 
@@ -62,9 +64,9 @@ describe('the instructions file', () => {
   });
 });
 
-describe('the prompt file', () => {
+describe('the reply shape reference', () => {
   it('carries the reply shape and every key it uses is one the contract describes', () => {
-    const text = promptMarkdown();
+    const text = replyShapeMarkdown();
     expect(text).toContain('```json');
 
     const fenced = /```json\s*\r?\n([\s\S]*?)```/.exec(text);
@@ -76,7 +78,7 @@ describe('the prompt file', () => {
   });
 
   it('says what to leave out, so an unsure key is omitted rather than guessed', () => {
-    expect(promptMarkdown()).toContain('Leave out every key you are not sure about');
+    expect(replyShapeMarkdown()).toContain('Leave out every key you are not sure about');
   });
 });
 
@@ -94,22 +96,44 @@ describe('the skill file', () => {
     expect(text).toContain('additions only');
   });
 
-  it('links the two files that carry the format and the reply shape', () => {
+  it('links the reference file that carries the reply shape', () => {
     const text = skillMarkdown();
     expect(text).toContain(PROFILE_INSTRUCTIONS_PATH);
-    expect(text).toContain(PROFILE_PROMPT_PATH);
+    expect(text).toContain(PROFILE_REPLY_SHAPE_PATH);
+  });
+
+  it('names its evidence script, so the questions can be answered from real counts', () => {
+    const text = skillMarkdown();
+    expect(text).toContain('scripts/Get-ProfileEvidence.ps1');
+    expect(PROFILE_SCRIPT_PATH).toBe('.github/skills/csharp-xaml-graph-profile/scripts/Get-ProfileEvidence.ps1');
+  });
+
+  it('reads the conventions payload by its real shape, not as a bare array', () => {
+    // `--conventions` answers with { totalMatches, truncated, violations }, so a script that treats
+    // the reply as an array reports one row and no categories.
+    const script = profileScript();
+    expect(script).toContain("Properties['violations']");
+    expect(script).toContain("Properties['totalMatches']");
+    expect(script).toContain("Properties['truncated']");
   });
 });
 
 describe('every generated file', () => {
   it('starts with frontmatter, then the marker a later update replaces it by', () => {
-    for (const file of profileResourceFiles()) {
+    for (const file of profileResourceFiles().filter((entry) => entry.path.endsWith('.md'))) {
       const lines = file.content.split('\n');
       expect(lines[0], file.path).toBe('---');
       const close = lines.indexOf('---', 1);
       expect(close, file.path).toBeGreaterThan(1);
       expect(lines[close + 1], file.path).toBe(GENERATED_MARKER);
     }
+  });
+
+  it('ships the script with the marker a later update replaces it by', () => {
+    const script = profileResourceFiles().find((entry) => entry.path === PROFILE_SCRIPT_PATH);
+    expect(script).toBeDefined();
+    expect(script!.content.startsWith('# csharp-xaml-graph: generated script')).toBe(true);
+    expect(profileScript()).toBe(script!.content);
   });
 });
 
@@ -128,15 +152,17 @@ describe('installProfileResources', () => {
     return root;
   };
 
-  it('writes the three files where the prompts link them', () => {
+  it('writes the four files the skill links', () => {
     const where = folder();
     const result = installProfileResources(where);
+    const expected = [PROFILE_INSTRUCTIONS_PATH, PROFILE_SKILL_PATH, PROFILE_REPLY_SHAPE_PATH, PROFILE_SCRIPT_PATH];
 
     expect(result.error).toBeUndefined();
-    expect(result.written).toEqual([PROFILE_INSTRUCTIONS_PATH, PROFILE_PROMPT_PATH, PROFILE_SKILL_PATH]);
+    expect(result.written).toEqual(expected);
     expect(readFileSync(join(where, ...PROFILE_INSTRUCTIONS_PATH.split('/')), 'utf8')).toBe(instructionsMarkdown());
-    expect(readFileSync(join(where, ...PROFILE_PROMPT_PATH.split('/')), 'utf8')).toBe(promptMarkdown());
     expect(readFileSync(join(where, ...PROFILE_SKILL_PATH.split('/')), 'utf8')).toBe(skillMarkdown());
+    expect(readFileSync(join(where, ...PROFILE_REPLY_SHAPE_PATH.split('/')), 'utf8')).toBe(replyShapeMarkdown());
+    expect(readFileSync(join(where, ...PROFILE_SCRIPT_PATH.split('/')), 'utf8')).toBe(profileScript());
   });
 
   it('reports an unchanged file rather than rewriting it', () => {
@@ -145,18 +171,47 @@ describe('installProfileResources', () => {
     const again = installProfileResources(where);
 
     expect(again.written).toEqual([]);
-    expect(again.unchanged).toEqual([PROFILE_INSTRUCTIONS_PATH, PROFILE_PROMPT_PATH, PROFILE_SKILL_PATH]);
+    expect(again.unchanged).toEqual([
+      PROFILE_INSTRUCTIONS_PATH,
+      PROFILE_SKILL_PATH,
+      PROFILE_REPLY_SHAPE_PATH,
+      PROFILE_SCRIPT_PATH,
+    ]);
+  });
+
+  it('deletes the prompt it used to generate, so an upgrade leaves no duplicate', () => {
+    const where = folder();
+    const stale = join(where, ...'.github/prompts/csharp-xaml-graph-profile.prompt.md'.split('/'));
+    mkdirSync(dirname(stale), { recursive: true });
+    writeFileSync(stale, `---\n---\n${GENERATED_MARKER}\n\n# The reply shape\n`, 'utf8');
+
+    const result = installProfileResources(where);
+
+    expect(result.removed).toEqual(['.github/prompts/csharp-xaml-graph-profile.prompt.md']);
+    expect(existsSync(stale)).toBe(false);
+  });
+
+  it('keeps a prompt the reader wrote, because it carries no marker', () => {
+    const where = folder();
+    const own = join(where, ...'.github/prompts/csharp-xaml-graph-profile.prompt.md'.split('/'));
+    mkdirSync(dirname(own), { recursive: true });
+    writeFileSync(own, '# our own prompt\n', 'utf8');
+
+    const result = installProfileResources(where);
+
+    expect(result.removed).toEqual([]);
+    expect(readFileSync(own, 'utf8')).toBe('# our own prompt\n');
   });
 
   it('leaves a file the reader wrote alone, because it carries no marker', () => {
     const where = folder();
-    const own = join(where, ...PROFILE_PROMPT_PATH.split('/'));
+    const own = join(where, ...PROFILE_REPLY_SHAPE_PATH.split('/'));
     installProfileResources(where);
     writeFileSync(own, '# our own wording\n', 'utf8');
 
     const result = installProfileResources(where);
 
-    expect(result.owned).toEqual([PROFILE_PROMPT_PATH]);
+    expect(result.owned).toEqual([PROFILE_REPLY_SHAPE_PATH]);
     expect(result.written).toEqual([]);
     expect(readFileSync(own, 'utf8')).toBe('# our own wording\n');
   });

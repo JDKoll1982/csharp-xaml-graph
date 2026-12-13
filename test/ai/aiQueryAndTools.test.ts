@@ -18,6 +18,7 @@ import { scanRepoRisks } from '../../src/workflow/repoRisks';
 import {
   AI_HOOK_JSON_PATH,
   AI_INSTRUCTIONS_PATH,
+  AI_VALIDATE_SCRIPT_PATH,
   AI_VALIDATE_SKILL_PATH,
   aiHookScript,
   installAiResources,
@@ -308,12 +309,13 @@ describe('AI query helpers across all 3 features', () => {
 });
 
 describe('AI resources installer & ownership preservation', () => {
-  it('installs instructions, hooks, skill, and prompt, and preserves user-owned files', async () => {
+  it('installs instructions, hooks, skill and script, and preserves user-owned files', async () => {
     const repo = makeTempRepo();
     const first = await installAiResources(repo);
     expect(first.written).toContain(AI_INSTRUCTIONS_PATH);
     expect(first.written).toContain(AI_HOOK_JSON_PATH);
     expect(first.written).toContain(AI_VALIDATE_SKILL_PATH);
+    expect(first.written).toContain(AI_VALIDATE_SCRIPT_PATH);
 
     const second = await installAiResources(repo);
     expect(second.written).toHaveLength(0);

@@ -4,7 +4,7 @@ import type { ProfileEvidence } from '../../src/graph/model';
 import type { RepositoryProfile } from '../../src/graph/profile';
 import {
   PROFILE_INSTRUCTIONS_PATH,
-  PROFILE_PROMPT_PATH,
+  PROFILE_REPLY_SHAPE_PATH,
   PROFILE_SKILL_PATH,
 } from '../../src/graph/profileResources';
 
@@ -56,7 +56,7 @@ describe('buildSetupPrompt', () => {
     const prompt = buildSetupPrompt(evidence(), 'Dunnage');
 
     expect(prompt).toContain(PROFILE_INSTRUCTIONS_PATH);
-    expect(prompt).toContain(PROFILE_PROMPT_PATH);
+    expect(prompt).toContain(PROFILE_REPLY_SHAPE_PATH);
     expect(prompt).toContain(PROFILE_SKILL_PATH);
     // No fenced block and no contract row: the format lives in the linked files, not here.
     expect(prompt).not.toContain('```');
@@ -67,7 +67,7 @@ describe('buildSetupPrompt', () => {
   it('honours reference paths a caller supplies instead of the installed ones', () => {
     const prompt = buildSetupPrompt(evidence(), 'Dunnage', {
       instructions: 'docs/profile-format.md',
-      prompt: 'docs/profile-reply.md',
+      replyShape: 'docs/profile-reply.md',
       skill: 'docs/profile-skill.md',
     });
 
@@ -151,7 +151,7 @@ describe('buildRefreshPrompt', () => {
   it('links the reference files instead of restating the format', () => {
     const prompt = buildRefreshPrompt(evidence(), fullProfile, 'Dunnage');
     expect(prompt).toContain(PROFILE_INSTRUCTIONS_PATH);
-    expect(prompt).toContain(PROFILE_PROMPT_PATH);
+    expect(prompt).toContain(PROFILE_REPLY_SHAPE_PATH);
     expect(prompt).toContain(PROFILE_SKILL_PATH);
     expect(prompt).not.toContain('- layers.rules[] (');
   });

@@ -98,7 +98,9 @@ describe('activate', () => {
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.initialize');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.import');
     expect(manifest.activationEvents).toContain('onCommand:csharpXamlGraph.profile.refresh');
-    expect(manifest.version).toBe('0.8.2');
+    // A release bump must not fail the suite: the guard is that the manifest carries a real semver,
+    // not the number it carried when this test was written.
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
 
@@ -688,13 +690,13 @@ describe('creating and importing a profile', () => {
 
     const written = state.writtenFiles.map((file) => file.path);
     expect(written).toContain('/work/.github/instructions/csharp-xaml-graph-profile.instructions.md');
-    expect(written).toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(written).toContain('/work/.github/skills/csharp-xaml-graph-profile/references/reply-shape.md');
     expect(written).toContain('/work/.github/skills/csharp-xaml-graph-profile/SKILL.md');
 
     const chat = state.executedCommands.find((entry) => entry.command === 'workbench.action.chat.open');
     const query = (chat!.args[0] as { query: string }).query;
     expect(query).toContain('.github/instructions/csharp-xaml-graph-profile.instructions.md');
-    expect(query).toContain('.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(query).toContain('.github/skills/csharp-xaml-graph-profile/references/reply-shape.md');
     expect(query).toContain('.github/skills/csharp-xaml-graph-profile/SKILL.md');
     // The format itself is not repeated in the conversation.
     expect(query).not.toContain('```');
@@ -703,14 +705,14 @@ describe('creating and importing a profile', () => {
 
   it('leaves a reference file the reader edited alone when setting up again', async () => {
     workspaceWith({ 'A/Thing.cs': 'namespace N { public class Thing { } }' });
-    state.fileContents['/work/.github/prompts/csharp-xaml-graph-profile.prompt.md'] = '# our own wording\n';
+    state.fileContents['/work/.github/skills/csharp-xaml-graph-profile/references/reply-shape.md'] = '# our own wording\n';
     state.availableCommands = ['workbench.action.chat.open'];
     activate(makeContext(extensionRoot) as never);
     await run('csharpXamlGraph.profile.initialize');
     await flush();
 
     const written = state.writtenFiles.map((file) => file.path);
-    expect(written).not.toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
+    expect(written).not.toContain('/work/.github/skills/csharp-xaml-graph-profile/references/reply-shape.md');
     expect(written).toContain('/work/.github/instructions/csharp-xaml-graph-profile.instructions.md');
   });
 
@@ -757,7 +759,7 @@ describe('creating and importing a profile', () => {
     expect(query).not.toContain('"nameSuffixes": ["Handler"]');
     expect(query).toContain('.github/instructions/csharp-xaml-graph-profile.instructions.md');
     expect(state.writtenFiles.map((file) => file.path))
-      .toContain('/work/.github/prompts/csharp-xaml-graph-profile.prompt.md');
+      .toContain('/work/.github/skills/csharp-xaml-graph-profile/references/reply-shape.md');
   });
 
   it('says there is nothing to profile when the folder has no C# or XAML', async () => {

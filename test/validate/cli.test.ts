@@ -119,9 +119,10 @@ describe.skipIf(!built)('the validator, run as a caller runs it', () => {  it('p
     expect(installed.output).toContain(`install: ${checkout}`);
     expect(existsSync(join(checkout, '.github', 'instructions', 'csharp-xaml-graph-profile.instructions.md')))
       .toBe(true);
-    expect(existsSync(join(checkout, '.github', 'prompts', 'csharp-xaml-graph-profile.prompt.md'))).toBe(true);
+    expect(existsSync(join(checkout, '.github', 'skills', 'csharp-xaml-graph-profile', 'scripts', 'Get-ProfileEvidence.ps1'))).toBe(true);
     expect(existsSync(join(checkout, '.github', 'skills', 'csharp-xaml-graph-profile', 'SKILL.md'))).toBe(true);
     expect(installed.output).toContain('wrote: .github/skills/csharp-xaml-graph-profile/SKILL.md');
+    expect(installed.output).toContain('wrote: .github/skills/csharp-xaml-graph-profile/scripts/Get-ProfileEvidence.ps1');
 
     // A second run leaves the files it wrote exactly as they are.
     const again = run(checkout, '--install-resources');

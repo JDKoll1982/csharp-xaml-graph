@@ -10,7 +10,7 @@ import {
 } from '../../src/graph/profileContract';
 import { parseProfile } from '../../src/graph/profile';
 import { buildSetupPrompt } from '../../src/graph/profilePrompt';
-import { promptMarkdown } from '../../src/graph/profileResources';
+import { replyShapeMarkdown } from '../../src/graph/profileResources';
 import type { ProfileEvidence } from '../../src/graph/model';
 
 /** Every row, at every depth, so one assertion covers the whole table. */
@@ -188,7 +188,7 @@ describe('the profile contract as the prompt’s described set', () => {
   }
 
   it('uses only keys the table describes in the reply example', () => {
-    const used = pathsOf(replyExample(promptMarkdown()));
+    const used = pathsOf(replyExample(replyShapeMarkdown()));
     expect(used.length).toBeGreaterThan(5);
     const described = new Set(ROWS.map((row) => row.path));
     for (const path of used) {
