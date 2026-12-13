@@ -10,18 +10,29 @@ import {
   selectionProblems,
   selectsFile,
 } from '../../src/graph/files';
+import { collectSources } from '../../src/graph/inspect';
 
 /**
- * The checkout whose file counts these assertions record.
+ * The checkout these assertions read.
  *
  * It is not this repository: the extension lives in its own, which holds no C# or XAML. Those
- * assertions only run when the baseline checkout is checked out beside this one.
+ * assertions only run when the checkout is present beside this one.
  */
 const repositoryRoot = resolve(process.cwd(), '..', 'MTM_Waitlist');
 const hasBaseline = existsSync(repositoryRoot);
 
-/** Walks a tree the way the validator does, pruning a directory the selection can never read. */
-function walk(root: string): { csharp: string[]; xaml: string[] } {
+/** Directory names the built-in selection must skip, stated here rather than read from it. */
+const PRUNED_SEGMENTS = ['bin', 'obj', 'node_modules', 'out', 'TestResults', '.vs', '.github', '.specify'];
+
+/**
+ * Walk a tree by the documented rules, written independently of the selector.
+ *
+ * The point of this walk is to disagree with `src/graph/files.ts` when the selector is wrong. It
+ * therefore shares no code with it: the patterns are re-expressed by hand from the contract, so a
+ * rule that quietly stops matching shows up as a set difference. A recorded file count would only
+ * say that the checkout beside this one changed size, which it does whenever it gains a file.
+ */
+function walkByHand(root: string): { csharp: string[]; xaml: string[] } {
   const csharp: string[] = [];
   const xaml: string[] = [];
   const pending = [''];
@@ -30,12 +41,11 @@ function walk(root: string): { csharp: string[]; xaml: string[] } {
     for (const entry of readdirSync(relative ? join(root, relative) : root, { withFileTypes: true })) {
       const path = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        if (!prunesDirectory(BUILT_IN_SELECTION, path)) {
+        const pruned =
+          PRUNED_SEGMENTS.includes(entry.name) || entry.name.endsWith('.Tests');
+        if (!pruned) {
           pending.push(path);
         }
-        continue;
-      }
-      if (!selectsFile(BUILT_IN_SELECTION, path)) {
         continue;
       }
       if (path.endsWith('.cs')) {
@@ -45,17 +55,39 @@ function walk(root: string): { csharp: string[]; xaml: string[] } {
       }
     }
   }
-  return { csharp, xaml };
+  return { csharp: csharp.sort(), xaml: xaml.sort() };
 }
 
 describe('the built-in selection', () => {
-  it.skipIf(!hasBaseline)('reads exactly the files the baseline records for this repository', () => {
-    const { csharp, xaml } = walk(repositoryRoot);
+  it.skipIf(!hasBaseline)('selects exactly the files an independent walk finds in the baseline checkout', () => {
+    const expected = walkByHand(repositoryRoot);
+    const actual = collectSources(repositoryRoot, BUILT_IN_SELECTION);
 
-    // The counts track the baseline checkout beside this one, which is edited independently of this
-    // repository. Re-recorded 2026-12-01 after it gained two C# files, and 2026-12-07 after it lost one; a silent change is still visible.
-    expect(csharp).toHaveLength(895);
-    expect(xaml).toHaveLength(94);
+    // Equality of the sets, not of a recorded size: the checkout is edited independently of this
+    // repository, so a count would fail the moment it gains a file while the selector is unchanged.
+    expect(actual.csharp.map((source) => source.path).sort()).toEqual(expected.csharp);
+    expect(actual.xaml.map((source) => source.path).sort()).toEqual(expected.xaml);
+  });
+
+  it.skipIf(!hasBaseline)('reads something, so an empty walk cannot pass the comparison above', () => {
+    const { csharp, xaml } = walkByHand(repositoryRoot);
+
+    expect(csharp.length).toBeGreaterThan(0);
+    expect(xaml.length).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!hasBaseline)('selects no file inside a directory the contract prunes', () => {
+    const actual = collectSources(repositoryRoot, BUILT_IN_SELECTION);
+    const offenders = [...actual.csharp, ...actual.xaml]
+      .map((source) => source.path)
+      .filter((path) => {
+        const directories = path.split('/').slice(0, -1);
+        return directories.some(
+          (segment) => PRUNED_SEGMENTS.includes(segment) || segment.endsWith('.Tests'),
+        );
+      });
+
+    expect(offenders).toEqual([]);
   });
 
   it('prunes every generated, vendored, workflow and test directory', () => {

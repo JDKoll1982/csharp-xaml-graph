@@ -71,15 +71,18 @@ describe('the inspection reports a folder without deciding anything', () => {
 
     expect(inspection.readable).toBe(true);
     expect(inspection.problem).toBeUndefined();
-    // The counts track the baseline checkout beside this one, which is edited independently of this
-    // repository. Re-recorded 2026-12-01 after it gained two C# files, and 2026-12-07 after it lost one; the walk itself is unchanged.
-    expect(inspection.structure?.csharpFiles).toBe(895);
-    expect(inspection.structure?.xamlFiles).toBe(94);
-    expect(inspection.structure?.projectFiles).toHaveLength(16);
-    expect(inspection.structure?.solutionFiles).toHaveLength(1);
-    expect(inspection.files).toEqual({ csharp: 895, xaml: 94, truncated: false });
-    expect(inspection.evidence?.csharpFiles).toBe(895);
-    expect(inspection.evidence?.xamlFiles).toBe(94);
+    // The checkout is edited independently of this repository, so these assertions report agreement
+    // rather than a recorded size: the structure, the file list and the evidence must describe the
+    // same folder. A number re-recorded on every change says nothing about whether they do.
+    expect(inspection.structure?.csharpFiles).toBeGreaterThan(0);
+    expect(inspection.structure?.xamlFiles).toBeGreaterThan(0);
+    expect(inspection.files.csharp).toBe(inspection.structure?.csharpFiles);
+    expect(inspection.files.xaml).toBe(inspection.structure?.xamlFiles);
+    expect(inspection.evidence?.csharpFiles).toBe(inspection.structure?.csharpFiles);
+    expect(inspection.evidence?.xamlFiles).toBe(inspection.structure?.xamlFiles);
+    expect(inspection.files.truncated).toBe(false);
+    expect(inspection.structure?.projectFiles.length).toBeGreaterThan(0);
+    expect(inspection.structure?.solutionFiles.length).toBeGreaterThanOrEqual(1);
   });
 
   it('reports the same ProfileEvidence the analysis carries for the same folder', async () => {
