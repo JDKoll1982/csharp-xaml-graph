@@ -582,36 +582,47 @@ export async function installAiResources(
   const casing = detectFolderCase(githubFolderNames(root));
   const diskPath = (rel: string): string => join(root, ...toWorkspacePath(rel, casing).split('/'));
 
-  const planned = await planAiResources((rel) => readOrUndefined(diskPath(rel)));
-  const plan = options.skipInstructions
-    ? {
-        ...planned,
-        writes: planned.writes.filter((file) => file.path !== AI_INSTRUCTIONS_PATH),
-        unchanged: planned.unchanged.filter((path) => path !== AI_INSTRUCTIONS_PATH),
-      }
-    : planned;
-
   const written: string[] = [];
-  const removed: string[] = [];
+  const unchanged: string[] = [];
+  const owned: string[] = [];
 
-  for (const file of plan.writes) {
+  for (const file of aiResourceFiles()) {
+    if (options.skipInstructions && file.path === AI_INSTRUCTIONS_PATH) {
+      continue;
+    }
+
     const relative = toWorkspacePath(file.path, casing);
+    const existing = readOrUndefined(diskPath(file.path));
+    // Compare against the cased text, not the canonical one: a file that still spells a folder the
+    // way this checkout does not is stale, even though its words are the same.
+    const content = applyFolderCase(file.content, casing);
+
+    if (existing !== undefined && !existing.includes(file.marker)) {
+      owned.push(relative);
+      continue;
+    }
+    if (existing === content) {
+      unchanged.push(relative);
+      continue;
+    }
+
     try {
       mkdirSync(dirname(diskPath(file.path)), { recursive: true });
-      writeFileSync(diskPath(file.path), applyFolderCase(file.content, casing), 'utf8');
+      writeFileSync(diskPath(file.path), content, 'utf8');
       written.push(relative);
     } catch (error) {
       return {
         written,
-        unchanged: plan.unchanged,
-        owned: plan.owned,
-        removed,
+        unchanged,
+        owned,
+        removed: [],
         error: { path: relative, message: error instanceof Error ? error.message : String(error) },
       };
     }
   }
 
-  for (const path of plan.obsolete) {
+  const removed: string[] = [];
+  for (const path of AI_OBSOLETE_PATHS) {
     try {
       unlinkSync(diskPath(path));
       removed.push(path);
@@ -620,5 +631,5 @@ export async function installAiResources(
     }
   }
 
-  return { written, unchanged: plan.unchanged, owned: plan.owned, removed };
+  return { written, unchanged, owned, removed };
 }

@@ -67,6 +67,7 @@ interface Args {
   startKind?: StartKind;
   limit?: number;
   out?: string;
+  skipInstructions?: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -88,6 +89,7 @@ function parseArgs(argv: string[]): Args {
       case '--risks': args.mode = 'risks'; break;
       case '--validate-all': args.mode = 'validate-all'; break;
       case '--install-ai-resources': args.mode = 'install-ai-resources'; break;
+    case '--skip-instructions': args.skipInstructions = true; break;
       case '--layer': args.layer = next() as NodeLayer; break;
       case '--module': args.module = next(); break;
       case '--hops': args.hops = Number(next()); break;
@@ -132,6 +134,7 @@ function usage(): string {
     '  --risks                   List every risk spot in the repository (--rule, --severity, --file, --query, --limit)',
     '  --validate-all            Collect all 3 features for codebase validation (--out file)',
     '  --install-ai-resources    Install AI instructions, hooks, skills and scripts into <repo>/.github/',
+    '    --skip-instructions     Leave the AI instruction file alone (a repository that keeps it at user scope)',
   ].join('\n');
 }
 
@@ -214,7 +217,7 @@ export async function runQueryCli(argv: string[]): Promise<number> {
   }
 
   if (args.mode === 'install-ai-resources') {
-    const result = await installAiResources(root);
+    const result = await installAiResources(root, { skipInstructions: args.skipInstructions });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     return result.error ? 1 : 0;
   }

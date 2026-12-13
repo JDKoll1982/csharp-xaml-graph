@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { applyFolderCase, detectFolderCase, githubFolderNames, toWorkspacePath } from '../ai/resources';
 import { PROFILE_FILE_NAME } from './profile';
 import { renderContract } from './profileContract';
 
@@ -372,31 +373,39 @@ function resourcePath(root: string, path: string): string {
  */
 export function installProfileResources(root: string): ResourceInstallResult {
   const result: ResourceInstallResult = { written: [], unchanged: [], owned: [], removed: [] };
+  // A checkout that already holds `Skills` must not be given a second `skills`: on a case-sensitive
+  // filesystem the two are different folders, and the skill text would point at the empty one.
+  const casing = detectFolderCase(githubFolderNames(root));
+  const diskPath = (rel: string): string => resourcePath(root, toWorkspacePath(rel, casing));
 
   for (const file of profileResourceFiles()) {
-    const target = resourcePath(root, file.path);
+    const target = diskPath(file.path);
+    const relative = toWorkspacePath(file.path, casing);
     const existing = readOrUndefined(target);
 
     if (existing !== undefined && !existing.includes(file.marker)) {
-      result.owned.push(file.path);
+      result.owned.push(relative);
       continue;
     }
-    if (existing === file.content) {
-      result.unchanged.push(file.path);
+    // Compare against the cased text: a file that still spells a folder the way this checkout does
+    // not is stale, even though its words are the same.
+    const content = applyFolderCase(file.content, casing);
+    if (existing === content) {
+      result.unchanged.push(relative);
       continue;
     }
 
     try {
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, file.content, 'utf8');
-      result.written.push(file.path);
+      writeFileSync(target, content, 'utf8');
+      result.written.push(relative);
     } catch (error) {
-      return { ...result, error: { path: file.path, message: (error as Error).message } };
+      return { ...result, error: { path: relative, message: (error as Error).message } };
     }
   }
 
   for (const path of PROFILE_OBSOLETE_PATHS) {
-    const target = resourcePath(root, path);
+    const target = diskPath(path);
     const existing = readOrUndefined(target);
     if (existing === undefined || !existing.includes(GENERATED_MARKER)) {
       continue;

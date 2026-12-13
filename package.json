@@ -2,7 +2,7 @@
   "name": "csharp-xaml-graph",
   "displayName": "C# / XAML Dependency Graph",
   "description": "Interactive dependency graph of C# class relationships and XAML View-to-ViewModel bindings for a WinUI 3 workspace.",
-  "version": "0.9.1",
+  "version": "0.9.4",
   "publisher": "mtm-local",
   "license": "UNLICENSED",
   "private": true,
@@ -419,6 +419,11 @@
           "type": "number",
           "default": 4000,
           "description": "Safety cap on the number of nodes sent to the webview."
+        },
+        "csharpXamlGraph.aiInstallInstructions": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Write the generated AI instruction file into the workspace. Turn this off when the repository keeps portable conventions at user scope and must not hold a second copy."
         },
         "csharpXamlGraph.unpackedLayout": {
           "type": "string",

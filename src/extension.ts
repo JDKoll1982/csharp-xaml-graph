@@ -35,11 +35,16 @@ import {
   type RepositoryProfile,
 } from './graph/profile';
 import { buildRefreshPrompt, buildSetupPrompt, nothingToProfile } from './graph/profilePrompt';
-import { planProfileResources, PROFILE_REFERENCES, type ResourcePlan } from './graph/profileResources';
+import { planProfileResources, PROFILE_REFERENCES, type ProfileReferences, type ResourcePlan } from './graph/profileResources';
 import {
+  AI_INSTRUCTIONS_PATH,
   AI_VALIDATE_SCRIPT_PATH,
   AI_VALIDATE_SKILL_PATH,
+  applyFolderCase,
+  detectFolderCase,
   planAiResources,
+  toWorkspacePath,
+  type FolderCase,
 } from './ai/resources';
 import { registerAiTools } from './ai/tools';
 import {
@@ -439,6 +444,23 @@ async function showChosen(
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  /** The folder names this checkout already uses, so `Skills` is never given a second `skills`. */
+  const folderCaseOf = async (current: vscode.WorkspaceFolder): Promise<FolderCase> => {
+    try {
+      const entries = await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(current.uri, '.github'));
+      return detectFolderCase(entries.filter(([, kind]) => kind === vscode.FileType.Directory).map(([name]) => name));
+    } catch {
+      return detectFolderCase([]);
+    }
+  };
+
+  /** The profile reference paths, spelled the way this checkout spells its folders. */
+  const referencesOf = (casing: FolderCase): ProfileReferences => ({
+    instructions: toWorkspacePath(PROFILE_REFERENCES.instructions, casing),
+    replyShape: toWorkspacePath(PROFILE_REFERENCES.replyShape, casing),
+    skill: toWorkspacePath(PROFILE_REFERENCES.skill, casing),
+  });
+
   let cached: GraphModel | undefined;
   let cachedAt: number | undefined;
   let invalidated = false;
@@ -939,7 +961,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(nothingToProfile(current.name));
       return;
     }
-    const prompt = buildSetupPrompt(evidence, current.name, PROFILE_REFERENCES);
+    const prompt = buildSetupPrompt(evidence, current.name, referencesOf(await folderCaseOf(current)));
     await ensureProfileResources(current);
     if (!await openChat(prompt)) {
       await offerPromptByClipboard(prompt);
@@ -1100,7 +1122,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
 
     const model = await loader(false);
-    const prompt = buildRefreshPrompt(evidenceOf(model), existing.profile, current.name, PROFILE_REFERENCES);
+    const prompt = buildRefreshPrompt(evidenceOf(model), existing.profile, current.name, referencesOf(await folderCaseOf(current)));
     await ensureProfileResources(current);
     if (!await openChat(prompt)) {
       await offerPromptByClipboard(prompt);
@@ -1108,7 +1130,8 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 
   const ensureAiResources = async (current: vscode.WorkspaceFolder): Promise<{ written: number; owned: number }> => {
-    const uriOf = (rel: string): vscode.Uri => vscode.Uri.joinPath(current.uri, ...rel.split('/'));
+    const casing = await folderCaseOf(current);
+    const uriOf = (rel: string): vscode.Uri => vscode.Uri.joinPath(current.uri, ...toWorkspacePath(rel, casing).split('/'));
     const read = async (rel: string): Promise<string | undefined> => {
       try {
         const bytes = await vscode.workspace.fs.readFile(uriOf(rel));
@@ -1118,15 +1141,26 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     };
     const plan = await planAiResources(read);
+    // A repository that keeps portable conventions at user scope promoted this instruction there and
+    // deleted its own copy; writing it back would create the second copy the convention forbids.
+    const skipInstructions = !vscode.workspace
+      .getConfiguration('csharpXamlGraph')
+      .get<boolean>('aiInstallInstructions', true);
+
     for (const file of plan.writes) {
+      if (skipInstructions && file.path === AI_INSTRUCTIONS_PATH) {
+        continue;
+      }
       const segments = file.path.split('/');
       const directory = segments.slice(0, -1).join('/');
       if (directory) {
         await vscode.workspace.fs.createDirectory(uriOf(directory));
       }
-      await vscode.workspace.fs.writeFile(uriOf(file.path), Buffer.from(file.content, 'utf8'));
+      await vscode.workspace.fs.writeFile(uriOf(file.path), Buffer.from(applyFolderCase(file.content, casing), 'utf8'));
     }
-    return { written: plan.writes.length, owned: plan.owned.length };
+
+    const written = plan.writes.filter((file) => !(skipInstructions && file.path === AI_INSTRUCTIONS_PATH));
+    return { written: written.length, owned: plan.owned.length };
   };
 
   registerAiTools(context, {
