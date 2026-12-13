@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
@@ -40,6 +40,65 @@ export interface AiResourceFile {
 
 function mdDocument(frontmatter: string[], body: string[]): string {
   return ['---', ...frontmatter, '---', AI_GENERATED_MARKER, '', ...body, ''].join('\n');
+}
+
+/** The folders the extension writes into, each of which a checkout may already hold in another case. */
+export const WORKSPACE_FOLDERS = ['instructions', 'skills', 'prompts', 'agents', 'hooks'] as const;
+
+/** Canonical folder name to the name a particular checkout uses. */
+export type FolderCase = Record<string, string>;
+
+/**
+ * Build the folder-case map from the directory names of a `.github` folder.
+ *
+ * A checkout that already holds `Skills` must not be given a second `skills`. Windows merges the two
+ * silently, but Linux and macOS keep both, and the text the extension writes would then point at the
+ * empty one.
+ */
+export function detectFolderCase(entries: readonly string[]): FolderCase {
+  const casing: FolderCase = {};
+  for (const canonical of WORKSPACE_FOLDERS) {
+    const exact = entries.find((entry) => entry === canonical);
+    const insensitive = entries.find((entry) => entry.toLowerCase() === canonical);
+    casing[canonical] = exact ?? insensitive ?? canonical;
+  }
+  return casing;
+}
+
+/** The path to write, using the folder name this checkout already has. */
+export function toWorkspacePath(path: string, casing: FolderCase): string {
+  const segments = path.split('/');
+  if (segments.length < 3 || segments[0] !== '.github') {
+    return path;
+  }
+  const actual = casing[segments[1].toLowerCase()];
+  if (!actual || actual === segments[1]) {
+    return path;
+  }
+  return [segments[0], actual, ...segments.slice(2)].join('/');
+}
+
+/** Replace every reference to a canonical folder path with the one this checkout uses. */
+export function applyFolderCase(content: string, casing: FolderCase): string {
+  let result = content;
+  for (const [canonical, actual] of Object.entries(casing)) {
+    if (actual === canonical) {
+      continue;
+    }
+    result = result.split(`.github/${canonical}/`).join(`.github/${actual}/`);
+  }
+  return result;
+}
+
+/** The directory names of `root/.github`, or none when it does not exist yet. */
+export function githubFolderNames(root: string): string[] {
+  try {
+    return readdirSync(join(root, '.github'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 
 export function aiInstructionsMarkdown(): string {
@@ -506,31 +565,55 @@ function readOrUndefined(path: string): string | undefined {
   }
 }
 
-export async function installAiResources(root: string): Promise<AiResourceInstallResult> {
-  const plan = await planAiResources((rel) => readOrUndefined(join(root, rel)));
+export interface AiResourceInstallOptions {
+  /**
+   * Leave the instruction file alone.
+   *
+   * A repository that keeps portable conventions at user scope promoted that instruction there and
+   * deleted its own copy; reinstalling it on every chat command would put a second copy back.
+   */
+  skipInstructions?: boolean;
+}
+
+export async function installAiResources(
+  root: string,
+  options: AiResourceInstallOptions = {},
+): Promise<AiResourceInstallResult> {
+  const casing = detectFolderCase(githubFolderNames(root));
+  const diskPath = (rel: string): string => join(root, ...toWorkspacePath(rel, casing).split('/'));
+
+  const planned = await planAiResources((rel) => readOrUndefined(diskPath(rel)));
+  const plan = options.skipInstructions
+    ? {
+        ...planned,
+        writes: planned.writes.filter((file) => file.path !== AI_INSTRUCTIONS_PATH),
+        unchanged: planned.unchanged.filter((path) => path !== AI_INSTRUCTIONS_PATH),
+      }
+    : planned;
+
   const written: string[] = [];
   const removed: string[] = [];
 
   for (const file of plan.writes) {
-    const target = join(root, file.path);
+    const relative = toWorkspacePath(file.path, casing);
     try {
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, file.content, 'utf8');
-      written.push(file.path);
+      mkdirSync(dirname(diskPath(file.path)), { recursive: true });
+      writeFileSync(diskPath(file.path), applyFolderCase(file.content, casing), 'utf8');
+      written.push(relative);
     } catch (error) {
       return {
         written,
         unchanged: plan.unchanged,
         owned: plan.owned,
         removed,
-        error: { path: file.path, message: error instanceof Error ? error.message : String(error) },
+        error: { path: relative, message: error instanceof Error ? error.message : String(error) },
       };
     }
   }
 
   for (const path of plan.obsolete) {
     try {
-      unlinkSync(join(root, path));
+      unlinkSync(diskPath(path));
       removed.push(path);
     } catch {
       // A stale file that cannot be removed is reported by its absence from `removed`, not fatal.
