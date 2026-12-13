@@ -30,6 +30,20 @@ Use this skill when asked to validate the extension's findings or audit its accu
 3. Write the report to `csharp-xaml-graph.false-findings.md` at the workspace root with
    one section per feature (`## Dependency`, `## Conventions`, `## Workflow Logic`).
 
+## Scripts
+
+`scripts/Invoke-FindingsValidation.ps1` collects the snapshot this skill verifies and prints the
+finding counts per feature. It finds the CLI by `-CliPath`, then `$env:CSHARP_XAML_GRAPH_CLI`, then
+a local `out/query.js`, then the installed extension folder, so it works in any repository.
+
+```powershell
+# collect into csharp-xaml-graph.snapshot.json in the current repository
+pwsh -File scripts/Invoke-FindingsValidation.ps1 -RepoPath .
+
+# an explicit CLI, repository and output path
+pwsh -File scripts/Invoke-FindingsValidation.ps1 -RepoPath C:\src\repo -CliPath C:\ext\out\query.js -OutFile D:\snap.json
+```
+
 ## Report Format (`csharp-xaml-graph.false-findings.md`)
 
 For each false finding, record:

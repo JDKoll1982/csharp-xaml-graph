@@ -52,9 +52,13 @@ node out/query.js <repo-path> --validate-all [--out csharp-xaml-graph.snapshot.j
 
 ## 3. Validating Findings Against the Codebase
 
-When asked to validate the extension's findings, use the `csharp-xaml-graph-validate` skill
-(or `.github/prompts/csharp-xaml-graph-validate.prompt.md`): verify each reported finding
-against the actual C#/XAML files across **all three features** and write a report of any
-false findings. Do **not** investigate why the extension failed—only report **where** it
-failed so the extension can be updated.
+When asked to validate the extension's findings, use the `csharp-xaml-graph-validate` skill.
+It ships a script that collects the snapshot for you:
 
+```powershell
+pwsh -File .github/skills/csharp-xaml-graph-validate/scripts/Invoke-FindingsValidation.ps1 -RepoPath .
+```
+
+Verify each reported finding against the actual C#/XAML files across **all three features** and
+write a report of any false findings. Do **not** investigate why the extension failed—only report
+**where** it failed so the extension can be updated.
