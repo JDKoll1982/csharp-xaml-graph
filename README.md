@@ -632,19 +632,25 @@ Three commands, all in the **C#/XAML Graph** category, and all three on the pane
 | **Import Profile Reply** | Takes the assistant's reply from the clipboard, checks it, and merges it into the file. A reply that would not make a usable profile is refused, nothing is written, and the missing part is named. |
 | **Update Repository Profile** | The **Update profile** button in the graph toolbar runs this. It opens chat pointing at the profile on disk and asks for conventions the profile does not cover yet. Additions only: every declaration already in the file is kept. |
 
-Neither prompt repeats the profile format. Before the prompt is built, the extension installs three
+Neither prompt repeats the profile format. Before the prompt is built, the extension installs four
 reference files beside the repository's code and the prompt links to them instead of pasting the
 contract, the reply shape or a copy of the existing profile into the conversation:
 
 | File | Holds |
 | --- | --- |
 | `.github/instructions/csharp-xaml-graph-profile.instructions.md` | Every key the profile accepts, its shape, whether it is required, and what happens when it is absent. It applies to the profile file, so the rules load beside the file the assistant is writing. |
-| `.github/prompts/csharp-xaml-graph-profile.prompt.md` | The shape a reply must take: one JSON object, keys limited to the accepted format. |
 | `.github/skills/csharp-xaml-graph-profile/SKILL.md` | How to answer: answer from the evidence, leave out what you are unsure of, and propose additions only when the file already exists. |
+| `.github/skills/csharp-xaml-graph-profile/references/reply-shape.md` | The shape a reply must take: one JSON object, keys limited to the accepted format. |
+| `.github/skills/csharp-xaml-graph-profile/scripts/Get-ProfileEvidence.ps1` | Prints the conventions counts per category and whether a profile already exists, so a question can be answered from real evidence. |
 
 Each file carries a marker line. A file the extension wrote is refreshed on the next run; a file whose
 marker was removed belongs to the repository and is never overwritten, so a repository that keeps its
 own wording keeps it.
+
+An upgrade also deletes files the extension no longer ships. `.github/prompts/csharp-xaml-graph-profile.prompt.md`
+and `.github/prompts/csharp-xaml-graph-validate.prompt.md` were prompts in earlier releases; prompt
+files run only in VS Code's Local harness, so both workflows are skills now. A stale prompt carrying
+the generated marker is removed, and one the reader wrote is left exactly where it is.
 
 Chat is opened through the workbench command `workbench.action.chat.open` with a partial query, so
 the prompt is placed in the input box and nothing is sent until you press Enter. Where that command
@@ -763,7 +769,7 @@ inside the checkout it is given.
 | --- | --- | --- | --- |
 | `<checkout> --inspect [--json]` | Prints the structure facts and the convention evidence a profile author needs: name suffixes and prefixes with examples, namespace segments, calls with type arguments, base types, attributes and XAML root tags. `--json` prints one object instead of sections. | nothing | 0 read, 2 not listable |
 | `<checkout> --prompt` | Prints the setup prompt the **Set up Repository Profile** command would put in chat, quoting the same evidence `--inspect` prints. It writes nothing: a validation run never changes the repository it reads. | nothing | 0 |
-| `<checkout> --install-resources` | Writes the three reference files the prompt links to (`.github/instructions/`, `.github/prompts/`, `.github/skills/`) into the checkout, for a run that wants them on disk. | the three `.github/` reference files | 0 |
+| `<checkout> --install-resources` | Writes the four reference files the skill links to (`.github/instructions/`, `.github/skills/…/SKILL.md`, `.github/skills/…/references/`, `.github/skills/…/scripts/`) into the checkout, and removes the prompt it used to generate, for a run that wants them on disk. | the four `.github/` reference files, and the stale prompt | 0 |
 | `<checkout> --check <reply> [--record-attempt]` | Parses a profile reply with the import command's parser and prints one line per problem. With `--record-attempt`, appends a hash and the problems to `results/<slug>.attempts.json`, so a first reply that carried a problem is recorded rather than quietly retried. | nothing, or the attempts record | 0 accepted, 1 refused |
 | `<checkout> --compatibility` | Prints the verdict, its facts, and each structure it cannot handle with its evidence. | nothing | 0 compatible, 3 incompatible, 2 unknown |
 | `<checkout> --request` | The yes answer. On an incompatible checkout, writes the request file described above and prints its path; on a compatible one it writes nothing and says so. | the request file, only when incompatible | 0, or 2 when no verdict was reached |
